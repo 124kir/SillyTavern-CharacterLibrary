@@ -234,7 +234,11 @@ export async function fetchWithProxy(url, opts = {}) {
             _proxyOrigins.add(origin);
         }
         if (directResponse) {
-            if (!directResponse.ok) throw httpFailureError(directResponse.status, await directResponse.text().catch(() => ''));
+            if (!directResponse.ok) {
+                const error = httpFailureError(directResponse.status, await directResponse.text().catch(() => ''));
+                error.retryAfter = directResponse.headers.get('retry-after');
+                throw error;
+            }
             return directResponse;
         }
     }
@@ -256,7 +260,9 @@ export async function fetchWithProxy(url, opts = {}) {
         // A Cloudflare-blocked proxy leg is unrecoverable server-side; evict the origin so
         // the next call retries the browser-direct leg, which can pass where ST cannot.
         if (isCloudflareBlockPage(t)) _proxyOrigins.delete(origin);
-        throw httpFailureError(r.status, t);
+        const error = httpFailureError(r.status, t);
+        error.retryAfter = r.headers.get('retry-after');
+        throw error;
     }
     return r;
 }

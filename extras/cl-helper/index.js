@@ -157,8 +157,7 @@ async function withThumbSlot(fn) {
 }
 
 function resolveImagesDir() {
-    const stRoot = process.cwd();
-    const dataDir = join(stRoot, 'data');
+    const dataDir = resolve(globalThis.DATA_ROOT || join(process.cwd(), 'data'));
     if (!existsSync(dataDir)) return null;
 
     const defaultPath = join(dataDir, 'default-user', 'user', 'images');
@@ -178,8 +177,7 @@ function resolveImagesDir() {
 function resolveCharactersDir() {
     // ST's USER_DIRECTORY_TEMPLATE puts `characters` at the user root (data/<user>/characters),
     // NOT under user/ like gallery images (data/<user>/user/images).
-    const stRoot = process.cwd();
-    const dataDir = join(stRoot, 'data');
+    const dataDir = resolve(globalThis.DATA_ROOT || join(process.cwd(), 'data'));
     if (!existsSync(dataDir)) return null;
 
     const defaultPath = join(dataDir, 'default-user', 'characters');
@@ -658,15 +656,21 @@ async function handleBotbooruProxy(req, res) {
         && req.body && typeof req.body === 'object' && Object.keys(req.body).length > 0;
     if (hasBody) headers['Content-Type'] = 'application/json';
 
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    res.once('close', abort);
     try {
         const response = await fetch(targetUrl.toString(), {
             method: req.method,
             headers,
             body: hasBody ? JSON.stringify(req.body) : undefined,
             redirect: 'follow',
+            signal: controller.signal,
         });
 
         res.status(response.status);
+        const retryAfter = response.headers.get('retry-after');
+        if (retryAfter) res.set('Retry-After', retryAfter);
         const contentType = response.headers.get('content-type') || '';
         if (contentType) res.set('Content-Type', contentType);
         if (response.status === 204) return res.end();
@@ -676,8 +680,11 @@ async function handleBotbooruProxy(req, res) {
             res.send(Buffer.from(await response.arrayBuffer()));
         }
     } catch (err) {
+        if (controller.signal.aborted) return;
         console.error('[cl-helper] Botbooru proxy error:', err.message);
         res.status(502).json({ error: 'Failed to reach Botbooru' });
+    } finally {
+        res.removeListener('close', abort);
     }
 }
 
@@ -2271,6 +2278,8 @@ class CdpPage {
             }
 
             if (!requestId && msg.method === 'Network.responseReceived') {
+                // a cross-origin call's CORS preflight answers first, empty, on the same url
+                if (msg.params?.type === 'Preflight') return;
                 if (re.test(msg.params?.response?.url || '')) { requestId = msg.params.requestId; markStarted(true); }
                 return;
             }
@@ -2322,20 +2331,28 @@ function janitoraiCall(method, path, body, token) {
     })()`;
 }
 
-const JANITORAI_COOKIE = 'sb-auth-auth-token';
+const JANITORAI_COOKIE_DEFAULT = 'sb-mcmzxtzommpnxkynddbo-auth-token';
+const JANITORAI_COOKIE_LEGACY = 'sb-auth-auth-token';
+// end-anchored so the PKCE -code-verifier cookies on the same stem never match
+const JANITORAI_SESSION_COOKIE_RE = /^sb-[a-z0-9][a-z0-9-]*-auth-token(\.\d+)?$/;
 // Browsers cap a cookie near 4KB, so supabase splits a larger session across `<name>.0`, `.1`,
 // ... and then does NOT write the unsuffixed one. Whether a given account crosses the line
 // depends on its JWT claims, which is why an exact-name read works for some people and reports
 // a perfectly good session as missing for others.
 const JANITORAI_COOKIE_CHUNK_LIMIT = 3180;
+let janitoraiLearnedCookie = '';
 
-/** Join the session cookie back together, chunked or not. '' when absent. */
-function readJanitoraiCookie(cookies) {
-    const whole = cookies.find(c => c.name === JANITORAI_COOKIE)?.value;
+function janitoraiCookieName() {
+    return janitoraiLearnedCookie || JANITORAI_COOKIE_DEFAULT;
+}
+
+function readJanitoraiCookie(cookies, name) {
+    const whole = cookies.find(c => c.name === name)?.value;
     if (whole) return whole;
+    const prefix = name + '.';
     const chunks = cookies
-        .map(c => ({ n: Number(new RegExp(`^${JANITORAI_COOKIE}\\.(\\d+)$`).exec(c.name)?.[1]), value: c.value }))
-        .filter(c => Number.isInteger(c.n))
+        .filter(c => c.name.startsWith(prefix) && /^\d+$/.test(c.name.slice(prefix.length)))
+        .map(c => ({ n: Number(c.name.slice(prefix.length)), value: c.value }))
         .sort((a, b) => a.n - b.n);
     // A gap means a chunk expired or was evicted; a partial join decodes to garbage, so treat
     // the session as absent rather than handing back half a token.
@@ -2343,17 +2360,93 @@ function readJanitoraiCookie(cookies) {
     return chunks.map(c => c.value).join('');
 }
 
-/** Pull the access token out of janitorai's supabase session cookie. '' when absent. */
-function readJanitoraiToken(cookies) {
-    const raw = readJanitoraiCookie(cookies);
-    if (!raw) return { token: '', cookie: '' };
+function decodeJanitoraiSession(raw) {
     try {
         const dec = decodeURIComponent(raw);
         const json = dec.startsWith('base64-') ? Buffer.from(dec.slice(7), 'base64').toString('utf8') : dec;
-        return { token: JSON.parse(json).access_token || '', cookie: raw };
+        const s = JSON.parse(json);
+        return { token: s?.access_token || '', refreshToken: s?.refresh_token || '', userId: s?.user?.id || '' };
     } catch {
-        return { token: '', cookie: raw };
+        return { token: '', refreshToken: '', userId: '' };
     }
+}
+
+function janitoraiSessionCookieBases(cookies) {
+    const bases = new Set();
+    for (const c of cookies) {
+        if (JANITORAI_SESSION_COOKIE_RE.test(c.name)) bases.add(c.name.replace(/\.\d+$/, ''));
+    }
+    return [...bases];
+}
+
+function readJanitoraiToken(cookies) {
+    const ours = [...new Set([janitoraiCookieName(), JANITORAI_COOKIE_DEFAULT])];
+    for (const name of janitoraiSessionCookieBases(cookies)) {
+        if (ours.includes(name) || name === JANITORAI_COOKIE_LEGACY) continue;
+        const raw = readJanitoraiCookie(cookies, name);
+        const s = raw ? decodeJanitoraiSession(raw) : null;
+        if (s?.token) {
+            janitoraiLearnedCookie = name;
+            return { ...s, cookie: raw, name };
+        }
+    }
+    let unreadable = null;
+    for (const name of [...ours, JANITORAI_COOKIE_LEGACY]) {
+        const raw = readJanitoraiCookie(cookies, name);
+        if (!raw) continue;
+        const s = decodeJanitoraiSession(raw);
+        if (s.token) return { ...s, cookie: raw, name };
+        unreadable ??= { ...s, cookie: raw, name };
+    }
+    return unreadable || { token: '', cookie: '', refreshToken: '', userId: '', name: '' };
+}
+
+function janitoraiAuthMessage(body) {
+    try {
+        const j = JSON.parse(body);
+        if (j?.access_token) return '';
+        return String(j?.message || j?.error_description || j?.msg || '').slice(0, 200);
+    } catch {
+        return '';
+    }
+}
+
+function janitoraiLoginFailureMessage(state, addedCookies) {
+    const said = state?.authMessage || state?.message;
+    if (said) return `Login did not produce a session. JanitorAI said: "${said}".`;
+    const onLogin = /^\/login(\/|$)/.test(state?.path || '');
+    if (state?.turnstile === 'pending' && onLogin) {
+        return 'Cloudflare\'s "Verify you are human" check on the JanitorAI sign-in form did not pass, so the sign-in was never sent. '
+            + 'Cloudflare asks for it when the connection looks unusual, most often a VPN or proxy: switch it off and sign in again.';
+    }
+    if (state?.path && !onLogin) {
+        const added = addedCookies?.length ? addedCookies.join(', ') : 'none';
+        return 'The sign-in seems to have gone through (the page left /login), but no session cookie was found. '
+            + 'JanitorAI may have changed how it stores the session; please report this. '
+            + `Cookies the sign-in added: ${added}.`;
+    }
+    return state?.title
+        ? `Login did not produce a session. The page was "${state.title}".`
+        : 'Login did not produce a session.';
+}
+
+function janitoraiJwtClaims(token) {
+    try {
+        return JSON.parse(Buffer.from(String(token).split('.')[1].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8')) || null;
+    } catch {
+        return null;
+    }
+}
+
+// older builds wrote an empty user, which the chat page reads as signed out
+function janitoraiSessionToInject(browser, clientToken, refreshToken) {
+    const token = clientToken || browser.token;
+    if (!token) return null;
+    const sub = janitoraiJwtClaims(token)?.sub;
+    if (browser.token && browser.userId && (!sub || browser.userId === sub)) return null;
+    return clientToken
+        ? { accessToken: clientToken, refreshToken }
+        : { accessToken: browser.token, refreshToken: browser.refreshToken };
 }
 
 const CF_CHALLENGE_RE = /just a moment|checking your browser|attention required|access restricted|verifying you are human/i;
@@ -2449,11 +2542,8 @@ async function waitForCloudflare(page) {
  */
 async function injectJanitoraiSession(page, accessToken, refreshToken) {
     if (!accessToken) return false;
-    let expiresAt = Math.floor(Date.now() / 1000) + 3600;
-    try {
-        const claims = JSON.parse(Buffer.from(String(accessToken).split('.')[1].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'));
-        if (claims?.exp) expiresAt = claims.exp;
-    } catch { /* keep the default */ }
+    const claims = janitoraiJwtClaims(accessToken) || {};
+    const expiresAt = claims.exp || Math.floor(Date.now() / 1000) + 3600;
 
     const session = {
         access_token: accessToken,
@@ -2461,26 +2551,44 @@ async function injectJanitoraiSession(page, accessToken, refreshToken) {
         expires_in: Math.max(60, expiresAt - Math.floor(Date.now() / 1000)),
         expires_at: expiresAt,
         refresh_token: refreshToken || '',
-        user: {},
+        user: {
+            id: claims.sub || '',
+            aud: claims.aud || 'authenticated',
+            role: claims.role || 'authenticated',
+            email: claims.email || '',
+            phone: claims.phone || '',
+            app_metadata: claims.app_metadata || {},
+            user_metadata: claims.user_metadata || {},
+            is_anonymous: !!claims.is_anonymous,
+        },
     };
     const value = 'base64-' + Buffer.from(JSON.stringify(session), 'utf8').toString('base64');
 
-    // Match supabase's own storage shape: one cookie when it fits, otherwise numbered chunks and
-    // no unsuffixed cookie. A single oversized cookie is dropped by the browser, which reads to
-    // the site as signed out.
-    const parts = [];
-    if (value.length <= JANITORAI_COOKIE_CHUNK_LIMIT) {
-        parts.push([JANITORAI_COOKIE, value]);
-    } else {
-        for (let i = 0, n = 0; i < value.length; i += JANITORAI_COOKIE_CHUNK_LIMIT, n++) {
-            parts.push([`${JANITORAI_COOKIE}.${n}`, value.slice(i, i + JANITORAI_COOKIE_CHUNK_LIMIT)]);
-        }
-    }
-
     try {
-        // Stale cookies from the other shape would otherwise win the read and pin a dead session.
-        for (const name of [JANITORAI_COOKIE, ...Array.from({ length: 8 }, (_, i) => `${JANITORAI_COOKIE}.${i}`)]) {
-            try { await page.send('Network.deleteCookies', { name, domain: 'janitorai.com', path: '/' }); } catch {}
+        const jar = await page.cookies([JANITORAI_ORIGIN]);
+        readJanitoraiToken(jar); // learns the site's current cookie name
+        const cookieName = janitoraiCookieName();
+
+        // supabase's shape: one cookie when it fits, else numbered chunks (an oversized cookie is dropped)
+        const parts = [];
+        if (value.length <= JANITORAI_COOKIE_CHUNK_LIMIT) {
+            parts.push([cookieName, value]);
+        } else {
+            for (let i = 0, n = 0; i < value.length; i += JANITORAI_COOKIE_CHUNK_LIMIT, n++) {
+                parts.push([`${cookieName}.${n}`, value.slice(i, i + JANITORAI_COOKIE_CHUNK_LIMIT)]);
+            }
+        }
+
+        const stale = new Map();
+        const addStale = (name, domain, path) => stale.set(`${name}|${domain}|${path}`, { name, domain, path });
+        for (const c of jar) {
+            if (JANITORAI_SESSION_COOKIE_RE.test(c.name)) addStale(c.name, c.domain || 'janitorai.com', c.path || '/');
+        }
+        for (const base of new Set([cookieName, JANITORAI_COOKIE_DEFAULT, JANITORAI_COOKIE_LEGACY])) {
+            for (const name of [base, ...Array.from({ length: 8 }, (_, i) => `${base}.${i}`)]) addStale(name, 'janitorai.com', '/');
+        }
+        for (const c of stale.values()) {
+            try { await page.send('Network.deleteCookies', c); } catch {}
         }
         for (const [name, chunk] of parts) {
             await page.send('Network.setCookie', {
@@ -3061,7 +3169,8 @@ function registerJanitoraiBrowserRoutes(router) {
 
                 // A browser that is already signed in has nothing to log into: janitorai serves
                 // no form, and re-driving one would only risk the session it already holds.
-                const existing = readJanitoraiToken(await page.cookies([JANITORAI_ORIGIN]));
+                const before = await page.cookies([JANITORAI_ORIGIN]);
+                const existing = readJanitoraiToken(before);
                 if (existing.token) return { session: existing.cookie };
 
                 // React tracks value through its own descriptor, so a plain el.value = x is
@@ -3089,6 +3198,8 @@ function registerJanitoraiBrowserRoutes(router) {
                 }
 
                 await new Promise(r => setTimeout(r, 2500));
+                // the page reports a refusal as a toast gone long before the wait below ends
+                const authCapture = page.captureResponse(/\/auth\/v1\/token/, { timeout: 1000 });
                 await page.evaluate(`
                     (() => {
                         const b = [...document.querySelectorAll('button')]
@@ -3097,16 +3208,14 @@ function registerJanitoraiBrowserRoutes(router) {
                         return !!b;
                     })()`);
                 await new Promise(r => setTimeout(r, 13000));
+                const auth = await authCapture.wait();
 
                 const after = await page.cookies([JANITORAI_ORIGIN]);
                 const { token, cookie } = readJanitoraiToken(after);
                 if (!token) {
                     // Naming the session cookies we can see separates "the sign-in was refused"
                     // from "a session exists but we could not read it".
-                    // Session cookie and chunks only; a fresh login leaves PKCE verifiers on the
-                    // same prefix.
-                    const chunkName = new RegExp(`^${JANITORAI_COOKIE}\\.\\d+$`);
-                    const seen = after.map(c => c.name).filter(n => n === JANITORAI_COOKIE || chunkName.test(n));
+                    const seen = after.map(c => c.name).filter(n => JANITORAI_SESSION_COOKIE_RE.test(n));
                     if (seen.length) {
                         throw new Error(`Signed in, but the session cookie could not be read (${seen.join(', ')}). Please report this.`);
                     }
@@ -3119,12 +3228,15 @@ function registerJanitoraiBrowserRoutes(router) {
                             const text = [...document.querySelectorAll('[role="alert"], [class*="error" i], [class*="Error"]')]
                                 .map(el => (el.textContent || '').trim())
                                 .filter(t => t && t.length < 160 && !seen.has(t) && seen.add(t));
-                            return { path: location.pathname, title: document.title, message: text[0] || '' };
+                            const human = document.querySelector('input[name="cf-turnstile-response"]');
+                            return {
+                                path: location.pathname, title: document.title, message: text[0] || '',
+                                turnstile: human ? (human.value ? 'passed' : 'pending') : 'none',
+                            };
                         })()`).catch(() => null);
-                    const said = state?.message
-                        ? ` JanitorAI said: "${state.message}".`
-                        : (state?.title ? ` The page was "${state.title}".` : '');
-                    throw new Error(`Login did not produce a session.${said}`);
+                    const had = new Set(before.map(c => c.name));
+                    const added = [...new Set(after.map(c => c.name).filter(n => !had.has(n)))];
+                    throw new Error(janitoraiLoginFailureMessage({ ...state, authMessage: janitoraiAuthMessage(auth?.text) }, added));
                 }
                 return { session: cookie };
             });
@@ -3277,14 +3389,13 @@ function registerJanitoraiBrowserRoutes(router) {
                 // keeps a self-refreshing token of its own, so prefer that and treat a session
                 // inside the browser as a fallback: requiring the browser to be independently
                 // signed in would refuse perfectly good credentials the user already gave us.
-                const browserToken = readJanitoraiToken(await page.cookies([JANITORAI_ORIGIN])).token;
-                const token = clientToken || browserToken;
+                const browser = readJanitoraiToken(await page.cookies([JANITORAI_ORIGIN]));
+                const token = clientToken || browser.token;
 
                 // The chat UI renders no composer for a signed-out browser, so the session has
                 // to exist as a cookie too, not just as a Bearer on our fetches.
-                if (clientToken && !browserToken) {
-                    await injectJanitoraiSession(page, clientToken, refreshToken);
-                }
+                const inject = janitoraiSessionToInject(browser, clientToken, refreshToken);
+                if (inject) await injectJanitoraiSession(page, inject.accessToken, inject.refreshToken);
 
                 const detailRes = await page.evaluate(janitoraiCall('GET', `/hampter/characters/${characterId}`, null, token));
                 if (detailRes.status === 404) throw new Error('That character no longer exists on JanitorAI.');
@@ -3341,11 +3452,10 @@ function registerJanitoraiBrowserRoutes(router) {
                 await page.goto(`${JANITORAI_ORIGIN}/`, { timeout: CDP_NAV_TIMEOUT });
                 await new Promise(r => setTimeout(r, 3500));
 
-                const browserToken = readJanitoraiToken(await page.cookies([JANITORAI_ORIGIN])).token;
-                const token = clientToken || browserToken;
-                if (clientToken && !browserToken) {
-                    await injectJanitoraiSession(page, clientToken, refreshToken);
-                }
+                const browser = readJanitoraiToken(await page.cookies([JANITORAI_ORIGIN]));
+                const token = clientToken || browser.token;
+                const inject = janitoraiSessionToInject(browser, clientToken, refreshToken);
+                if (inject) await injectJanitoraiSession(page, inject.accessToken, inject.refreshToken);
                 if (!token) throw new Error('This needs a JanitorAI account. Sign in under Settings > Online > JanitorAI.');
 
                 const detailRes = await page.evaluate(janitoraiCall('GET', `/hampter/characters/${characterId}`, null, token));

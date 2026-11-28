@@ -153,12 +153,15 @@ export async function fetchSpicyDetail(id, { refresh = false } = {}) {
         if (!response.ok) throw new Error('SpicyChat character detail HTTP ' + response.status);
         const payload = await response.json();
         const raw = payload?.character && typeof payload.character === 'object' ? payload.character : payload;
-        if (!raw || typeof raw !== 'object') throw new Error('SpicyChat detail has an invalid format');
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('SpicyChat detail has an invalid format');
         if (raw.visibility && raw.visibility !== 'public') throw new Error('This character is not publicly visible');
-        const returnedId = String(raw.character_id || raw.id || safeId);
+        const returnedId = String(raw.character_id || raw.id || '');
         if (returnedId !== safeId) throw new Error('SpicyChat returned an unexpected character ID');
         return raw;
-    })().catch(error => { detailCache.delete(safeId); throw error; });
+    })().catch(error => {
+        if (detailCache.get(safeId) === promise) detailCache.delete(safeId);
+        throw error;
+    });
     detailCache.set(safeId, promise);
     return promise;
 }
@@ -187,8 +190,8 @@ export function parseSpicyDetail(raw, hit = {}) {
             return content ? speaker + ': ' + content : '';
         }).filter(Boolean).join('\n')
         : textValue(examplesRaw);
-    const privateDefinition = publicDefinition
-        ? textValue(raw.definition || raw.persona || raw.character_definition || raw.characterDefinition || raw.personality)
+    const definition = publicDefinition
+        ? [raw.definition, raw.persona, raw.character_definition, raw.characterDefinition].map(textValue).find(Boolean) || ''
         : '';
     return {
         id: String(raw.character_id || raw.id || hit.id || ''),
@@ -196,11 +199,12 @@ export function parseSpicyDetail(raw, hit = {}) {
         creator: textValue(raw.creator_username || raw.creator) || hit.creator || '',
         tagline: textValue(raw.title || raw.description) || hit.title || '',
         avatar: hit.avatar || normalizeSpicyHit(raw)?.avatar || '',
-        tags: Array.isArray(raw.tags) ? raw.tags.filter(x => typeof x === 'string').slice(0, 100) : (hit.tags || []),
+        tags: Array.isArray(raw.tags) ? raw.tags.filter(x => typeof x === 'string').map(x => x.trim()).filter(Boolean).slice(0, 100) : (hit.tags || []),
         isNsfw: raw.is_nsfw === true || raw.avatar_is_nsfw === true || hit.isNsfw === true,
         messages: Number(raw.num_messages) || hit.messages || 0,
         definitionVisible: publicDefinition,
-        description: privateDefinition,
+        definition,
+        description: definition || (publicDefinition ? textValue(raw.personality) : ''),
         personality: publicDefinition ? textValue(raw.personality) : '',
         scenario: publicDefinition ? textValue(raw.scenario) : '',
         firstMessage: greetings[0] || '',

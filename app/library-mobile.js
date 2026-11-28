@@ -2808,11 +2808,6 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
                 if (target.src.endsWith('/img/ai4.png')) return;
                 e.stopPropagation();
                 openAvatarViewer(target.dataset.full || target.src, target.src);
-            } else if (target.id === 'botbooruCharAvatar') {
-                if (target.src.endsWith('/img/ai4.png')) return;
-                e.stopPropagation();
-                // The browse view stashes the card PNG url on the element
-                openAvatarViewer(target.dataset.full || target.src, target.src);
             } else if (target.id === 'saucepanCharAvatar') {
                 if (target.src.endsWith('/img/ai4.png')) return;
                 e.stopPropagation();

@@ -53,7 +53,7 @@ class JanitoraiProvider extends ProviderBase {
     get beta() { return true; }
     get disabledByDefault() { return true; }
     get enableWarning() { return 'JanitorAI only answers real browsers: Cloudflare challenges everything else. Character Library runs one for you on the machine hosting SillyTavern. Use the Test button under Settings > Online > JanitorAI to see whether that machine gets through; if it does not, point that setting at a browser running on another machine. Sign in there too, to get past the first page of results.'; }
-    get minClHelperVersion() { return '1.9.0'; }
+    get minClHelperVersion() { return '1.12.2'; }
     get browseView() { return janitoraiBrowseView; }
 
     get linkStatFields() {

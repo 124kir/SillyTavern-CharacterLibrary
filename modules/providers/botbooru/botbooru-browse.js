@@ -6,7 +6,7 @@ import { IMG_PLACEHOLDER, formatNumber, BROWSE_PURIFY_CONFIG, skeletonLines, def
 import {
     BOTBOORU_BASE,
     getBotbooruPreviewUrl,
-    getBotbooruDownloadUrl,
+    fetchBotbooruCardPng,
     fetchBotbooruPosts,
     fetchBotbooruPost,
     fetchBotbooruUser,
@@ -93,6 +93,8 @@ let bbTimelineSort = 'newest';
 let bbTimelineLoadToken = 0;
 const BB_TIMELINE_PER_USER = 20;
 let bbSelectedPost = null;
+let bbAvatarDownload = null;
+let bbPreviewImport = null;
 let bbSelectedDetail = null; // /post/{id} detail fetched by the preview (full fields + uploader), reused for the import duplicate check
 let bbPreviewToken = 0;      // identity guard: the api helpers have no abort signal, so stale results are discarded by token
 
@@ -1033,7 +1035,7 @@ class BotbooruBrowseView extends BrowseView {
         super.deactivate();
         bbDelegatesInitialized = false;
         this.disconnectImageObserver();
-        bbPreviewToken++;      // discard any in-flight preview detail
+        closeBotbooruCharPreview(); // discard in-flight preview and full downloads
         bbTimelineLoadToken++; // and any in-flight timeline merge
         bbTimelineLoading = false;
     }
@@ -1288,17 +1290,10 @@ function initBotbooruView() {
         const overlay = document.getElementById('botbooruCharModal');
         BrowseView.wireTitleScroll(document.getElementById('botbooruCharName'), overlay, overlay?.querySelector('.browse-char-modal'));
 
-        // Avatar click -> full-size viewer; the card PNG download is the full-resolution source.
-        // Desktop only at event time; on mobile bail before stopPropagation so the delegated tap runs.
-        const avatar = document.getElementById('botbooruCharAvatar');
-        if (avatar) {
-            avatar.addEventListener('click', (e) => {
-                if (isMobileMode()) return;
-                e.stopPropagation();
-                if (!avatar.src || !bbSelectedPost) return;
-                BrowseView.openAvatarViewer(getBotbooruDownloadUrl(bbSelectedPost.id, 'png'), avatar.src);
-            });
-        }
+        document.getElementById('botbooruCharAvatar')?.addEventListener('click', event => {
+            event.stopPropagation();
+            void openBotbooruAvatar(event.currentTarget);
+        });
 
         const galleryGridEl = document.getElementById('botbooruCharGalleryGrid');
         if (galleryGridEl) {
@@ -2714,7 +2709,38 @@ function applyBotbooruTagsClamp(tagsEl) {
     }
 }
 
+async function openBotbooruAvatar(avatar) {
+    const post = bbSelectedPost;
+    if (!post || !avatar.src || avatar.src.endsWith('/img/ai4.png') || bbAvatarDownload) return;
+    const fallback = avatar.src;
+    const controller = new AbortController();
+    bbAvatarDownload = controller;
+    try {
+        const bytes = await fetchBotbooruCardPng(post.id, {
+            signal: controller.signal,
+            onProgress: message => showToast(message, 'info'),
+        });
+        if (bbSelectedPost !== post) return;
+        const url = URL.createObjectURL(new Blob([bytes], { type: 'image/png' }));
+        BrowseView.openAvatarViewer(url, fallback);
+        const image = document.querySelector('#browseAvatarViewer img');
+        if (image) void image.decode().catch(() => {}).finally(() => URL.revokeObjectURL(url));
+        else URL.revokeObjectURL(url);
+    } catch (error) {
+        if (!controller.signal.aborted && bbSelectedPost === post) {
+            if (error.status === 429) showToast(error.message, 'warning');
+            BrowseView.openAvatarViewer(fallback);
+        }
+    } finally {
+        if (bbAvatarDownload === controller) bbAvatarDownload = null;
+    }
+}
+
 function closeBotbooruCharPreview() {
+    bbAvatarDownload?.abort();
+    bbAvatarDownload = null;
+    bbPreviewImport?.abort();
+    bbPreviewImport = null;
     bbPreviewToken++;
     cleanupBotbooruCharModal();
     hideModal('botbooruCharModal');
@@ -2766,9 +2792,7 @@ async function openBotbooruCharPreview(post) {
     const possibleMatch = !!possibleTier?.show;
 
     avatarImg.src = avatarUrl;
-    // Full-size source for the avatar viewers (desktop handler + the mobile
-    // delegated tap in library-mobile, which only sees the img element)
-    avatarImg.dataset.full = getBotbooruDownloadUrl(post.id, 'png');
+
     avatarImg.onerror = () => { avatarImg.src = '/img/ai4.png'; };
     BrowseView.adjustPortraitPosition(avatarImg);
     nameEl.textContent = name;
@@ -3157,14 +3181,16 @@ async function toggleBotbooruCharFavorite() {
 // ========================================
 
 async function downloadBotbooruCharacter() {
-    if (!bbSelectedPost) return;
+    if (!bbSelectedPost || bbPreviewImport) return;
+    const controller = new AbortController();
+    bbPreviewImport = controller;
 
     const downloadBtn = document.getElementById('botbooruDownloadBtn');
     const originalHtml = downloadBtn.innerHTML;
     downloadBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Checking...';
     downloadBtn.disabled = true;
 
-    let inheritedGalleryId = null;
+    let replaceAvatar = null;
 
     try {
         const post = bbSelectedPost;
@@ -3190,7 +3216,7 @@ async function downloadBotbooruCharacter() {
                 creator: '',
                 fullPath: String(post.id),
                 avatarUrl: post.filename ? getBotbooruPreviewUrl(post.filename, post.card_image_revision) : null
-            }, duplicateMatches);
+            }, duplicateMatches, { replaceLabel: 'Update Existing' });
 
             if (result.choice === 'skip') {
                 showToast('Import cancelled', 'info');
@@ -3198,13 +3224,7 @@ async function downloadBotbooruCharacter() {
             }
 
             if (result.choice === 'replace') {
-                const toReplace = duplicateMatches[0].char;
-                inheritedGalleryId = getCharacterGalleryId(toReplace);
-                downloadBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Replacing...';
-                const deleteSuccess = await deleteCharacter(toReplace, false);
-                if (!deleteSuccess) {
-                    console.warn('[BotbooruDownload] Could not delete existing character, proceeding with import anyway');
-                }
+                replaceAvatar = duplicateMatches[0].char.avatar;
             }
         }
         // === END DUPLICATE CHECK ===
@@ -3214,10 +3234,23 @@ async function downloadBotbooruCharacter() {
         const provider = CoreAPI.getProvider('botbooru');
         if (!provider?.importCharacter) throw new Error('Botbooru provider not available');
 
-        const result = await provider.importCharacter(String(post.id), post, { inheritedGalleryId });
+        controller.signal.throwIfAborted();
+        const result = await provider.importCharacter(String(post.id), post, {
+            replaceAvatar,
+            signal: controller.signal,
+            onProgress: message => { if (!controller.signal.aborted) downloadBtn.textContent = message; },
+        });
         if (!result.success) throw new Error(result.error || 'Import failed');
 
         const localAvatarFileName = result.fileName;
+        if (result.replaced) {
+            window.ProviderRegistry?.invalidateBrowseLookupBase();
+            view.buildLocalLibraryLookup();
+            view.refreshInLibraryBadges();
+            if (bbSelectedPost === post) closeBotbooruCharPreview();
+            showToast(`Updated "${result.characterName}" in place`, 'success');
+            return;
+        }
         const mediaUrls = result.embeddedMediaUrls || [];
         const galleryPageUrls = result.galleryPageUrls || [];
         const hasGallery = !!result.hasGallery;
@@ -3249,7 +3282,7 @@ async function downloadBotbooruCharacter() {
             view,
             summaryArgs,
             showSummary,
-            closePreview: closeBotbooruCharPreview,
+            closePreview: () => { if (bbSelectedPost === post) closeBotbooruCharPreview(); },
             importBtn: downloadBtn,
             characterName: result.characterName,
             avatarFileName: localAvatarFileName,
@@ -3257,11 +3290,16 @@ async function downloadBotbooruCharacter() {
         });
 
     } catch (e) {
-        console.error('[BotbooruDownload] Download error:', e);
-        showToast('Import failed: ' + e.message, 'error');
+        if (!controller.signal.aborted) {
+            console.error('[BotbooruDownload] Download error:', e);
+            showToast('Import failed: ' + e.message, 'error');
+        }
     } finally {
-        downloadBtn.innerHTML = originalHtml;
-        downloadBtn.disabled = false;
+        if (!bbPreviewImport || bbPreviewImport === controller) {
+            bbPreviewImport = null;
+            downloadBtn.innerHTML = originalHtml;
+            downloadBtn.disabled = false;
+        }
     }
 }
 

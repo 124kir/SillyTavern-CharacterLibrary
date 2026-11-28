@@ -15,10 +15,10 @@ import {
     fetchWithProxy,
     getBotbooruHeaders,
     getBotbooruPreviewUrl,
-    getBotbooruDownloadUrl,
     fetchBotbooruPosts,
     fetchBotbooruPost,
     fetchBotbooruCard,
+    fetchBotbooruCardPng,
     fetchBotbooruTags,
     fetchBotbooruFollowedTags,
     addBotbooruFollowedTag,
@@ -44,7 +44,7 @@ let _cachedLinkNode = null;
  * import to the WRONG provider. Provenance is recorded in
  * extensions.botbooru.origin/sauce instead, display-only.
  */
-const FOREIGN_PROVIDER_NAMESPACES = ['chub', 'janitorai', 'jannyai', 'chartavern', 'pygmalion', 'wyvern', 'datacat', 'saucepan'];
+const FOREIGN_PROVIDER_NAMESPACES = ['chub', 'janitorai', 'jannyai', 'chartavern', 'pygmalion', 'wyvern', 'datacat', 'saucepan', 'spicychat'];
 function stripForeignProviderNamespaces(card) {
     const ext = card?.data?.extensions;
     if (!ext) return;
@@ -267,36 +267,31 @@ class BotbooruProvider extends ProviderBase {
      * /download/json is already V2-wrapped; the post detail adds the
      * listing title (meta_name, absent on most posts).
      */
-    async fetchRemoteCard(linkInfo) {
+    async fetchRemoteCard(linkInfo, options) {
         if (!linkInfo?.id) return null;
-        try {
-            const card = await fetchBotbooruCard(linkInfo.id);
-            if (!card) return null;
-            const post = await fetchBotbooruPost(linkInfo.id);
-            const listingName = this.getListingName(post);
-            if (listingName) card._listingName = listingName;
-            // Mirror the import's creator resolution exactly (Writer tag, then uploader, then the
-            // card json value) or the update check would flag a creator diff on every card.
-            if (post) {
-                card.data.creator = getBotbooruWriterTag(post) || post.uploader_name || card.data.creator || '';
-            }
-            // Mirror the import-time strip too, or applying an update would re-add
-            // the reupload's foreign link namespaces (eg. extensions.chub).
-            stripForeignProviderNamespaces(card);
-            // The tagline is a post field, not part of the card json; mirror it at
-            // the comparable path so update checks can diff it (chub-canon shape)
-            if (post && card.data) {
-                if (!card.data.extensions) card.data.extensions = {};
-                card.data.extensions.botbooru = {
-                    ...(card.data.extensions.botbooru || {}),
-                    tagline: post.tagline || null,
-                };
-            }
-            return card;
-        } catch (e) {
-            console.error('[BotbooruProvider] fetchRemoteCard failed:', linkInfo.id, e);
-            return null;
+        const card = await fetchBotbooruCard(linkInfo.id, options);
+        if (!card) return null;
+        const post = await fetchBotbooruPost(linkInfo.id, options);
+        const listingName = this.getListingName(post);
+        if (listingName) card._listingName = listingName;
+        // Mirror the import's creator resolution exactly (Writer tag, then uploader, then the
+        // card json value) or the update check would flag a creator diff on every card.
+        if (post) {
+            card.data.creator = getBotbooruWriterTag(post) || post.uploader_name || card.data.creator || '';
         }
+        // Mirror the import-time strip too, or applying an update would re-add
+        // the reupload's foreign link namespaces (eg. extensions.chub).
+        stripForeignProviderNamespaces(card);
+        // The tagline is a post field, not part of the card json; mirror it at
+        // the comparable path so update checks can diff it (chub-canon shape)
+        if (post && card.data) {
+            if (!card.data.extensions) card.data.extensions = {};
+            card.data.extensions.botbooru = {
+                ...(card.data.extensions.botbooru || {}),
+                tagline: post.tagline || null,
+            };
+        }
+        return card;
     }
 
     normalizeRemoteCard(rawData) {
@@ -614,17 +609,77 @@ class BotbooruProvider extends ProviderBase {
      * @param {string|number} idHandle - post id (from parseUrl or the browse grid)
      * @param {Object} [hitData] - post item from the grid, if invoked from browse
      */
+    // Keep the avatar key and local display name: ST keys chats by avatar, and
+    // older gallery folders may be keyed by the display name.
+    async replaceExistingCard(avatar, card, signal) {
+        const read = async () => {
+            const response = await api.apiRequest('/characters/get', 'POST', { avatar_url: avatar }, { signal });
+            if (!response.ok) throw new Error('Could not read the original character');
+            const original = await response.json();
+            if (original?.avatar !== avatar || !original.data) throw new Error('Could not confirm the original character');
+            return original;
+        };
+        const original = await read();
+        const existingProvider = api.getCharacterProvider(original)?.provider;
+        if (existingProvider && existingProvider.id !== this.id) {
+            throw new Error('The original is linked to another provider. Unlink it or import a separate copy.');
+        }
+
+        const remote = card.data;
+        const fields = {};
+        for (const key of ['description', 'personality', 'scenario', 'first_mes', 'mes_example']) {
+            if (typeof remote[key] === 'string' && remote[key].trim()) fields[key] = remote[key];
+        }
+        const greetings = remote.alternate_greetings?.filter?.(value => typeof value === 'string' && value.trim());
+        if (greetings?.length) fields.alternate_greetings = greetings;
+        const existingLink = original.data.extensions?.botbooru || {};
+        const incoming = remote.extensions.botbooru;
+        for (const key of ['id', 'slug', 'filename', 'rev', 'uploaderId', 'uploaderName', 'pageName', 'tagline', 'linkedAt']) {
+            const value = incoming[key];
+            if (typeof value === 'number' || (typeof value === 'string' && value.trim())) {
+                fields['extensions.botbooru.' + key] = existingLink.id === incoming.id && key === 'linkedAt'
+                    ? existingLink.linkedAt ?? value : value;
+            }
+        }
+
+        if (original.data.extensions?.version_uid) {
+            await api.getModule('character-versions')?.autoSnapshotBeforeChange(original, 'replace');
+        }
+
+        signal?.throwIfAborted();
+        const success = await api.applyCardFieldUpdates(avatar, fields, {
+            surgical: true,
+            awaitNotify: true,
+            verify: async () => {
+                // Once the write starts, verify even if the user closes the preview.
+                const response = await api.apiRequest('/characters/get', 'POST', { avatar_url: avatar });
+                if (!response.ok) throw new Error('Could not verify the replaced character');
+                const saved = await response.json();
+                const matches = Object.entries(fields).every(([field, expected]) => {
+                    const actual = field.split('.').reduce((value, key) => value?.[key], saved.data);
+                    return JSON.stringify(actual) === JSON.stringify(expected);
+                });
+                if (saved.avatar !== avatar || !matches) throw new Error('Saved replacement did not match');
+            },
+        });
+        if (!success) throw new Error('Could not confirm the replacement. Reopen the original before retrying.');
+        return {
+            success: true, replaced: true, fileName: avatar, characterName: original.data.name || original.name,
+            providerCharId: incoming.id, fullPath: String(incoming.id),
+        };
+    }
+
     async importCharacter(idHandle, hitData, options = {}) {
         try {
             const id = String(idHandle).match(/\d+/)?.[0];
             if (!id) throw new Error('Invalid Botbooru post id');
 
-            const characterCard = await fetchBotbooruCard(id);
+            const characterCard = await fetchBotbooruCard(id, options);
             if (!characterCard) throw new Error('Could not fetch character card from API');
 
             // Always fetch the detail: the uploader name and slug live only there
             // (the list payload carries just uploader_id). LRU-cached, usually warm.
-            const post = await fetchBotbooruPost(id) || hitData || {};
+            const post = await fetchBotbooruPost(id, options) || hitData || {};
             const characterName = characterCard.data.name || post?.character_name || `botbooru_${id}`;
 
             // Creator credit prefers the Writer tag, then the uploader. The card jsons own creator
@@ -653,20 +708,30 @@ class BotbooruProvider extends ProviderBase {
                 linkedAt: new Date().toISOString()
             };
 
+            if (options.replaceAvatar) {
+                return await this.replaceExistingCard(options.replaceAvatar, characterCard, options.signal);
+            }
             assignGalleryId(characterCard, options, api);
 
             // The card PNG is the best avatar source; fall back to the preview image
             let imageBuffer = null;
-            const imageUrls = [getBotbooruDownloadUrl(id, 'png')];
-            if (post?.filename) imageUrls.push(getBotbooruPreviewUrl(post.filename, post.card_image_revision));
-            for (const url of imageUrls) {
-                try {
-                    const resp = await fetchWithProxy(url, { headers: getBotbooruHeaders(true) });
-                    imageBuffer = await resp.arrayBuffer();
-                    break;
-                } catch { /* try next */ }
+            try {
+                imageBuffer = await fetchBotbooruCardPng(id, options);
+            } catch (error) {
+                options.signal?.throwIfAborted();
+                if (error.status === 429) throw error;
+                if (post?.filename) {
+                    try {
+                        const url = getBotbooruPreviewUrl(post.filename, post.card_image_revision);
+                        const response = await fetchWithProxy(url, { headers: getBotbooruHeaders(true), signal: options.signal });
+                        imageBuffer = await response.arrayBuffer();
+                    } catch {
+                        options.signal?.throwIfAborted();
+                    }
+                }
             }
 
+            options.signal?.throwIfAborted();
             const hasGallery = (post?.mini_gallery?.images || []).some(i => i.status === 'approved');
 
             const result = await importFromPng({

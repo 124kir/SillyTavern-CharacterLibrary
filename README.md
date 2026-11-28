@@ -16,6 +16,14 @@ This is an **unofficial fork** of [Sillyanonymous/SillyTavern-CharacterLibrary](
 | **Botbooru** | `cl-helper` routing workaround. NSFL visibility still depends on account flags and server-side settings. |
 | **SpicyChat** | Character discovery, four sorts (Trending / Top Rated / Popular / Newest), include/exclude tag filters, NSFW, Hide hidden definitions, infinite scrolling, in-library preview and conditional import. Import requires an author-public definition and sufficient character fields. |
 
+### Stabilization build 7.2.5
+
+- **SpicyChat links.** Link an existing card using its public SpicyChat URL. Character Library checks the saved card before reporting success and retains its local notes and metadata. To switch from a different source or SpicyChat ID, unlink the existing source explicitly first. A previously saved link can be verified again by submitting the same URL. An exact provider ID shows **In Your Library**. A name and creator match shows **Possible match**.
+- **SpicyChat updates.** The comparison uses available public fields. Missing or empty remote values leave local data intact. Import still requires an author-public definition and a greeting. Local filters accept `spicychat:yes` and `spicychat:no`.
+- **Botbooru replacement.** Update Existing updates supported story fields on the original card. Its local name, avatar, chats, gallery links, playlists, version history and private notes stay attached. Cards linked to a different source require an explicit unlink or a separate import.
+- **Botbooru downloads.** Complete JSON and PNG downloads share a paced queue. The queue honors HTTP 429 and `Retry-After` when available, backs off if the header is unavailable, and supports cancellation. Thumbnail browsing uses its existing route. Tabs of the same SillyTavern site share a cooldown when the browser provides Web Locks and local storage.
+- **Helper compatibility.** Use bundled **cl-helper 1.12.3** with this build. It includes the JanitorAI session fixes from upstream 7.2.3/7.2.4 and passes Botbooru's `Retry-After` through. JanitorAI requires at least **1.12.2** for the backported login flow. The queue still backs off without the header on older helpers and proxy routes that omit it. Restart the test server after updating the helper and verify its running version in **Settings → Info**.
+
 ### Installation
 
 1. Install [SillyTavern](https://github.com/SillyTavern/SillyTavern) and stop it before modifying extensions.
@@ -62,6 +70,16 @@ Then restart SillyTavern and refresh Character Library (`Ctrl+F5` if needed).
 | **CharacterTavern** | Адаптация поиска к SvelteKit и импорт полной карточки из PNG с метаданными. **Известное ограничение:** Trending пока совпадает с Best. |
 | **Botbooru** | Исправление маршрутизации запросов через `cl-helper`. NSFL дополнительно зависит от флагов аккаунта и настроек сервера. |
 | **SpicyChat** | Поиск, четыре сортировки (Trending / Top Rated / Popular / Newest), фильтры тегов с включением и исключением, NSFW, Hide hidden definitions, автоматическая загрузка следующих страниц, предпросмотр внутри библиотеки. **Импорт** доступен лишь для карточек с открытым определением и необходимыми полями. |
+
+### Стабилизация в версии 7.2.5
+
+- **Привязка SpicyChat.** Существующую карточку можно связать по публичному URL. Библиотека подтверждает запись повторным чтением и сохраняет локальные заметки и метаданные. При смене источника или ID сначала явно отвяжите старый источник. Повтор того же URL подтверждает уже сохранённую связь. Совпадение ID даёт отметку **In Your Library**, а совпадение имени и автора — **Possible match**.
+- **Обновление из SpicyChat.** Сравнение использует доступные публичные поля. Отсутствующие и пустые значения сохраняют локальные данные. Для импорта по-прежнему нужны открытое автором определение и вступление. В локальном фильтре доступны `spicychat:yes` и `spicychat:no`.
+- **Замена Botbooru.** Update Existing обновляет поддерживаемые сюжетные поля исходной карточки. Имя, аватар, чаты, связи галереи, плейлисты, история версий и личные заметки сохраняются. Для карточки с другим источником сначала выполните явную отвязку или импортируйте отдельную копию.
+- **Загрузки Botbooru.** Полные JSON и PNG идут через общую очередь. Она учитывает HTTP 429 и `Retry-After`, увеличивает паузу при отсутствии заголовка и позволяет отменить ожидание. Миниатюры идут прежним путём. При наличии Web Locks и локального хранилища вкладки одного сайта SillyTavern разделяют паузу.
+- **Совместимость helper.** Для этой сборки используйте комплектный **cl-helper 1.12.3**. Он содержит исправления сессий JanitorAI из upstream 7.2.3/7.2.4 и передаёт `Retry-After` Botbooru. Для перенесённого входа JanitorAI нужен helper **1.12.2** или новее. При отсутствии заголовка в старом helper или маршруте прокси очередь использует резервную паузу. После обновления перезапустите тестовый сервер и проверьте запущенную версию в **Settings → Info**.
+
+[Отчёт о стабилизации, тестах и ручной приёмке](STABILIZATION_REPORT.ru.md).
 
 ### Установка
 

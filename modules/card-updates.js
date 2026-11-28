@@ -1421,7 +1421,11 @@ async function performBatchCheck(characters, allowedFields, startFrom = 0) {
             });
 
             if (abortController.signal.aborted || batchCheckPaused) break;
-            const remoteCard = aliasRemoteCardTags(await match.provider.fetchRemoteCard(match.linkInfo));
+            const remoteCard = aliasRemoteCardTags(await match.provider.fetchRemoteCard(match.linkInfo, {
+                signal: abortController.signal,
+                onProgress: statusEl ? message => { statusEl.textContent = message; } : undefined,
+            }));
+            if (abortController.signal.aborted || batchCheckPaused) break;
             
             if (!remoteCard) {
                 if (statusEl) statusEl.innerHTML = '<i class="fa-solid fa-ghost"></i> Removed / Private';
@@ -1458,6 +1462,7 @@ async function performBatchCheck(characters, allowedFields, startFrom = 0) {
                 }
             }
         } catch (error) {
+            if (abortController.signal.aborted || batchCheckPaused) break;
             console.error('[CardUpdates] Batch check error for:', char.avatar, error);
             if (statusEl) statusEl.innerHTML = '<i class="fa-solid fa-xmark"></i> Error';
             if (itemEl) itemEl.dataset.status = 'error';

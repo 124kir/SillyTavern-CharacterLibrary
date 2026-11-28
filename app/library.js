@@ -740,6 +740,15 @@ async function probeSTSentinelSupport() {
         }
     } catch { /* host window may be cross-origin or opener-detached in re-opened tabs */ }
     try {
+        const response = await fetch('/version', { cache: 'no-cache' });
+        if (response.ok) {
+            const { pkgVersion } = await response.json();
+            if (/^\d+\.\d+\.\d+(?:[-+].*)?$/.test(pkgVersion || '')) {
+                return compareSemverParts(pkgVersion, ST_MIN_VERSION_FOR_SENTINEL) >= 0;
+            }
+        }
+    } catch { /* use old ST compatibility probes */ }
+    try {
         // /api/extensions/version exists on current ST and returns plain text version.
         const resp = await fetch('/api/extensions/version', { headers: getRequestHeaders() });
         if (resp.ok) {
@@ -4550,7 +4559,7 @@ function setupSettingsModal() {
     if (saveDatacatJanitoraiTokenBtn && datacatJanitoraiTokenInputEl) {
         saveDatacatJanitoraiTokenBtn.onclick = async () => {
             const raw = (datacatJanitoraiTokenInputEl.value || '').trim();
-            if (!raw) { showToast('Paste your sb-auth-auth-token cookie value first', 'warning'); return; }
+            if (!raw) { showToast('Paste your sb-...-auth-token cookie value first', 'warning'); return; }
             const original = saveDatacatJanitoraiTokenBtn.innerHTML;
             saveDatacatJanitoraiTokenBtn.disabled = true;
             saveDatacatJanitoraiTokenBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Saving...';
@@ -4560,7 +4569,7 @@ function setupSettingsModal() {
                     datacatJanitoraiTokenInputEl.value = '';
                     updateDatacatJanitoraiStatus();
                     if (res.hasRefresh) showToast(`DataCat is now signed in to JanitorAI${res.email ? ' as ' + res.email : ''}`, 'success');
-                    else showToast('Logged in, but no refresh token was in that value; this session expires in ~3h. Copy the whole sb-auth-auth-token cookie for a lasting login.', 'warning', 9000);
+                    else showToast('Logged in, but no refresh token was in that value; this session expires in ~3h. Copy the whole sb-...-auth-token cookie for a lasting login.', 'warning', 9000);
                 } else {
                     showToast(res?.error || 'Could not save the session', 'error');
                 }
@@ -4613,7 +4622,7 @@ function setupSettingsModal() {
     if (saveJanitoraiTokenBtn && janitoraiTokenInputEl) {
         saveJanitoraiTokenBtn.onclick = async () => {
             const raw = (janitoraiTokenInputEl.value || '').trim();
-            if (!raw) { showToast('Paste your sb-auth-auth-token cookie value first', 'warning'); return; }
+            if (!raw) { showToast('Paste your sb-...-auth-token cookie value first', 'warning'); return; }
             const original = saveJanitoraiTokenBtn.innerHTML;
             saveJanitoraiTokenBtn.disabled = true;
             saveJanitoraiTokenBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Saving...';
@@ -4632,7 +4641,7 @@ function setupSettingsModal() {
                         inBrowser = !!push?.ok;
                     } catch { /* reported through the toast below */ }
                     const who = res.email ? ' as ' + res.email : '';
-                    if (!res.hasRefresh) showToast('Logged in, but no refresh token was in that value; this session expires in ~3h. Copy the whole sb-auth-auth-token cookie for a lasting login.', 'warning', 9000);
+                    if (!res.hasRefresh) showToast('Logged in, but no refresh token was in that value; this session expires in ~3h. Copy the whole sb-...-auth-token cookie for a lasting login.', 'warning', 9000);
                     else if (inBrowser) showToast(`Signed in to JanitorAI${who}; the browser is signed in too`, 'success');
                     else showToast(`Signed in to JanitorAI${who}. Browsing works, but the browser could not be signed in, so character extraction may not. Check that the browser is running and cl-helper is up to date.`, 'warning', 12000);
                 } else {
@@ -16098,6 +16107,7 @@ const ADV_FILTER_PROVIDERS = [
     { value: 'datacat', label: 'DataCat' },
     { value: 'saucepan', label: 'Saucepan' },
     { value: 'botbooru', label: 'Botbooru' },
+    { value: 'spicychat', label: 'SpicyChat' },
 ];
 
 // ========== FILTER PRESETS ==========
@@ -16662,7 +16672,7 @@ function performSearch() {
     // ========================================================================
     
     // favorite before fav: alternation is first-match, so a token that prefixes another must come second.
-    const prefixPattern = /(?:^|\s)((?:creator|version|gallery|uid|favorite|fav|linked|chub|janitorai|jai|janny|charactertavern|ct|pygmalion|wyvern|datacat|dc|saucepan|botbooru|bb|playlist):(?:[^\s]+))/gi;
+    const prefixPattern = /(?:^|\s)((?:creator|version|gallery|uid|favorite|fav|linked|chub|janitorai|jai|janny|charactertavern|ct|pygmalion|wyvern|datacat|dc|saucepan|botbooru|bb|spicychat|playlist):(?:[^\s]+))/gi;
     
     let creatorFilter = null;
     let versionFilter = null;
@@ -16699,7 +16709,7 @@ function performSearch() {
             favoriteFilter = value;
             filterFavoriteYes = value === 'yes' || value === 'true';
             filterFavoriteNo = value === 'no' || value === 'false';
-        } else if (['linked', 'chub', 'janitorai', 'jai', 'janny', 'charactertavern', 'ct', 'pygmalion', 'wyvern', 'datacat', 'dc', 'saucepan', 'botbooru', 'bb'].includes(prefix)) {
+        } else if (['linked', 'chub', 'janitorai', 'jai', 'janny', 'charactertavern', 'ct', 'pygmalion', 'wyvern', 'datacat', 'dc', 'saucepan', 'botbooru', 'bb', 'spicychat'].includes(prefix)) {
             linkFilterPrefix = prefix;
             linkFilterWantLinked = value === 'yes' || value === 'true' || value === 'linked';
         } else if (prefix === 'playlist') {
@@ -16780,6 +16790,7 @@ function performSearch() {
                     : (linkFilterPrefix === 'datacat' || linkFilterPrefix === 'dc') ? 'datacat'
                     : linkFilterPrefix === 'saucepan' ? 'saucepan'
                     : (linkFilterPrefix === 'botbooru' || linkFilterPrefix === 'bb') ? 'botbooru'
+                    : linkFilterPrefix === 'spicychat' ? 'spicychat'
                     : null;
                 const prov = provId ? window.ProviderRegistry?.getProvider(provId) : null;
                 isLinked = prov ? !!prov.getLinkInfo(c) : false;
@@ -17995,7 +18006,7 @@ function getCharacterBookFromEditor() {
 // Utility Functions
 // ==============================================
 
-const PROVIDER_EXT_KEYS = ['chub', 'janitorai', 'jannyai', 'pygmalion', 'wyvern', 'chartavern', 'datacat', 'saucepan', 'botbooru'];
+const PROVIDER_EXT_KEYS = ['chub', 'janitorai', 'jannyai', 'pygmalion', 'wyvern', 'chartavern', 'datacat', 'saucepan', 'botbooru', 'spicychat'];
 
 function getListingNameFromExtensions(char) {
     const ext = char?.data?.extensions;
@@ -19806,6 +19817,7 @@ startImportBtn?.addEventListener('click', async () => {
         const result = item.provider
             ? await item.provider.importCharacter(item.identifier, null, {
                 // Slow imports (eg. janitorai hidden-definition recovery) narrate their phases
+                signal: importAbortState.controller.signal,
                 onProgress: (msg) => updateLogEntry(logEntry, `${displayName}: ${msg}`, 'pending'),
             })
             : await importLocalCharacter(item.file);
@@ -20826,10 +20838,12 @@ async function linkToSearchResult(btn) {
  * Link using a pasted URL — tries all providers' canHandleUrl/parseUrl
  */
 async function linkToProviderUrl(url) {
-    if (!activeChar) return;
+    const char = activeChar;
+    if (!char) return;
     
     const btn = document.getElementById('providerLinkUrlBtn');
     
+    if (btn?.disabled) return;
     const registry = window.ProviderRegistry;
 
     // Enabled-first tie-break + parse requirement both live in getProviderForUrl now.
@@ -20849,6 +20863,7 @@ async function linkToProviderUrl(url) {
     try {
         let resultId = null;
         let pageName = null;
+        let tagline;
         
         // Fetch metadata to get the project/numeric ID
         if (matchedProvider.fetchMetadata) {
@@ -20856,15 +20871,18 @@ async function linkToProviderUrl(url) {
             if (metadata) {
                 resultId = metadata.id;
                 pageName = matchedProvider.getListingName(metadata);
+                tagline = metadata.tagline;
             }
         }
         
-        await saveProviderLink(activeChar, matchedProvider, { id: resultId, fullPath: parsedPath, pageName });
-        
+        if (activeChar !== char) return;
+        await saveProviderLink(char, matchedProvider, { id: resultId, fullPath: parsedPath, pageName, tagline });
+
         showToast(`Linked to ${parsedPath} (${matchedProvider.name})`, 'success');
-        
-        updateProviderLinkIndicator(activeChar);
-        hideModal('providerLinkModal');
+        if (activeChar === char) {
+            updateProviderLinkIndicator(char);
+            hideModal('providerLinkModal');
+        }
         
     } catch (error) {
         console.error('[LinkSearch] URL link error:', error);
@@ -20893,6 +20911,17 @@ async function unlinkFromProvider() {
         const match = linkModalActiveProvider || window.ProviderRegistry?.getCharacterProvider(activeChar);
         const provider = match?.provider;
         if (!provider) throw new Error('No provider found for this character');
+
+        if (provider.id === 'spicychat') {
+            const char = activeChar;
+            await unlinkSpicyChat(char, provider);
+            showToast(`Unlinked from ${provider.name}`, 'info');
+            if (activeChar === char) {
+                updateProviderLinkIndicator(char);
+                openProviderLinkModal();
+            }
+            return;
+        }
 
         // Non-blocking auto-snapshot before unlink (destructive, restore is the only undo).
         if (window.autoSnapshotBeforeChange) {
@@ -21960,8 +21989,120 @@ function updateBulkAutoLinkSelectedCount() {
  * Persist a provider link for a character.
  * Updates in-memory state via the provider's setLinkInfo, then saves to server.
  */
+const pendingSpicyChatLinks = new Set();
+
+async function readStoredCharacter(avatar) {
+    const response = await apiRequest(ENDPOINTS.CHARACTERS_GET, 'POST', { avatar_url: avatar });
+    if (!response.ok) throw new Error('Could not read the saved character');
+    const stored = await response.json();
+    if (stored?.avatar !== avatar || !stored.data) throw new Error('Could not verify the saved character');
+    return stored;
+}
+
+async function unlinkSpicyChat(char, provider) {
+    const avatar = char.avatar;
+    if (pendingSpicyChatLinks.has(avatar)) throw new Error('A link is already being changed for this character');
+    pendingSpicyChatLinks.add(avatar);
+    try {
+        const stored = await readStoredCharacter(avatar);
+        const extensions = stored.data.extensions || {};
+        if (provider.getLinkInfo(stored)) {
+            const fields = { 'extensions.spicychat': ST_UNSET_SENTINEL };
+            for (const key of ['tagline', 'pageName']) {
+                const value = extensions.spicychat?.[key];
+                if (value && !Object.hasOwn(extensions.cl || {}, key)) fields['extensions.cl.' + key] = value;
+            }
+            if (extensions.version_uid) await window.autoSnapshotBeforeChange?.(stored, 'unlink');
+            const result = await writeCardFields(char, fields, {
+                surgical: true,
+                verify: async () => {
+                    if (provider.getLinkInfo(await readStoredCharacter(avatar))) throw new Error('Source is still linked');
+                },
+            });
+            if (!result.ok) throw new Error('Could not confirm unlinking from SpicyChat');
+        }
+        for (const target of new Set([char, getCharacterByAvatar(avatar)].filter(Boolean))) {
+            provider.setLinkInfo(target, null);
+            target._lowerListingName = (getListingNameFromExtensions(target) || '').toLowerCase();
+            target._lowerTagline = getDisplayTagline(target).toLowerCase();
+        }
+        window.ProviderRegistry?.rebuildAllBrowseLookups();
+        window.ProviderRegistry?.refreshActiveBrowseBadges();
+        await notifySTCharacterEdited(avatar);
+    } finally {
+        pendingSpicyChatLinks.delete(avatar);
+    }
+}
+
+async function saveSpicyChatLink(char, provider, linkInfo) {
+    const avatar = char.avatar;
+    if (pendingSpicyChatLinks.has(avatar)) throw new Error('A link is already being saved for this character');
+    pendingSpicyChatLinks.add(avatar);
+    try {
+        const stored = await readStoredCharacter(avatar);
+        const current = window.ProviderRegistry.getCharacterProvider(stored);
+        if (current && current.provider.id !== provider.id) {
+            throw new Error('This character is already linked to another provider. Unlink it before linking to SpicyChat.');
+        }
+        if (!linkInfo.id || String(linkInfo.id) !== String(linkInfo.fullPath)) {
+            throw new Error('SpicyChat did not confirm this character ID');
+        }
+        const draft = structuredClone(stored);
+        provider.setLinkInfo(draft, linkInfo);
+        const expected = draft.data.extensions.spicychat;
+        const fields = Object.fromEntries(['id', 'path', 'pageName', 'tagline', 'linkedAt']
+            .map(key => ['extensions.spicychat.' + key, expected[key]]));
+        const matches = candidate => {
+            const actual = candidate.data.extensions?.spicychat;
+            return provider.getLinkInfo(candidate)?.id === expected.id
+                && Object.entries(fields).every(([path, value]) => actual?.[path.split('.').pop()] === value);
+        };
+
+        const existing = provider.getLinkInfo(stored);
+        if (existing && existing.id !== expected.id) {
+            throw new Error('This character already has a different SpicyChat link. Unlink it before linking a new URL.');
+        }
+        if (!existing) {
+            // Snapshot only when storage already has a version UID. Generating one
+            // would make an independent card write before this link is confirmed.
+            if (stored.data.extensions?.version_uid) {
+                await window.autoSnapshotBeforeChange?.(stored, 'link');
+            }
+            const result = await writeCardFields(char, fields, {
+                surgical: true,
+                verify: async () => {
+                    if (!matches(await readStoredCharacter(avatar))) throw new Error('Saved SpicyChat link did not match');
+                },
+            });
+            if (!result.ok) throw new Error('Could not confirm the SpicyChat link. Reopen the character before retrying.');
+        } else {
+            // A prior write may have reached storage even when its confirmation timed out.
+            for (const target of new Set([char, getCharacterByAvatar(avatar)].filter(Boolean))) {
+                target.data ??= {};
+                target.data.extensions ??= { ...target.extensions };
+                target.data.extensions.spicychat = structuredClone(stored.data.extensions.spicychat);
+            }
+        }
+
+        for (const target of new Set([char, getCharacterByAvatar(avatar)].filter(Boolean))) {
+            target._lowerListingName = (getListingNameFromExtensions(target) || '').toLowerCase();
+            target._lowerTagline = getDisplayTagline(target).toLowerCase();
+        }
+        try {
+            window.ProviderRegistry.rebuildAllBrowseLookups();
+            window.ProviderRegistry.refreshActiveBrowseBadges();
+        } catch (error) {
+            console.warn('[SpicyChat] Link saved, but badges could not be refreshed:', error);
+        }
+        await notifySTCharacterEdited(avatar);
+    } finally {
+        pendingSpicyChatLinks.delete(avatar);
+    }
+}
+
 async function saveProviderLink(char, provider, linkInfo) {
     if (!char?.avatar) throw new Error('No character or avatar');
+    if (provider.id === 'spicychat') return saveSpicyChatLink(char, provider, linkInfo);
 
     // Non-blocking auto-snapshot before link (overwrites the cl namespace).
     if (window.autoSnapshotBeforeChange) {
@@ -27794,7 +27935,7 @@ let preImportResolveCallback = null; // Promise resolver
  * Show the pre-import duplicate warning modal
  * Returns a promise that resolves with the user's choice
  */
-async function showPreImportDuplicateWarning(newCharInfo, matches) {
+async function showPreImportDuplicateWarning(newCharInfo, matches, { replaceLabel = 'Replace Existing' } = {}) {
     // Hydrate slim characters so estimateTokens can read heavy fields
     await Promise.all(matches.map(m => hydrateCharacter(m.char)));
 
@@ -27806,6 +27947,7 @@ async function showPreImportDuplicateWarning(newCharInfo, matches) {
         const modal = document.getElementById('preImportDuplicateModal');
         const infoEl = document.getElementById('preImportDuplicateInfo');
         const matchesEl = document.getElementById('preImportDuplicateMatches');
+        document.getElementById('preImportReplaceLabel').textContent = replaceLabel;
         
         // Render importing character info
         const name = newCharInfo.name || newCharInfo.definition?.name || 'Unknown';
@@ -27817,7 +27959,7 @@ async function showPreImportDuplicateWarning(newCharInfo, matches) {
             : 'This character may already exist in your library';
         
         infoEl.innerHTML = `
-            <img class="pre-import-info-avatar" src="${avatarUrl}" alt="${escapeHtml(name)}" onerror="this.style.display='none'">
+            <img class="pre-import-info-avatar" src="${escapeHtml(String(avatarUrl))}" referrerpolicy="no-referrer" alt="${escapeHtml(name)}" onerror="this.style.display='none'">
             <div class="pre-import-info-text">
                 <h4><i class="fa-solid fa-download"></i> Importing: ${escapeHtml(name)}</h4>
                 <p>by ${escapeHtml(creator)} &bull; ${headerSubtext}</p>
@@ -29987,6 +30129,7 @@ window.mergeRemoteLorebookIntoWorldFile = async function(avatar, remoteBook) {
  *
  * @param {Object} char - the character object (live ref, mutated in place).
  * @param {Object<string, *>} fieldUpdates - dot-path keys to values. Pass ST_UNSET_SENTINEL as value to delete an extension key (e.g. {'extensions.chub': ST_UNSET_SENTINEL}).
+ * @param {{surgical?: boolean, rootFields?: Object, verify?: Function}} opts - For surgical writes, verify can check read-back before updating live records; such a write skips the normal extension cleanup.
  * @returns {Promise<{ok: boolean, response?: Response}>}
  */
 async function writeCardFields(char, fieldUpdates, opts = {}) {
@@ -30002,12 +30145,12 @@ async function writeCardFields(char, fieldUpdates, opts = {}) {
             f => f === 'extensions' || f.startsWith('extensions.') || f.startsWith('depth_prompt.'));
 
         // Slim chars lack heavy fields; sending undefined would erase them server-side.
-        if (!surgical || (writesExtensions && !extensionsReady(char))) await hydrateCharacter(char);
+        if (!surgical || (writesExtensions && !opts.verify && !extensionsReady(char))) await hydrateCharacter(char);
 
         // PRE-FLIGHT: sentinel-delete null-valued extension keys before the main write; ST otherwise drops object writes aimed at a null namespace. No-op on older ST.
         // A surgical payload that never touches extensions cant hit the null landmine; skip.
         const existingExtRaw = char.data?.extensions || char.extensions || {};
-        const polluted = (surgical && !writesExtensions)
+        const polluted = (surgical && (!writesExtensions || opts.verify))
             ? []
             : Object.keys(existingExtRaw).filter(k => existingExtRaw[k] === null);
         if (polluted.length > 0) {
@@ -30048,7 +30191,8 @@ async function writeCardFields(char, fieldUpdates, opts = {}) {
         };
 
         // Resolve SENTINEL values centrally so callers can pass ST_UNSET_SENTINEL freely; degrades to null on old ST.
-        const deleteValue = await getExtensionDeleteValue();
+        const deleteValue = Object.values(fieldUpdates).includes(ST_UNSET_SENTINEL)
+            ? await getExtensionDeleteValue() : undefined;
         const resolvedUpdates = {};
         for (const [field, value] of Object.entries(fieldUpdates)) {
             resolvedUpdates[field] = value === ST_UNSET_SENTINEL ? deleteValue : value;
@@ -30121,6 +30265,9 @@ async function writeCardFields(char, fieldUpdates, opts = {}) {
             return { ok: false, response };
         }
 
+        // A confirmed surgical write keeps live records intact until read-back succeeds.
+        await opts.verify?.();
+
         // Strip resolved sentinels from the in-memory copy so readers never see the literal wire value.
         const cleanSentinels = (obj) => {
             if (!obj || typeof obj !== 'object') return;
@@ -30144,11 +30291,19 @@ async function writeCardFields(char, fieldUpdates, opts = {}) {
             // In-place: a wholesale swap from a stale ref downgrades a hydrated entry but keeps _slim false.
             const applyFieldsTo = (target) => {
                 if (!target.data) target.data = {};
+                if (opts.verify && !target.data.extensions) target.data.extensions = { ...target.extensions };
                 for (const [field, value] of Object.entries(resolvedUpdates)) {
                     const mapped = field.startsWith('depth_prompt.') ? 'extensions.' + field : field;
-                    setNestedValue(target.data, mapped, value);
+                    if (opts.verify && fieldUpdates[field] === ST_UNSET_SENTINEL) {
+                        const keys = mapped.split('.');
+                        const leaf = keys.pop();
+                        const parent = keys.reduce((object, key) => object?.[key], target.data);
+                        if (parent) delete parent[leaf];
+                    } else {
+                        setNestedValue(target.data, mapped, value);
+                    }
                 }
-                cleanSentinels(target.data);
+                if (!opts.verify) cleanSentinels(target.data);
             };
             applyFieldsTo(char);
             if (crossRef) applyFieldsTo(crossRef);

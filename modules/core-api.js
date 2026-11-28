@@ -945,8 +945,8 @@ export function checkCharacterForDuplicatesAsync(card) {
  * @param {Array} matches - Duplicate matches from checkCharacterForDuplicates
  * @returns {Promise<{choice: string}>} User's choice ('import' | 'replace' | 'skip')
  */
-export function showPreImportDuplicateWarning(newCharInfo, matches) {
-    return window.showPreImportDuplicateWarning?.(newCharInfo, matches) || Promise.resolve({ choice: 'skip' });
+export function showPreImportDuplicateWarning(newCharInfo, matches, options) {
+    return window.showPreImportDuplicateWarning?.(newCharInfo, matches, options) || Promise.resolve({ choice: 'skip' });
 }
 
 /**
