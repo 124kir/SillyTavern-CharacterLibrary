@@ -41,7 +41,7 @@ dialog.cl-smart-import[open] { display: flex; flex-direction: column; }
 .cl-smart-identity img { width: 52px; height: 58px; object-fit: cover; border-radius: 6px; }
 .cl-smart-identity span { display: block; font-size: .86rem; opacity: .85; }
 .cl-smart-reason, .cl-smart-status { margin: 8px 0; }
-.cl-smart-status { color: var(--cl-accent); min-height: 1.3em; }
+.cl-smart-status { flex-basis: 100%; color: var(--text-primary); min-height: 1.3em; }
 .cl-smart-content details { padding: 6px 0; }
 .cl-smart-content details + details { border-top: 1px solid var(--glass-border, #545763); }
 .cl-smart-content summary { cursor: pointer; font-weight: 650; }

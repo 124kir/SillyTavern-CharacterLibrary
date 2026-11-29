@@ -633,8 +633,10 @@ export class DiscoveryView {
                     if (!decision) {
                         const metadata = data.extensions?.[item.provider];
                         const online = this.smartCard(item, prepared.publicFields, prepared.avatarUrl, metadata, item.provider === 'chartavern' && !!prepared.publicFields);
-                        const found = await this.api.checkCharacterForDuplicatesAsync(online);
-                        if (found.length) {
+                        const { findImportCandidates } = await import('./smart-import-content.js');
+                        const found = await findImportCandidates(online);
+                        if (!found) decision = { state:'skipped', message:t('ui.duplicate-review-cancelled-6d4aed29') };
+                        if (found?.length) {
                             const { choice } = await this.api.showPreImportDuplicateWarning(online, found);
                             if (choice === 'linked') decision = { state:'linked', message:clLocaleText("ui.source-linked-to-the-selected-local-5bcbf4b7") };
                             else if (choice === 'updated') decision = { state:'updated', message:clLocaleText("ui.selected-local-fields-updated-f00a6fed") };

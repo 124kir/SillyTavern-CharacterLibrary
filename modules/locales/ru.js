@@ -1,4 +1,9 @@
 export default {
+    "smart.content.title": "Проверка содержимого карточек",
+    "smart.content.progress": "Проверено локальных карточек: {done} / {total}",
+    "smart.content.unavailable": "Содержимое онлайн-карточки недоступно или слишком короткое. Поиск использует доступные имя и источник.",
+    "smart.content.match": "Похожее содержимое в полях: {fields}",
+    "smart.content.failed": "Не удалось прочитать карточек: {count}. Результаты могут быть неполными.",
     "duplicate.quarantine.help": "Карточки в карантине собраны в виртуальном плейлисте. Управляйте его составом через пакетные действия.",
     "duplicate.batch.actions": "Пакетные действия",
     "duplicate.batch.selection": "Выбрано: {count}",

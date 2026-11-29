@@ -1,4 +1,9 @@
 export default {
+    "smart.content.title": "Checking card content",
+    "smart.content.progress": "Checking local cards: {done} / {total}",
+    "smart.content.unavailable": "Online card content is unavailable or too short. Candidate search uses available name and source data.",
+    "smart.content.match": "Similar content in: {fields}",
+    "smart.content.failed": "Could not read {count} local cards. The results may be incomplete.",
     "duplicate.quarantine.help": "Cards in quarantine appear in a virtual playlist. Add or remove membership from Batch actions.",
     "duplicate.batch.actions": "Batch actions",
     "duplicate.batch.selection": "Selected: {count}",

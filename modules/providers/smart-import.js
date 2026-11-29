@@ -61,14 +61,18 @@ export function publicCardFields(data = {}, fallback = {}, { complete = false } 
 }
 
 export async function reviewOnlineImport(online) {
-    const candidates = await CoreAPI.checkCharacterForDuplicatesAsync(online);
+    const { findImportCandidates } = await import('./smart-import-content.js');
+    const candidates = await findImportCandidates(online);
+    if (!candidates) return false;
     if (!candidates.length) return true;
     const result = await CoreAPI.showPreImportDuplicateWarning(online, candidates);
     return result.choice === 'import';
 }
 
 export async function openLocalComparison(online) {
-    const candidates = await CoreAPI.checkCharacterForDuplicatesAsync(online);
+    const { findImportCandidates } = await import('./smart-import-content.js');
+    const candidates = await findImportCandidates(online);
+    if (!candidates) return { choice:'skip' };
     if (!candidates.length) {
         CoreAPI.showToast(clLocaleText("ui.no-local-candidates-found-59f7f827"), 'info');
         return { choice:'skip' };
@@ -90,7 +94,7 @@ export function attachLocalComparison(modal, anchorId, getOnline) {
         const online = getOnline();
         const candidates = await CoreAPI.checkCharacterForDuplicatesAsync(online);
         if (!section.isConnected) return;
-        section.hidden = !candidates.length;
+        section.hidden = !candidates.length && online.provider !== 'botbooru';
         presence.textContent = candidates.some(candidate => candidate.exactSource) ? t("ui.linked") : '';
     };
     compare.onclick = async () => {
@@ -423,7 +427,7 @@ export async function reviewSmartImport(online, candidates, options = {}) {
     choiceLabel.append(filter, document.createTextNode(t("ui.only-differences")));
     const differences = element('div');
     compare.append(choiceLabel, differences);
-    body.append(pickerLabel, pairs, reason, status, details, compare);
+    body.append(pickerLabel, pairs, reason, details, compare);
     const footer = element('footer');
     const skip = button(options.preview ? t("ui.done") : t("ui.skip"));
     skip.id = 'preImportSkipBtn';
@@ -432,7 +436,7 @@ export async function reviewSmartImport(online, candidates, options = {}) {
     separate.hidden = !!options.preview || online.allowImport === false;
     const update = button(t("ui.update-existing-character"));
     const link = button(t("ui.link-existing-character"), 'primary');
-    footer.append(skip, separate, update, link);
+    footer.append(status, skip, separate, update, link);
     dialog.append(header, body, footer);
 
     return new Promise(resolve => {

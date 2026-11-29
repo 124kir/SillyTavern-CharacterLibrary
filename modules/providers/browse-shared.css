@@ -958,6 +958,25 @@ html.cl-mobile .browse-notice-cta .browse-notice-action { width: 100%; min-width
     cursor: default;
 }
 
+/* Keep the character identity visible when translated actions need more room. */
+html:not(.cl-mobile) .browse-char-modal .modal-header {
+    flex-wrap: wrap;
+    gap: 10px 16px;
+}
+html:not(.cl-mobile) .browse-char-modal .browse-char-header-info {
+    flex: 1 1 240px;
+    margin-right: 0;
+}
+html:not(.cl-mobile) .browse-char-modal .modal-controls {
+    flex: 1 1 400px;
+    min-width: 0;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+}
+html:not(.cl-mobile) .browse-char-modal .modal-controls .cl-smart-preview {
+    min-width: 0;
+}
+
 .browse-title-scroll-inner {
     display: inline-block;
     will-change: transform;

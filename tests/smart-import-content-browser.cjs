@@ -1,0 +1,58 @@
+const { start, context, library, launch, seed, assert } = require('./stand74.cjs');
+
+const description = 'The synthetic cartographer maintains a lantern beside the northern harbor and records each unusual storm in a weathered observation journal.';
+const online = { provider:'botbooru', fields:{ name:'Different remote title', description },
+    link:{ id:'101', fullPath:'101' } };
+
+(async () => {
+    let stop, browser;
+    try {
+        stop = await start();
+        browser = await launch();
+        const { context:client, requests } = await context(browser);
+        const match = await seed(client, 'Unrelated local name', {}, { description });
+        await seed(client, 'Another synthetic character', {}, { description:'A completely different synthetic definition with a distinct background and details.' });
+        const page = await library(client);
+        await page.waitForFunction(() => window.clLibraryReady, null, { timeout:30000 });
+        const errors = [];
+        page.on('pageerror', error => errors.push(error.message));
+
+        async function search(card) {
+            return page.evaluate(async input => {
+                const { findImportCandidates } = await import('../modules/providers/smart-import-content.js');
+                const found = await findImportCandidates(input);
+                return found?.map(item => ({ avatar:item.char.avatar, reason:item.matchReason, exact:item.exactSource })) ?? null;
+            }, card);
+        }
+        const found = await search(online);
+        assert.ok(found.some(item => item.avatar === match && /description/i.test(item.reason)), JSON.stringify(found));
+        assert.equal(found.length, 1);
+
+        let release;
+        const waiting = new Promise(resolve => { release = resolve; });
+        const delay = async route => { await waiting; await route.continue().catch(() => {}); };
+        await page.route('**/characters/**', delay);
+        const cancelled = search(online);
+        await page.locator('dialog.cl-content-scan[open]').waitFor({ timeout:30000 });
+        await page.locator('dialog.cl-content-scan button').click();
+        release();
+        assert.equal(await cancelled, null);
+        await page.unroute('**/characters/**', delay);
+
+        const missing = route => route.fulfill({ status:404 });
+        await page.route('**/characters/**', missing);
+        assert.deepEqual(await search(online), []);
+        await page.getByText(/Could not read 2 local cards/).waitFor();
+        await page.unroute('**/characters/**', missing);
+
+        assert.deepEqual(await search({ ...online, fields:{ name:'unknown' } }), []);
+        await page.getByText(/content is unavailable or too short/).waitFor();
+        assert.deepEqual(errors, []);
+        assert.equal(requests.length, 0);
+        console.log('PASS content match with different names, cancellation, unreadable cards and unavailable online text');
+        await client.close();
+    } finally {
+        await browser?.close();
+        await stop?.();
+    }
+})().catch(error => { console.error(error); process.exitCode = 1; });
