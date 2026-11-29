@@ -48,10 +48,18 @@ try {
     foreach ($directory in @($snapshot, $extension, $helper)) { [void][IO.Directory]::CreateDirectory($directory) }
 
     $gitArchive = Join-Path $stage 'source.tar'
-    & git -C $repository archive --format=tar "--output=$gitArchive" $Commit -- @paths
+    & git -C $repository -c core.autocrlf=false -c core.eol=lf archive --format=tar "--output=$gitArchive" $Commit -- @paths
     if ($LASTEXITCODE -ne 0) { throw 'git archive failed' }
     & tar.exe -xf $gitArchive -C $snapshot
     if ($LASTEXITCODE -ne 0) { throw 'tar extraction failed' }
+    foreach ($entry in $tree) {
+        $info, $relative = $entry -split '\t', 2
+        $expected = ($info -split ' ')[2]
+        $actual = & git -C $repository hash-object --no-filters -- (Join-Path $snapshot $relative)
+        if ($LASTEXITCODE -ne 0 -or $actual -cne $expected) {
+            throw "Archived file differs from the committed Git blob: $relative"
+        }
+    }
 
     foreach ($component in $client) {
         $from = Join-Path $snapshot $component
