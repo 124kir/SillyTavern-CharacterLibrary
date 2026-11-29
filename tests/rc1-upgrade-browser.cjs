@@ -2,6 +2,7 @@ const { spawnSync } = require('node:child_process');
 const { start, base, app, st, data, context, library, launch, seed, png, fs, path, here, assert } = require('./stand74.cjs');
 
 const baselines = new Map([['0be748d', '7.2.2'], ['51d3a95', '7.2.5']]);
+const candidateVersion = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', 'manifest.json'), 'utf8')).version;
 const revision = process.argv[2];
 assert.ok(baselines.has(revision), 'Select a documented historical baseline');
 
@@ -60,8 +61,8 @@ async function open(c, version, avatar) {
     const manifest = await c.request.get(base + '/scripts/extensions/third-party/CharacterLibrary/manifest.json');
     assert.equal((await manifest.json()).version, version);
     const csrf = (await (await c.request.get(base + '/csrf-token')).json()).token;
-    const page = version === '7.5.0' ? await library(c) : await c.newPage();
-    if (version !== '7.5.0') await page.goto(app + '?csrf=' + encodeURIComponent(csrf));
+    const page = version === candidateVersion ? await library(c) : await c.newPage();
+    if (version !== candidateVersion) await page.goto(app + '?csrf=' + encodeURIComponent(csrf));
     await page.waitForFunction(avatar => window.getAllCharacters?.().some(card => card.avatar === avatar), avatar, {timeout:30000});
     await page.waitForFunction(() => window.playlistsGetAll?.().some(playlist => playlist.name === 'Upgrade playlist'));
     const headers = { 'X-CSRF-Token': csrf };
@@ -92,7 +93,7 @@ async function open(c, version, avatar) {
     await view.page.close();
 
     await run(previousHelper);
-    view = await open(c, '7.5.0', avatar);
+    view = await open(c, candidateVersion, avatar);
     assert.equal((await view.change(collectionsName, null, collection)).status(), 404);
     assert.equal(fs.existsSync(path.join(files, collectionsName)), false);
     const protectedRequests = [];
@@ -112,7 +113,7 @@ async function open(c, version, avatar) {
     await view.page.close();
 
     await run();
-    view = await open(c, '7.5.0', avatar);
+    view = await open(c, candidateVersion, avatar);
     assert.equal((await view.change(collectionsName, null, collection, false)).status(), 403);
     const saved = {version:1, bookmarks:[{provider:'botbooru', id:'101', url:'https://botbooru.com/character/101',
         name:'Upgrade bookmark', author:'Fixture Author', addedAt:'2026-11-29T12:00:00.000Z'}]};
@@ -126,7 +127,7 @@ async function open(c, version, avatar) {
     await view.page.close();
 
     await run();
-    view = await open(c, '7.5.0', avatar);
+    view = await open(c, candidateVersion, avatar);
     await view.page.waitForFunction(() => window.clLibraryReady && window.openMyLibrary);
     await view.page.evaluate(() => window.openMyLibrary());
     await view.page.getByText('Upgrade collection', { exact:true }).waitFor();

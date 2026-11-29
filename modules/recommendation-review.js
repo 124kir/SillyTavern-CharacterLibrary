@@ -1,0 +1,111 @@
+
+import * as CoreAPI from './core-api.js';
+
+export function publicOrigin(value) {
+    try {
+        const url = new URL(value);
+        return /^(https?):$/.test(url.protocol) ? url.origin : '';
+    } catch {
+        return '';
+    }
+}
+
+export function checkedCustomUrl(value) {
+    const url = new URL(value);
+    if (!publicOrigin(value) || url.username || url.password || url.search || url.hash) {
+        throw new Error('Enter an HTTP(S) endpoint without credentials, query parameters or a fragment.');
+    }
+    return url.href;
+}
+
+export function estimateInputTokens(batches) {
+    const encoder = new TextEncoder();
+    return batches.reduce((sum, messages) => sum + messages.reduce((total, message) =>
+        total + Math.ceil(encoder.encode(message.content).length / 4) + 4, 2), 0);
+}
+
+let dialog;
+function reviewDialog() {
+    if (dialog) return dialog;
+    dialog = document.createElement('dialog');
+    dialog.id = 'recommenderReview';
+    dialog.className = 'cl-recommender-review';
+    dialog.setAttribute('aria-labelledby', 'recommenderReviewTitle');
+    dialog.innerHTML = `
+        <form method="dialog">
+            <h2 id="recommenderReviewTitle">Review AI request</h2>
+            <dl><dt>Connection</dt><dd data-review="connection"></dd>
+                <dt>Model</dt><dd data-review="model"></dd>
+                <dt>Recipient</dt><dd data-review="recipient"></dd>
+                <dt>Cards</dt><dd data-review="count"></dd>
+                <dt>Data categories</dt><dd data-review="fields"></dd>
+                <dt>Estimated input</dt><dd data-review="tokens"></dd></dl>
+            <p data-review="note"></p>
+            <details><summary>View prompt and card data</summary><pre data-review="payload" tabindex="0"></pre></details>
+            <div><button class="action-btn secondary" value="cancel" autofocus>Cancel</button>
+            <button class="action-btn primary" value="send">Send AI request</button></div>
+        </form>`;
+    document.body.append(dialog);
+    window.registerOverlay?.({ id: dialog.id, tier: 0, close: () => dialog.close('cancel'), visible: element => element.open });
+    return dialog;
+}
+
+export async function reviewRequest({ connection, batches, count, fields, note = '', reduceEstimate = 0 }, signal) {
+    signal?.throwIfAborted();
+    const modal = reviewDialog();
+    const set = (key, value) => { modal.querySelector('[data-review="' + key + '"]').textContent = value; };
+    set('connection', connection.label);
+    set('model', connection.model || 'Provider default / unavailable');
+    set('recipient', connection.recipient);
+    set('count', count.toLocaleString());
+    set('fields', fields.join(', '));
+    set('tokens', '~' + estimateInputTokens(batches).toLocaleString() + ' tokens' +
+        (reduceEstimate ? ' + up to roughly ' + reduceEstimate.toLocaleString() + ' for final ranking' : ''));
+    set('note', note);
+    set('payload', batches.map((messages, i) =>
+        (batches.length > 1 ? 'Batch ' + (i + 1) + '\n' : '') + messages.map(message => message.role.toUpperCase() + '\n' + message.content).join('\n\n')
+    ).join('\n\n'));
+    modal.querySelector('details').open = false;
+    modal.returnValue = 'cancel';
+
+    const stop = () => modal.close('cancel');
+    return new Promise(resolve => {
+        modal.addEventListener('close', () => {
+            signal?.removeEventListener('abort', stop);
+            set('payload', '');
+            resolve(modal.returnValue === 'send' && !signal?.aborted);
+        }, { once: true });
+        signal?.addEventListener('abort', stop, { once: true });
+        modal.showModal();
+    });
+}
+
+export async function connectionForReview(selection) {
+    if (selection.mode === 'custom') {
+        const url = checkedCustomUrl(selection.url);
+        return {
+            label: 'Custom API', model: selection.model, recipient: publicOrigin(url),
+            send: (messages, signal) => CoreAPI.callCustomLLM(messages, {
+                url, model: selection.model, apiKey: selection.apiKey, temperature: selection.temperature,
+                maxTokens: 2000, signal, rejectRedirects: true,
+            }),
+        };
+    }
+    const { profile, activeSource, activeModel, activePreset } = selection;
+    const source = profile?.api || activeSource;
+    if (!source) throw new Error('Select a Chat Completion connection in SillyTavern.');
+    const proxy = await CoreAPI.resolveProxyForProfile(profile);
+    const proxyOrigin = publicOrigin(proxy?.url);
+    const endpointOrigin = publicOrigin(profile?.['api-url'] || activePreset?.custom_url);
+    const recipient = proxyOrigin ? 'SillyTavern → ' + proxyOrigin + ' (reverse proxy)'
+        : source === 'custom' && endpointOrigin ? 'SillyTavern → ' + endpointOrigin
+        : 'SillyTavern → ' + source + ' (upstream address unavailable)';
+    return {
+        label: 'SillyTavern · ' + source,
+        model: profile?.model || activeModel, recipient,
+        send: (messages, signal) => CoreAPI.callLLM(messages, {
+            profile, activeSource, activeModel, activePreset,
+            resolvedProxy: proxy ?? {}, temperature: selection.temperature, maxTokens: 4000, signal, rejectRedirects: true,
+        }),
+    };
+}

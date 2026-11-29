@@ -68,13 +68,12 @@ async function readLocalCard(char, signal, includeFileHash = false) {
     if (includeFileHash) { try { cardHash = await hashCardData(parsed); } catch (_) { cardHashUnavailable = true; } }
     return { cardHash, cardHashUnavailable, card: { ...parsed, avatar: char.avatar, date_added: char.date_added ?? parsed.date_added, create_date: char.create_date ?? parsed.create_date }, image, fileBytes: bytes.byteLength, fileHash, fileHashUnavailable };
 }
-async function goToCard(char, target) {
-    let card;
-    try { ({ card } = await readLocalCard(char)); }
-    catch (_) { status('Could not read this local card.'); return; }
+export async function openLocalCharacterCard(char, signal) {
+    const { card } = await readLocalCard(char, signal);
+    signal?.throwIfAborted();
     const data = card?.data, ext = data?.extensions;
     if (!['chara_card_v2', 'chara_card_v3'].includes(card?.spec) || !data || typeof data !== 'object' || Array.isArray(data) || (ext != null && (typeof ext !== 'object' || Array.isArray(ext)))) {
-        status('This card cannot be opened safely from Quality; its format or metadata is unsupported.'); return;
+        throw new Error('This card cannot be opened safely; its format or metadata is unsupported.');
     }
     // Use an isolated hydrated copy and a one-card navigation list. This avoids
     // the host's /characters/get and neighbor prefetch, which inspect chat sizes.
@@ -85,6 +84,10 @@ async function goToCard(char, target) {
     if (ext?.fav !== undefined) hydrated.fav = ext.fav;
     if (ext?.talkativeness !== undefined) hydrated.talkativeness = ext.talkativeness;
     CoreAPI.openCharModalElevated(hydrated, [hydrated]);
+}
+async function goToCard(char, target) {
+    try { await openLocalCharacterCard(char); }
+    catch (error) { status(error.message || 'Could not read this local card.'); return; }
     const ids = { name: 'editName', description: 'editDescription', first_mes: 'editFirstMes', alternate_greetings: 'altGreetingsEditContainer', tags: 'modalTags', image: 'modalImage', source: 'providerLinkIndicator' };
     const until = performance.now() + 15000;
     const current = () => window.getActiveChar?.()?.avatar === char.avatar && !document.getElementById('charModal')?.classList.contains('hidden');

@@ -160,12 +160,12 @@ async function library(c) {
     return page;
 }
 
-async function seed(c, name, extra = {}) {
+async function seed(c, name, extra = {}, fields = {}) {
     const csrf = await (await c.request.get(base + '/csrf-token')).json();
     const { write } = await pngTools();
     const data = { name, creator:'Fixture Author', description:'Local original definition', personality:'Local personality',first_mes:'Local greeting',
         creator_notes:'Acceptance notes',tags:['Local tag'],character_book:{name:'Local Book',entries:[{id:1,keys:['Synthetic'],content:'Local entry',enabled:true}]},
-        extensions:{cl:{tagline:'Local blurb'},version_uid:'fixture_'+name.replaceAll(' ','_'),gallery_id:'fixture_g', ...extra} };
+        extensions:{cl:{tagline:'Local blurb'},version_uid:'fixture_'+name.replaceAll(' ','_'),gallery_id:'fixture_g', ...extra}, ...fields };
     const file = write(png,JSON.stringify({spec:'chara_card_v2',spec_version:'2.0',name,data}));
     const r = await c.request.post(base + '/api/characters/import',{headers:{'X-CSRF-Token':csrf.token},
         multipart:{avatar:{name:'fixture.png',mimeType:'image/png',buffer:Buffer.from(file)},file_type:'png'}});

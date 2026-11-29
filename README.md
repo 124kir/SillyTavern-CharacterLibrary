@@ -1,28 +1,32 @@
 # SillyTavern Character Library
 
-This independently maintained fork adds public catalog compatibility, library organization and local card diagnostics. **7.5.0 RC1 is ready for manual validation.** The tested host is SillyTavern 1.19.1. [RC1 report](RELEASE_CANDIDATE_REPORT.en.md) · [Changelog](CHANGELOG.md)
+This independently maintained fork adds local discovery, public catalog compatibility, library organization and card diagnostics. **7.6.0 is READY WITH LIMITATIONS** on the synthetic SillyTavern 1.19.1 stand. [7.6 report](PERSONALIZED_DISCOVERY_REPORT.en.md) · [RC1 report](RELEASE_CANDIDATE_REPORT.en.md)
 
 ## English
 
+- **Discover for You.** Open it from More Options or My Library. Find local cards by query, tag, author or example. Edit recommendations and feedback in the current browser and optionally use favorites.
+- **Card Recommender.** Choose Random, lexical relevance or Hybrid. Review the recipient, model, fields and prompt before sending to the configured AI endpoint. Use Universal Discovery's Search control to submit a public query to the selected catalogs.
 - **Universal Discovery.** Open **Online → Universal Discovery** or use **More Options**. Submit a public query to SpicyChat, CharacterTavern and Botbooru. Catalog groups page and retry independently. Local filters, exact and possible matches, bookmarks, provider previews and read-only comparison help review results before import. Public Botbooru search is SFW. SpicyChat is experimental and defaults to off.
 - **Import queue.** Runs jobs sequentially within the current tab. Duplicate review offers an explicit separate import or skip. An uncertain write requires checking the local library before another import.
 - **My Library and Saved for Later.** Use playlists, dynamic collections and compatible filter presets. Local ST tags are available with a connected host. The saved list holds minimal public metadata for the same three catalogs and opens provider previews on demand.
 - **Library Quality & Insights.** Scans local PNG metadata and reports findings. Connected-host inspection is read-only, with regular editing available from the library. Content-based duplicate search is experimental, opt-in and intended for manual review.
 - **Compatibility.** The fork updates SpicyChat linking and editing, CharacterTavern search and full PNG data import, and Botbooru throttling, PNG/JSON downloads and replacement.
 
-Use the **bundled cl-helper 1.12.6** for full RC1 validation. The hardened provider-account and auxiliary proxy routes require 1.12.6. Collections and bookmarks require at least 1.12.4 for writes. Discovery's server transport requires 1.12.5. An older helper can leave direct search subject to CORS. The copied helper is updated separately and loaded on ST restart. Managed JanitorAI uses the designated ST administrator account and its endpoint mode requires explicit server configuration. [Install, update and rollback on Windows](UPDATE_AND_ROLLBACK.md) · [Server trust boundaries](SECURITY_REVIEW.md)
+Use the **bundled cl-helper 1.12.6** for the protected RC1 routes in 7.6. The hardened provider-account and auxiliary proxy routes require 1.12.6. Collections and bookmarks require at least 1.12.4 for writes. Discovery's server transport requires 1.12.5. An older helper can leave direct search subject to CORS. The copied helper is updated separately and loaded on ST restart. Managed JanitorAI uses the designated ST administrator account and its endpoint mode requires explicit server configuration. [Install, update and rollback on Windows](UPDATE_AND_ROLLBACK.md) · [Server trust boundaries](SECURITY_REVIEW.md)
 
 Testing used synthetic data and catalog fixtures. Physical devices, other host versions and live catalog APIs remain outside the synthetic result. [Test matrix](TEST_MATRIX.md)
 
 ## Русский
 
+- **Discover for You.** Откройте раздел из More Options или My Library. Ищите по запросу, тегам, авторам или карточке-ориентиру. Предпочтения и обратная связь сохраняются в браузере. Избранное подключается отдельно.
+- **Card Recommender.** Доступны случайная, лексическая и гибридная выборки. Перед отправкой видны модель, получатель, поля и текст запроса. Публичный запрос отправляется только по Search в Universal Discovery. [Отчёт 7.6](PERSONALIZED_DISCOVERY_REPORT.ru.md)
 - **Universal Discovery.** Откройте **Online → Universal Discovery** или **More Options**. Поиск по SpicyChat, CharacterTavern и Botbooru запускается по запросу. У каталогов независимые страницы и повторы. Просматривайте локальные совпадения, сохраняйте закладки и сравнивайте публичные поля перед импортом. Анонимная выдача Botbooru ограничена безопасным контентом. Экспериментальный SpicyChat по умолчанию выключен.
 - **Очередь импорта.** Выполняет задания последовательно в текущей вкладке. При дубликате можно явно импортировать отдельную копию или пропустить карточку. Неопределённый исход записи требует сначала проверить библиотеку.
 - **My Library и Saved for Later.** Ручные плейлисты, динамические коллекции и совместимые пресеты фильтров. При подключённом хосте доступны локальные теги ST. Закладки трёх каталогов хранят минимальные публичные метаданные и открывают штатный предпросмотр.
 - **Library Quality & Insights.** Локально проверяет метаданные PNG. При подключённом ST просмотр из Quality доступен только для чтения. Для правок откройте обычный редактор. Экспериментальный поиск дубликатов по содержимому выключен по умолчанию.
 - **Совместимость.** В форке обновлены привязка SpicyChat, поиск и импорт полного PNG CharacterTavern, лимитер загрузок и замена карточек Botbooru.
 
-Для полной проверки RC1 используйте **комплектный cl-helper 1.12.6**. Новая версия нужна для защищённых маршрутов авторизации и прокси. Для записи коллекций и закладок нужен минимум 1.12.4. Прокси Discovery требуют 1.12.5. При старом helper прямой анонимный запрос может блокировать CORS. Обновляйте helper отдельно и перезапускайте ST. [Установка, обновление и откат в Windows](UPDATE_AND_ROLLBACK.md) · [Отчёт RC1](RELEASE_CANDIDATE_REPORT.ru.md)
+Для защищённых маршрутов авторизации и прокси в 7.6 используйте **комплектный cl-helper 1.12.6**. Для записи коллекций и закладок нужен минимум 1.12.4. Прокси Discovery требуют 1.12.5. При старом helper прямой анонимный запрос может блокировать CORS. Обновляйте helper отдельно и перезапускайте ST. [Установка, обновление и откат в Windows](UPDATE_AND_ROLLBACK.md) · [Отчёт RC1](RELEASE_CANDIDATE_REPORT.ru.md)
 
 Оригинальный проект принадлежит Sillyanonymous. Лицензия расширения и форка — GNU AGPL v3. [Upstream project](https://github.com/Sillyanonymous/SillyTavern-CharacterLibrary) · [License](LICENSE)
 

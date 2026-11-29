@@ -81,7 +81,7 @@ function render() {
         try { count = previewCollection(all, predicate(item), 0).count; } catch { return `<div class="cl-library-empty">${text(item.name)}: invalid rule</div>`; }
         return shelf(item, 'dynamic', count);
     }).join('');
-    root.querySelector('.cl-library-body').innerHTML = `<div class="cl-library-intro"><div><h3>Your characters, your way</h3><p>Browse playlists and collections that update as your library changes.</p></div><label><input type="checkbox" data-role="startup" ${CoreAPI.getSetting('clStartMyLibrary') ? 'checked' : ''}> Open My Library at startup</label></div>
+    root.querySelector('.cl-library-body').innerHTML = `<div class="cl-library-intro"><div><h3>Your characters, your way</h3><p>Browse playlists and collections that update as your library changes.</p><button class="glass-btn" type="button" data-action="personal">Discover for You</button></div><label><input type="checkbox" data-role="startup" ${CoreAPI.getSetting('clStartMyLibrary') ? 'checked' : ''}> Open My Library at startup</label></div>
         <div class="cl-library-stats"><button data-action="all"><strong>${all.length}</strong><span>Characters</span></button><button data-action="favorites"><strong>${favorites}</strong><span>Favorites</span></button><button data-action="recent"><strong>${recent}</strong><span>Added in 30 days</span></button></div>
         <div class="cl-library-toolbar">${window.libraryQualityHasResults?.() ? '<button class="glass-btn" data-action="quality" title="Results are from the last scan and may be out of date">Last Quality results</button>' : ''}<button class="glass-btn" data-action="saved">Saved for Later · ${bookmarksError ? 'unavailable' : bookmarks.length}</button><input type="search" data-role="search" placeholder="Search collections" value="${text(query)}"><button class="glass-btn" data-action="create">+ Dynamic collection</button><button class="glass-btn" data-action="manage">Manage playlists</button></div>
         <h3>Dynamic collections</h3><div class="cl-library-shelves">${cards || '<div class="cl-library-empty">No collections found. Create one using your favorite filters.</div>'}</div>
@@ -158,6 +158,7 @@ async function action(button) {
         if (what === 'remove-saved') { await toggleBookmark(saved, false); return showSaved(); }
         close(); return window.openSavedImport(saved);
     }
+    if (what === 'personal') { close(); return window.openPersonalDiscovery?.(); }
     if (what === 'manage') { close(); return window.openPlaylistManager?.(); }
     if (what === 'create') return showForm();
     if (what === 'edit' && item) return showForm(item);
@@ -220,6 +221,12 @@ export async function openMyLibrary() {
     if (!root) return;
     root.classList.remove('hidden');
     await refresh();
+}
+export async function openSavedForLater() {
+    if (!root) return;
+    root.classList.remove('hidden');
+    try { await showSaved(); }
+    catch (error) { notice(error); await refresh(); }
 }
 export function init() {
     if (root) return;

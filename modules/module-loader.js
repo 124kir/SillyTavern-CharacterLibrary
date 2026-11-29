@@ -310,9 +310,18 @@ async function initModuleSystem() {
     }
 
     try {
+        loadModuleCSS('./personalized-discovery.css');
+        const discovery = await import('./personalized-discovery.js');
+        window.openPersonalDiscovery = discovery.openPersonalDiscovery;
+    } catch (err) {
+        console.warn('[ModuleLoader] Could not load Discover for You:', err);
+    }
+
+    try {
         const myLibrary = await import('./my-library.js');
         myLibrary.init();
         window.openMyLibrary = myLibrary.openMyLibrary;
+        window.openSavedForLater = myLibrary.openSavedForLater;
     } catch (err) {
         console.warn('[ModuleLoader] Could not load My Library:', err);
     }

@@ -938,7 +938,7 @@ async function callLLM(messages, opts = {}) {
         profile = null, activeSource = '', activeModel = '', activePreset = null,
         temperature = 0.7, maxTokens = 4000, signal,
         returnRawOnNonJson = false, checkFinishReason = false, stripSurrogates = false,
-        onRaw, debugTag = 'LLM', extraUnreachableHint = '',
+        onRaw, debugTag = 'LLM', extraUnreachableHint = '', resolvedProxy, rejectRedirects = false,
     } = opts;
 
     const source = profile?.api || activeSource;
@@ -969,24 +969,22 @@ async function callLLM(messages, opts = {}) {
         body.custom_url = activePreset.custom_url;
     }
 
-    const proxy = await resolveProxyForProfile(profile);
+    const proxy = resolvedProxy ?? await resolveProxyForProfile(profile);
     if (proxy?.url) body.reverse_proxy = proxy.url;
     if (proxy?.password) body.proxy_password = proxy.password;
 
-    debugLog?.(`[${debugTag}] Sending request:`, {
-        source, model: body.model, customUrl: body.custom_url || null,
-        reverseProxy: body.reverse_proxy || null, hasProxyPassword: !!body.proxy_password,
-        hasSecretId: !!body.secret_id, profileName: profile?.name, messageCount: clean.length,
-    });
+    debugLog?.(`[${debugTag}] Sending request:`, { source, model: body.model, messageCount: clean.length });
 
     const cancelled = () => { const e = new Error('Generation cancelled.'); e.isCancelled = true; return e; };
 
     for (const endpoint of LLM_GENERATE_ENDPOINTS) {
         let response;
         try {
-            response = await apiRequest(endpoint, 'POST', body, { signal });
+            response = await apiRequest(endpoint, 'POST', body, { signal, ...(rejectRedirects && { redirect: 'error' }) });
         } catch (err) {
             if (err.name === 'AbortError') throw cancelled();
+            // Retry only a definite unsupported route for a reviewed request.
+            if (rejectRedirects) throw new Error('The SillyTavern AI request failed or was redirected.');
             continue;
         }
         if (response.status === 404) continue;
@@ -1044,7 +1042,7 @@ function resolveCustomEndpoint(base) {
  * @returns {Promise<string>} extracted content
  */
 async function callCustomLLM(messages, opts = {}) {
-    const { url, apiKey = '', model = '', temperature = 0.7, maxTokens = 2000, signal, onRaw, stripSurrogates = false, debugTag = 'LLM' } = opts;
+    const { url, apiKey = '', model = '', temperature = 0.7, maxTokens = 2000, signal, onRaw, stripSurrogates = false, debugTag = 'LLM', rejectRedirects = false } = opts;
     if (!url) throw new Error('Custom API endpoint URL is required. Configure it in Settings.');
 
     const endpoint = resolveCustomEndpoint(url);
@@ -1054,9 +1052,12 @@ async function callCustomLLM(messages, opts = {}) {
     const body = { messages: clean, temperature, max_tokens: maxTokens };
     if (model) body.model = model;
 
-    debugLog?.(`[${debugTag}] Custom API request:`, { endpoint, model: model || '(default)', temperature, messageCount: clean.length });
+    debugLog?.(`[${debugTag}] Custom API request:`, { model: model || '(default)', temperature, messageCount: clean.length });
 
-    const response = await fetch(endpoint, { method: 'POST', headers, body: JSON.stringify(body), signal });
+    const response = await fetch(endpoint, {
+        method: 'POST', headers, body: JSON.stringify(body), signal,
+        ...(rejectRedirects && { redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer' }),
+    });
     if (!response.ok) {
         const errText = await response.text().catch(() => '');
         throw new Error(`Custom API returned ${response.status}: ${errText.slice(0, 200)}`);
@@ -9140,6 +9141,8 @@ function slimCharacter(char) {
         _lowerCreator: char._lowerCreator,
         _lowerListingName: char._lowerListingName || '',
         _lowerTagline: char._lowerTagline || '',
+        _recommendationDescription: [char.data?.description, char.description, char._recommendationDescription]
+            .find(value => typeof value === 'string')?.slice(0, 400),
         _tagsLower: char._tagsLower,
         _lowerNotes: char._lowerNotes || '',
         _dateAdded: char._dateAdded,
@@ -22447,6 +22450,7 @@ async function applyBulkAutoLinks() {
 window.openBulkAutoLinkModal = openBulkAutoLinkModal;
 document.getElementById('bulkAutoLinkBtn')?.addEventListener('click', openBulkAutoLinkModal);
 document.getElementById('recommenderBtn')?.addEventListener('click', () => window.openRecommender?.());
+document.getElementById('personalDiscoveryBtn')?.addEventListener('click', () => window.openPersonalDiscovery?.());
 document.getElementById('creatorBtn')?.addEventListener('click', () => window.openCharacterCreator?.());
 document.getElementById('lorebooksBtn')?.addEventListener('click', () => window.openLorebookManager?.());
 document.getElementById('tagsManagerBtn')?.addEventListener('click', async () => {
@@ -29826,7 +29830,7 @@ window.showImportSummaryModal = showImportSummaryModal;
 window.queueImportMediaJobs = queueImportMediaJobs;
 
 // View Management
-on('discoveryBtn', 'click', () => {
+function openUniversalDiscovery(query) {
     if (!window.ProviderRegistry?.getOnlineViews().some(view => view.id === 'discovery')) {
         showToast('Universal Discovery is unavailable', 'warning');
         return;
@@ -29834,7 +29838,17 @@ on('discoveryBtn', 'click', () => {
     lastOnlineProviderId = 'discovery';
     if (currentView === 'online') activateOnlineProvider('discovery');
     else switchView('online');
-});
+    if (typeof query === 'string') requestAnimationFrame(() => {
+        const input = document.getElementById('discoveryQuery');
+        if (!input || currentView !== 'online' || lastOnlineProviderId !== 'discovery') return;
+        input.value = query;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.focus();
+    });
+    return true;
+}
+on('discoveryBtn', 'click', () => openUniversalDiscovery());
+window.openDiscoveryReview = openUniversalDiscovery;
 window.openSavedImport = async item => {
     if (currentView !== 'online') switchView('online');
     await new Promise(resolve => requestAnimationFrame(resolve));
@@ -30556,6 +30570,11 @@ async function writeCardFields(char, fieldUpdates, opts = {}) {
         }
         syncRootFields(char);
         if (crossRef) syncRootFields(crossRef);
+        if (Object.hasOwn(fieldUpdates, 'description')) {
+            for (const target of [char, crossRef]) {
+                if (target) target._recommendationDescription = target.data?.description?.slice?.(0, 400) || '';
+            }
+        }
         // Caching pre-recovery extensions marks a stripped set recovered and pins it for the session.
         if (char.data?.extensions && extensionsReady(char)) _extensionsCache.set(char.avatar, char.data.extensions);
         // Under ST lazy loading the post-save refetch restores the cached estimate, so refresh it at the write.
