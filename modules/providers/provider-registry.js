@@ -333,7 +333,7 @@ export function renderProviderSelector(activeId) {
         const selected = p.id === activeId ? ' selected' : '';
         const iconUrl = activeId === discovery?.id ? '' : p.iconUrl || '';
         const status = p.deprecated ? ' data-deprecated="true"' : (p.beta ? ' data-beta="true"' : '');
-        const label = p.id === discovery?.id ? ' data-cl-i18n-text="ui.universal-discovery"' : '';
+        const label = p.id === discovery?.id ? ' data-cl-i18n="ui.universal-discovery"' : '';
         return `<option value="${p.id}"${selected}${label} data-icon-url="${iconUrl}"${status}>${p.name}</option>`;
     }).join('');
 

@@ -170,6 +170,10 @@ async function screenshot(page, name, selector) {
         assert.equal(await page.locator('#finderQuery').inputValue(), fixtureName);
         assert.equal(await page.locator('#characterFinder select[name=depth]').inputValue(), 'Balanced');
         assert.equal(await page.locator('#characterFinder .cl-finder-sources label span').innerText(), '(experimental)');
+        const selectedProvider = page.locator('#providerSelect');
+        assert.equal(await selectedProvider.inputValue(), 'discovery');
+        await page.waitForFunction(() => document.getElementById('providerSelect')
+            ?._customSelect?.trigger.textContent.trim() === 'Universal Discovery', null, wait);
         const queue = page.locator('#discoveryImportQueue');
         await queue.getByRole('button', { name:'Start queue', exact:true }).waitFor(wait);
         assert.equal(await page.locator('.cl-discovery-compare-bar').innerText(), 'Compare two cards from different catalogs.');
