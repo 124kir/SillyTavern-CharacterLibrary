@@ -9,7 +9,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression
 $repository = Split-Path -Parent $PSScriptRoot
-$sourceCommit = 'd1ece96cddf3042fe0fef132760236dabb9256d7'
+$sourceCommit = '79857aeaa964028e9672e1745104b7b1b9788ed8'
 $destinationPath = [IO.Path]::GetFullPath($Destination)
 if (!$destinationPath.EndsWith('.zip', [StringComparison]::OrdinalIgnoreCase)) { throw 'Destination must end in .zip' }
 if ((Test-Path -LiteralPath $destinationPath) -or (Test-Path -LiteralPath ($destinationPath + '.sha256'))) {
@@ -22,12 +22,12 @@ $client = @('app', 'modules', 'extras/cl-helper', 'extras/cl-janitor-bridge.user
     'extras/install-cl-helper.sh', 'extras/janitorai-browser', 'index.js', 'manifest.json', 'LICENSE')
 $windows = @('Common.ps1','Install.ps1','Update.ps1','Rollback.ps1','Verify.ps1',
     'README.md','CHANGELOG.md','RELEASE_NOTES.md','PERSONAL_ACCEPTANCE.md','release.json')
-$publicDocs = @('CATALOG_COMPATIBILITY_MATRIX.md','LOCALIZATION_REPORT.ru.md')
+$publicDocs = @('CATALOG_COMPATIBILITY_MATRIX.md','LOCALIZATION_REPORT.ru.md','UI_UX_AUDIT.ru.md','UI_UX_AUDIT.en.md','VISUAL_TEST_MATRIX.md')
 $tooling = @($windows | ForEach-Object { 'release/windows/' + $_ })
 $paths = $client + $publicDocs + $tooling
 
 & git -C $repository merge-base --is-ancestor $sourceCommit $Commit
-if ($LASTEXITCODE -ne 0) { throw 'Package commit must retain the reviewed 7.10 source commit' }
+if ($LASTEXITCODE -ne 0) { throw 'Package commit must retain the reviewed 7.11 source commit' }
 & git -C $repository diff --quiet $sourceCommit $Commit -- @client
 if ($LASTEXITCODE -ne 0) { throw 'Deployment must preserve the reviewed product bytes' }
 $tree = @(& git -C $repository ls-tree -r $Commit -- @paths)

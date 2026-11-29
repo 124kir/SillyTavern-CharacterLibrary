@@ -3,7 +3,8 @@
 param(
     [Parameter(Mandatory)][string]$Zip,
     [Parameter(Mandatory)][string]$EvidenceRoot,
-    [string]$PreviousZip = (Join-Path $PSScriptRoot 'out/CharacterLibrary-7.9.1-RC2.zip')
+    [string]$PreviousZip = (Join-Path $PSScriptRoot 'out/CharacterLibrary-7.9.1-RC2.zip'),
+    [string]$LocalizationZip = (Join-Path $PSScriptRoot 'out/CharacterLibrary-7.10.0.zip')
 )
 
 Set-StrictMode -Version Latest
@@ -34,6 +35,13 @@ Expand-Archive -LiteralPath $PreviousZip -DestinationPath $previousBundle
 $previousPair = & (Join-Path $previousBundle 'Verify.ps1')
 Assert-Test ($previousPair.Extension -eq [version]'7.9.1' -and $previousPair.Helper -eq [version]'1.12.8') 'Wrong 7.9.1 RC2 pair'
 
+$localizationHash = (Get-FileHash -LiteralPath $LocalizationZip -Algorithm SHA256).Hash
+Assert-Test ($localizationHash -ieq 'a10ab9d5431b9984b196ae1822e95b00e067c8168bf21c813c66e668d0396beb') 'Unexpected 7.10.0 ZIP'
+$localizationBundle = Join-Path $evidence 'localization-package'
+Expand-Archive -LiteralPath $LocalizationZip -DestinationPath $localizationBundle
+$localizationPair = & (Join-Path $localizationBundle 'Verify.ps1')
+Assert-Test ($localizationPair.Extension -eq [version]'7.10.0' -and $localizationPair.Helper -eq [version]'1.12.8') 'Wrong 7.10.0 pair'
+
 function New-Fixture([string]$Name, [string]$Baseline) {
     $root = Join-Path $evidence $Name
     $extension = Join-Path $root 'synthetic-data/test-user/extensions/CharacterLibrary'
@@ -59,6 +67,9 @@ function New-Fixture([string]$Name, [string]$Baseline) {
         if ($Baseline -eq '7.9.1-RC2') {
             Copy-Item -LiteralPath (Join-Path $previousBundle 'payload/extension') -Destination $extension -Recurse
             Copy-Item -LiteralPath (Join-Path $previousBundle 'payload/helper') -Destination $helper -Recurse
+        } elseif ($Baseline -eq '7.10.0') {
+            Copy-Item -LiteralPath (Join-Path $localizationBundle 'payload/extension') -Destination $extension -Recurse
+            Copy-Item -LiteralPath (Join-Path $localizationBundle 'payload/helper') -Destination $helper -Recurse
         } else {
             $archive = Join-Path $root 'previous.tar'
             git -C $repo archive --format=tar "--output=$archive" $Baseline -- app modules extras/cl-helper index.js manifest.json
@@ -95,7 +106,7 @@ $update = Join-Path $bundle 'Update.ps1'
 $rollback = Join-Path $bundle 'Rollback.ps1'
 $verify = Join-Path $bundle 'Verify.ps1'
 $pair = & $verify
-Assert-Test ($pair.Extension -eq [version]'7.10.0' -and $pair.Helper -eq [version]'1.12.8') 'Wrong pair'
+Assert-Test ($pair.Extension -eq [version]'7.11.0' -and $pair.Helper -eq [version]'1.12.8') 'Wrong pair'
 $clean = New-Fixture 'clean'
 $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
 $listener.Start()
@@ -117,7 +128,7 @@ Assert-Test (!(Test-Path -LiteralPath $clean.Extension) -and !(Test-Path -Litera
 Assert-Sentinels $clean
 Write-Output 'PASS clean install, stop check, port guard, lock, preview, installed SHA-256 and clean rollback'
 
-foreach ($baseline in @('0be748d','51d3a95','7.9.1-RC2')) {
+foreach ($baseline in @('0be748d','51d3a95','7.9.1-RC2','7.10.0')) {
     $fixture = New-Fixture "update-$baseline" $baseline
     $oldExtension = Get-TestTree $fixture.Extension
     $oldHelper = Get-TestTree $fixture.Helper

@@ -1,13 +1,9 @@
-# Character Library 7.10.0
+# Character Library 7.11.0
 
 ## English
 
-The Windows package provides independent Auto, English and Russian interface languages across Character Library. Open **More Options → Settings → General → Interface language**. The language selection is stored for the active SillyTavern profile in the current browser. Auto uses the host language and falls back to English.
-
-The package includes cl-helper 1.12.8 and the PowerShell tools for installation, update, file verification and rollback. The compatibility matrix records previous live catalog observations. Localization and package regressions use synthetic data and provider responses. [Localization report (Russian)](LOCALIZATION_REPORT.ru.md) · [Catalog matrix](CATALOG_COMPATIBILITY_MATRIX.md)
+Duplicate Manager brings matches closer to the top on narrow screens, shows portraits and distinguishes exact and possible matches. Reviewers can preview a single group decision and continue through the filtered list. The release also improves keyboard interaction, settings, Quality, Finder and Smart Import. The Windows package pairs Character Library with cl-helper 1.12.8. [Audit](UI_UX_AUDIT.en.md) · [Visual test matrix](VISUAL_TEST_MATRIX.md)
 
 ## Русский
 
-В Character Library можно независимо выбрать язык интерфейса. Откройте **Дополнительные действия → Настройки → Общие → Язык интерфейса**. Доступны Auto, English и Русский. Выбор сохраняется в браузере отдельно для каждого профиля. В режиме Auto используется язык SillyTavern с переходом на английский для неподдерживаемых языков.
-
-В комплекте cl-helper 1.12.8 и PowerShell-скрипты установки, обновления, проверки файлов и отката. В матрице сохранены результаты предыдущих живых проверок каталогов. Локализация и обновление проверяются на синтетических данных и ответах провайдеров. [Отчёт о локализации](LOCALIZATION_REPORT.ru.md) · [Матрица каталогов](CATALOG_COMPATIBILITY_MATRIX.md)
+В Duplicate Manager группы видны выше на узком экране, у карточек есть аватары, точные и возможные совпадения помечены текстом. Решение по группе можно предварительно проверить и продолжить работу с текущим фильтром. Обновление также улучшает клавиатурную навигацию, настройки, Quality, Finder и Smart Import. В комплекте cl-helper 1.12.8. [Аудит](UI_UX_AUDIT.ru.md) · [Матрица проверок](VISUAL_TEST_MATRIX.md)

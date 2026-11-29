@@ -6,7 +6,7 @@ assert.ok(process.argv[2], 'Pass an extraction of the verified pack or the resto
 const extensionSource = rollback ? path.join(input, 'synthetic-data/test-user/extensions/CharacterLibrary') :
     path.join(input, 'payload/extension');
 const helperSource = rollback ? path.join(input, 'plugins/cl-helper') : path.join(input, 'payload/helper');
-const expectedVersion = rollback ? '7.9.1' : '7.10.0';
+const expectedVersion = rollback ? (process.argv.includes('--rollback-rc2') ? '7.9.1' : '7.10.0') : '7.11.0';
 const wait = { timeout: 30000 };
 let browser;
 let stop;
