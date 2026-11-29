@@ -182,21 +182,25 @@ test('the actual helper proxy preserves the complete-download 429 and Retry-Afte
     const response = Object.assign(new EventEmitter(), {
         status(code) { this.statusCode = code; return this; },
         set(key, value) { httpHeaders.set(key, value); },
+        type(value) { this.set('Content-Type', value); return this; },
         send(body) { this.body = body; },
     });
     const f = fixture({ globals: {
-        Buffer, BOTBOORU_BASE: 'https://botbooru.com',
+        Buffer, AbortSignal, CATALOG_JSON_LIMIT: 8 * 1024 * 1024, CATALOG_IMAGE_LIMIT: 64 * 1024 * 1024,
+        BOTBOORU_BASE: 'https://botbooru.com',
         BOTBOORU_ALLOWED_PATHS: [/^\/download\/png\/123$/],
         fetch: async (url, opts) => {
             assert.equal(url, 'https://botbooru.com/download/png/123');
             assert.equal(opts.signal.aborted, false);
+            assert.equal(opts.redirect, 'error');
             return new Response('Rate limited', { status: 429, headers: { 'Retry-After': '45' } });
         },
     } });
-    f.functions('extras/cl-helper/index.js', 'handleBotbooruProxy');
+    f.functions('extras/cl-helper/index.js', 'catalogProxyTarget', 'readCatalogBody', 'sendCatalogResponse', 'handleBotbooruProxy');
     await f.context.handleBotbooruProxy({ headers: {}, params: ['download/png/123'], url: '/download/png/123', method: 'GET' }, response);
     assert.equal(response.statusCode, 429);
     assert.equal(httpHeaders.get('Retry-After'), '45');
+    assert.equal(httpHeaders.get('X-Content-Type-Options'), 'nosniff');
     assert.equal(response.listenerCount('close'), 0);
 });
 

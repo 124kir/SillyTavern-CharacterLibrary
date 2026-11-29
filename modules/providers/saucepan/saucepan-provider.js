@@ -66,7 +66,7 @@ class SaucepanProvider extends ProviderBase {
     get beta() { return true; }
     get disabledByDefault() { return true; }
     get enableWarning() { return 'Saucepan is an experimental source. Native definition extraction requires a Saucepan account (Bearer token) configured in this provider\'s settings.'; }
-    get minClHelperVersion() { return '1.9.0'; }
+    get minClHelperVersion() { return '1.12.6'; }
     get browseView() { return saucepanBrowseView; }
 
     get linkStatFields() {

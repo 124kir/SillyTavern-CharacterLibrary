@@ -54,7 +54,7 @@ class DatacatProvider extends ProviderBase {
     // deprecation notice instead of the old "experimental, expect rough edges" warning.
     get deprecated() { return true; }
     get disabledByDefault() { return true; }
-    get minClHelperVersion() { return '1.0.0'; }
+    get minClHelperVersion() { return '1.12.6'; }
     get browseView() { return datacatBrowseView; }
 
     get linkStatFields() {

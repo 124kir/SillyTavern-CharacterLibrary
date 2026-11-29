@@ -9,7 +9,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { homedir, tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import { join, resolve, sep, dirname } from 'node:path';
-import { existsSync, mkdirSync, readdirSync, rmSync, readFileSync, lstatSync, realpathSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmSync, readFileSync, lstatSync, realpathSync, openSync, writeFileSync, fsyncSync, closeSync, renameSync, unlinkSync } from 'node:fs';
 import { stat, lstat, readFile, writeFile, rename, unlink, readdir, open } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as zlib from 'node:zlib';
@@ -572,7 +572,7 @@ const PYGMALION_AUTH_URL = 'https://auth.pygmalion.chat/session';
 const PYGMALION_ORIGIN = 'https://pygmalion.chat';
 
 function registerPygmalionRoutes(router) {
-    router.post('/pyg-login', async (req, res) => {
+    router.post('/pyg-login', withProviderProfile(providerProxy(async (req, res, _profile, upstream) => {
         const { username, password } = req.body ?? {};
 
         if (!username || !password) {
@@ -584,29 +584,21 @@ function registerPygmalionRoutes(router) {
             return res.status(400).json({ error: 'Invalid credentials format' });
         }
 
-        try {
-            const body = new URLSearchParams({ username, password }).toString();
+        const body = new URLSearchParams({ username, password }).toString();
 
-            const response = await fetch(PYGMALION_AUTH_URL, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/x-www-form-urlencoded',
-                    'Origin': PYGMALION_ORIGIN,
-                    'Referer': PYGMALION_ORIGIN + '/',
-                },
-                body,
-            });
+        const response = await upstream(PYGMALION_AUTH_URL, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/x-www-form-urlencoded',
+                'Origin': PYGMALION_ORIGIN,
+                'Referer': PYGMALION_ORIGIN + '/',
+            },
+            body,
+        });
 
-            const text = await response.text();
-
-            res.status(response.status);
-            res.set('Content-Type', response.headers.get('content-type') || 'application/json');
-            res.send(text);
-        } catch (err) {
-            console.error('[cl-helper] Pygmalion login proxy error:', err.message);
-            res.status(502).json({ error: 'Failed to reach Pygmalion auth server' });
-        }
-    });
+        if (!response.ok) return providerFailure(res, response);
+        return sendCatalogResponse(res, response, 'json');
+    })));
 }
 
 // =============================================================================
@@ -629,23 +621,123 @@ const BOTBOORU_ALLOWED_PATHS = [
     /^\/mini-gallery\//,
 ];
 
+const CATALOG_JSON_LIMIT = 8 * 1024 * 1024;
+const CATALOG_IMAGE_LIMIT = 64 * 1024 * 1024;
+
+function catalogProxyTarget(req, origin) {
+    try {
+        const target = new URL('/' + (req.params[0] || ''), origin);
+        if (target.origin !== origin || target.username || target.password) return null;
+        target.search = new URL(req.url, 'http://localhost').search;
+        return Buffer.byteLength(target.search) <= 8192 ? target : null;
+    } catch {
+        return null;
+    }
+}
+
+async function readCatalogBody(response, limit) {
+    if (Number(response.headers.get('content-length')) > limit) {
+        await response.body?.cancel();
+        throw new Error('Catalog response too large');
+    }
+    if (!response.body) return Buffer.alloc(0);
+    const reader = response.body.getReader();
+    const chunks = [];
+    let length = 0;
+    try {
+        for (;;) {
+            const { done, value } = await reader.read();
+            if (done) return Buffer.concat(chunks, length);
+            length += value.byteLength;
+            if (length > limit) {
+                await reader.cancel();
+                throw new Error('Catalog response too large');
+            }
+            chunks.push(value);
+        }
+    } finally {
+        reader.releaseLock();
+    }
+}
+
+async function sendCatalogResponse(res, response, mode, limit = mode === 'image' ? CATALOG_IMAGE_LIMIT : CATALOG_JSON_LIMIT, isCurrent) {
+    const upstreamType = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() || '';
+    const image = mode === 'image' && /^image\/(?:png|jpe?g|gif|webp|avif)$/.test(upstreamType);
+    const body = await readCatalogBody(response, limit);
+    if (isCurrent && !isCurrent()) return sessionChanged(res);
+    res.status(response.status);
+    const retryAfter = response.headers.get('retry-after');
+    if (retryAfter) res.set('Retry-After', retryAfter);
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.set('Cache-Control', 'no-store');
+    const type = image ? upstreamType : mode === 'json' || upstreamType === 'application/json'
+        ? 'application/json' : 'application/octet-stream';
+    if (type === 'application/octet-stream') res.set('Content-Disposition', 'attachment');
+    if (response.status === 204 || response.status === 304) return res.end();
+    return res.type(type).send(body);
+}
+
+function providerProxy(handler) {
+    return async (req, res, profile) => {
+        const client = new AbortController();
+        const close = () => client.abort();
+        res.once('close', close);
+        const signal = AbortSignal.any([client.signal, AbortSignal.timeout(15000)]);
+        const upstream = (url, options) => fetch(url, { ...options, redirect:'error', signal });
+        try {
+            return await handler(req, res, profile, upstream, signal);
+        } catch {
+            if (!client.signal.aborted) {
+                return res.status(signal.aborted ? 504 : 502).json({ error:'Provider request failed' });
+            }
+        } finally {
+            res.off('close', close);
+        }
+    };
+}
+
+function withProviderProfile(handler) {
+    return (req, res) => {
+        const profile = req.user?.profile?.handle;
+        if (!profile) return res.sendStatus(403);
+        res.set('Cache-Control', 'no-store');
+        return handler(req, res, profile);
+    };
+}
+
+const visibleCredential = (value, max) =>
+    typeof value === 'string' && value.length > 0 && value.length <= max && /^[\x21-\x7e]+$/.test(value);
+
+function sessionChanged(res) {
+    return res.status(409).json({ ok:false, valid:false, error:'Provider session changed' });
+}
+
+function expireSession(sessions, profile, current, status, forbidden = false) {
+    if ((status === 401 || (forbidden && status === 403)) && sessions.get(profile) === current) {
+        sessions.delete(profile);
+    }
+}
+
+async function readProviderJson(response) {
+    return JSON.parse((await readCatalogBody(response, CATALOG_JSON_LIMIT)).toString('utf8'));
+}
+
+async function providerFailure(res, response) {
+    await response.body?.cancel();
+    const retryAfter = response.headers.get('retry-after');
+    if (retryAfter) res.set('Retry-After', retryAfter);
+    return res.status(response.status).json({ error:`Provider returned HTTP ${response.status}` });
+}
+
 async function handleBotbooruProxy(req, res) {
     const bearer = req.headers['x-cl-botbooru-auth'];
     if (bearer !== undefined && (typeof bearer !== 'string' || bearer.length > 4096)) {
         return res.status(400).json({ error: 'Invalid auth header' });
     }
 
-    const targetPath = '/' + (req.params[0] || '');
-    const normalizedPath = new URL(targetPath, BOTBOORU_BASE).pathname;
-    if (!BOTBOORU_ALLOWED_PATHS.some(re => re.test(normalizedPath))) {
-        console.warn(`[cl-helper] Botbooru proxy blocked: ${normalizedPath}`);
-        return res.status(403).json({ error: 'Proxy path not allowed' });
-    }
-
-    const targetUrl = new URL(targetPath, BOTBOORU_BASE);
-    targetUrl.search = new URL(req.url, 'http://localhost').search;
-    if (targetUrl.hostname !== 'botbooru.com') {
-        return res.status(403).json({ error: 'Proxy target must be botbooru.com' });
+    const targetUrl = catalogProxyTarget(req, BOTBOORU_BASE);
+    if (!targetUrl || !BOTBOORU_ALLOWED_PATHS.some(re => re.test(targetUrl.pathname))) {
+        return res.status(403).json({ error: 'Proxy target not allowed' });
     }
 
     const headers = { Accept: 'application/json' };
@@ -659,26 +751,14 @@ async function handleBotbooruProxy(req, res) {
     const controller = new AbortController();
     const abort = () => controller.abort();
     res.once('close', abort);
+    const images = /^\/(?:download\/png|images|mini-gallery)\//.test(targetUrl.pathname);
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(images ? 90000 : 30000)]);
     try {
         const response = await fetch(targetUrl.toString(), {
-            method: req.method,
-            headers,
-            body: hasBody ? JSON.stringify(req.body) : undefined,
-            redirect: !bearer && /^\/(?:posts\/?|post\/\d+)$/.test(targetUrl.pathname) ? 'error' : 'follow',
-            signal: controller.signal,
+            method: req.method, headers, body: hasBody ? JSON.stringify(req.body) : undefined,
+            redirect: 'error', signal,
         });
-
-        res.status(response.status);
-        const retryAfter = response.headers.get('retry-after');
-        if (retryAfter) res.set('Retry-After', retryAfter);
-        const contentType = response.headers.get('content-type') || '';
-        if (contentType) res.set('Content-Type', contentType);
-        if (response.status === 204) return res.end();
-        if (contentType.includes('application/json') || contentType.startsWith('text/')) {
-            res.send(await response.text());
-        } else {
-            res.send(Buffer.from(await response.arrayBuffer()));
-        }
+        return await sendCatalogResponse(res, response, images ? 'image' : 'json');
     } catch (err) {
         if (controller.signal.aborted) return;
         console.error('[cl-helper] Botbooru proxy error:', err.message);
@@ -702,6 +782,9 @@ function registerSpicyPublicRoutes(router) {
             && typeof key === 'string' && /^[\x21-\x7e]{1,4096}$/.test(key)) {
             url = new URL('/' + path, searchBase);
             url.search = new URL(req.url, 'http://localhost').search;
+            if (Buffer.byteLength(url.search) > 8192) {
+                return res.status(414).json({ error:'Search query too long' });
+            }
             headers['X-TYPESENSE-API-KEY'] = key;
             headers['Cache-Control'] = 'no-transform';
         } else {
@@ -712,12 +795,9 @@ function registerSpicyPublicRoutes(router) {
         res.once('close', abort);
         try {
             const response = await fetch(url.toString(), {
-                headers, signal: controller.signal, redirect: 'error',
+                headers, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]), redirect: 'error',
             });
-            res.status(response.status);
-            const retryAfter = response.headers.get('retry-after');
-            if (retryAfter) res.set('Retry-After', retryAfter);
-            return res.type('application/json').send(await response.text());
+            return await sendCatalogResponse(res, response, 'json');
         } catch {
             if (!controller.signal.aborted) res.status(502).json({ error:'Failed to reach SpicyChat' });
         } finally {
@@ -736,7 +816,7 @@ function registerBotbooruRoutes(router) {
      * Stateless: the token goes straight back to the client, nothing is
      * stored server-side.
      */
-    router.post('/botbooru-login', async (req, res) => {
+    router.post('/botbooru-login', withProviderProfile(providerProxy(async (req, res, _profile, upstream) => {
         const { username, password } = req.body ?? {};
 
         if (!username || !password) {
@@ -748,25 +828,17 @@ function registerBotbooruRoutes(router) {
             return res.status(400).json({ error: 'Invalid credentials format' });
         }
 
-        try {
-            const body = new URLSearchParams({ username, password }).toString();
+        const body = new URLSearchParams({ username, password }).toString();
 
-            const response = await fetch(BOTBOORU_AUTH_URL, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                body,
-            });
+        const response = await upstream(BOTBOORU_AUTH_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body,
+        });
 
-            const text = await response.text();
-
-            res.status(response.status);
-            res.set('Content-Type', response.headers.get('content-type') || 'application/json');
-            res.send(text);
-        } catch (err) {
-            console.error('[cl-helper] Botbooru login proxy error:', err.message);
-            res.status(502).json({ error: 'Failed to reach Botbooru auth server' });
-        }
-    });
+        if (!response.ok) return providerFailure(res, response);
+        return sendCatalogResponse(res, response, 'json');
+    })));
 
     // Authed botbooru proxy: injects the user's Bearer server-side to dodge ST's basic-auth gate.
     router.get('/botbooru-proxy/*', handleBotbooruProxy);
@@ -779,21 +851,19 @@ function registerBotbooruRoutes(router) {
 // CharacterTavern: cookie session + read-only API proxy
 // =============================================================================
 
-// In-memory session store (cookies persist until logout or server restart).
-let ctSessionCookies = null; // raw cookie header value, e.g. "session=VALUE"
-// Snapshot (ms epoch) of the rolling Expires CT sends on every authed response, so the client can
-// show a session timer without its own request. Null until the first authed response after a set.
-let ctSessionExpires = null;
+// Keep upstream session state isolated per authenticated SillyTavern profile.
+const ctSessions = new Map();
+const ctProfile = req => req.user?.profile?.handle;
 
 // Snapshot the rolling Expires from a CT authed response's Set-Cookie. Ignores deletion
 // cookies (server rejecting the session) so a rejection doesnt read as a future expiry.
-function captureCtExpiry(setCookieHeader) {
+function captureCtExpiry(session, setCookieHeader) {
     if (!setCookieHeader || !/session=/.test(setCookieHeader)) return;
     if (setCookieHeader.includes('session=;') || /max-age=0/i.test(setCookieHeader)) return;
     const m = setCookieHeader.match(/expires=([^;]+)/i);
     if (!m) return;
     const t = Date.parse(m[1]);
-    if (!Number.isNaN(t)) ctSessionExpires = t;
+    if (!Number.isNaN(t)) session.expires = t;
 }
 
 // CT API paths the proxy is allowed to forward (read-only endpoints only).
@@ -801,7 +871,7 @@ const CT_ALLOWED_PATHS = [
     // Read-only SvelteKit search endpoint for the updated CharacterTavern site.
     /^\/search\/cards\/__data\.json$/,
 
-    /^\/api\/search\/cards\b/,
+    /^\/api\/search\/cards\/?$/,
     /^\/api\/character\/[^/]+\/[^/]+$/,
     /^\/api\/catalog\/top-tags$/,
 ];
@@ -816,6 +886,8 @@ function registerCharacterTavernRoutes(router) {
      * multiple cookies or unexpected keys to limit stored scope.
      */
     router.post('/ct-set-cookie', async (req, res) => {
+        const profile = ctProfile(req);
+        if (!profile) return res.sendStatus(403);
         const { cookie } = req.body ?? {};
 
         if (!cookie || typeof cookie !== 'string' || !cookie.trim()) {
@@ -830,7 +902,7 @@ function registerCharacterTavernRoutes(router) {
         }
 
         // Reject if it looks like multiple cookies or contains suspicious characters
-        if (value.includes(';') || value.length > 4096) {
+        if (!/^[\x21-\x3a\x3c-\x7e]{1,4096}$/.test(value)) {
             return res.status(400).json({ error: 'Invalid cookie value. Paste only the session cookie value.' });
         }
 
@@ -838,8 +910,7 @@ function registerCharacterTavernRoutes(router) {
             return res.status(400).json({ error: 'Empty cookie value' });
         }
 
-        ctSessionCookies = `session=${value}`;
-        ctSessionExpires = null; // opaque value carries no expiry; learned on the next authed response
+        ctSessions.set(profile, { cookie: `session=${value}`, expires: null });
         console.log('[cl-helper] CT session cookie stored');
         res.json({ ok: true });
     });
@@ -849,11 +920,14 @@ function registerCharacterTavernRoutes(router) {
      * Makes a test request to CT with stored cookies to verify they work.
      * Returns { valid: true/false }.
      */
-    router.get('/ct-validate', async (_req, res) => {
+    router.get('/ct-validate', async (req, res) => {
+        const profile = ctProfile(req);
+        if (!profile) return res.sendStatus(403);
         // transient = the cookie was NOT judged (no session pushed / CT unreachable / CT unhealthy);
         // definitive = CT answered and rejected it. The client only discards its persisted cookie on
         // definitive, so a VPN being off or an outage can never destroy a saved credential.
-        if (!ctSessionCookies) {
+        const session = ctSessions.get(profile);
+        if (!session) {
             return res.json({ valid: false, transient: true, reason: 'no cookies stored' });
         }
 
@@ -863,12 +937,19 @@ function registerCharacterTavernRoutes(router) {
                 headers: {
                     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko)',
                     'Accept': 'application/json',
-                    'Cookie': ctSessionCookies,
+                    'Cookie': session.cookie,
                 },
+                redirect: 'error',
+                signal: AbortSignal.timeout(15000),
             });
 
+            if (ctSessions.get(profile) !== session) {
+                await response.body?.cancel();
+                return sessionChanged(res);
+            }
             if (response.ok) {
-                const data = await response.json();
+                const data = await readProviderJson(response);
+                if (ctSessions.get(profile) !== session) return sessionChanged(res);
                 const hits = data?.hits || [];
                 // Authenticated sessions return NSFW results (isNSFW=true, contentWarnings populated)
                 const hasNsfw = hits.some(h => h.isNSFW === true);
@@ -879,25 +960,25 @@ function registerCharacterTavernRoutes(router) {
                 
                 if (isRejected) {
                     console.warn('[cl-helper] CT session rejected (Set-Cookie deletion detected)');
-                    ctSessionCookies = null; // Clear our invalid cookie
-                    ctSessionExpires = null;
+                    if (ctSessions.get(profile) === session) ctSessions.delete(profile);
                     res.json({ valid: false, definitive: true, reason: 'Session rejected/expired by server' });
                     return;
                 }
 
-                captureCtExpiry(setCookie); // this authed request slid the window; snapshot the new expiry
+                captureCtExpiry(session, setCookie); // this authed request slid the window; snapshot the new expiry
                 console.log(`[cl-helper] CT validate: ${hits.length} hits, totalHits=${data?.totalHits}, hasNSFW=${hasNsfw}`);
-                res.json({ valid: true, hasNsfw, expires: ctSessionExpires });
+                res.json({ valid: true, hasNsfw, expires: session?.expires ?? null });
             } else if (response.status === 403) {
-                ctSessionCookies = null;
-                ctSessionExpires = null;
+                await response.body?.cancel();
+                if (ctSessions.get(profile) !== session) return sessionChanged(res);
+                ctSessions.delete(profile);
                 res.json({ valid: false, definitive: true, reason: 'rejected (cookies expired or invalid)' });
             } else {
+                await response.body?.cancel();
                 res.json({ valid: false, transient: true, reason: `HTTP ${response.status}` });
             }
-        } catch (err) {
-            console.error('[cl-helper] CT validate error:', err.message);
-            res.json({ valid: false, transient: true, reason: err.message });
+        } catch {
+            res.json({ valid:false, transient:true, reason:'CharacterTavern unavailable' });
         }
     });
 
@@ -905,9 +986,10 @@ function registerCharacterTavernRoutes(router) {
      * POST /ct-logout
      * Clears stored session cookies.
      */
-    router.post('/ct-logout', (_req, res) => {
-        ctSessionCookies = null;
-        ctSessionExpires = null;
+    router.post('/ct-logout', (req, res) => {
+        const profile = ctProfile(req);
+        if (!profile) return res.sendStatus(403);
+        ctSessions.delete(profile);
         console.log('[cl-helper] CT session cleared');
         res.json({ ok: true });
     });
@@ -916,8 +998,11 @@ function registerCharacterTavernRoutes(router) {
      * GET /ct-session
      * Returns whether a CT session is active.
      */
-    router.get('/ct-session', (_req, res) => {
-        res.json({ active: !!ctSessionCookies, expires: ctSessionExpires });
+    router.get('/ct-session', (req, res) => {
+        const profile = ctProfile(req);
+        if (!profile) return res.sendStatus(403);
+        const session = ctSessions.get(profile);
+        res.json({ active: !!session, expires: session?.expires ?? null });
     });
 
 
@@ -927,22 +1012,11 @@ function registerCharacterTavernRoutes(router) {
      * Path-allowlisted to prevent abuse as an open relay.
      */
     router.get('/ct-proxy/*', async (req, res) => {
-        const targetPath = '/' + req.params[0]; // everything after /ct-proxy/
-
-        // Normalize and allowlist check: only known read-only API paths
-        const normalizedPath = new URL(targetPath, 'https://character-tavern.com/').pathname;
-        if (!CT_ALLOWED_PATHS.some(re => re.test(normalizedPath))) {
-            console.warn(`[cl-helper] CT proxy blocked: ${normalizedPath}`);
-            return res.status(403).json({ error: 'Proxy path not allowed' });
-        }
-
-        const targetUrl = new URL(targetPath, 'https://character-tavern.com/');
-        // Preserve query string from the original request
-        targetUrl.search = new URL(req.url, 'http://localhost').search;
-
-        // Verify resolved URL still points at CT (prevents open-redirect via path tricks)
-        if (targetUrl.hostname !== 'character-tavern.com') {
-            return res.status(403).json({ error: 'Proxy target must be character-tavern.com' });
+        const profile = ctProfile(req);
+        if (!profile) return res.sendStatus(403);
+        const targetUrl = catalogProxyTarget(req, 'https://character-tavern.com');
+        if (!targetUrl || !CT_ALLOWED_PATHS.some(re => re.test(targetUrl.pathname))) {
+            return res.status(403).json({ error: 'Proxy target not allowed' });
         }
 
         const headers = {
@@ -950,9 +1024,8 @@ function registerCharacterTavernRoutes(router) {
             'Accept': 'application/json',
         };
         const publicOnly = req.get('X-CL-CT-Public') === '1';
-        if (!publicOnly && ctSessionCookies) {
-            headers['Cookie'] = ctSessionCookies;
-        }
+        const session = publicOnly ? null : ctSessions.get(profile);
+        if (session) headers.Cookie = session.cookie;
 
         const controller = new AbortController();
         const abort = () => controller.abort();
@@ -961,25 +1034,12 @@ function registerCharacterTavernRoutes(router) {
             const response = await fetch(targetUrl.toString(), {
                 method: 'GET',
                 headers,
-                redirect: publicOnly ? 'error' : 'follow',
-                signal: controller.signal,
+                redirect: 'error',
+                signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
             });
-
-            if (!publicOnly) captureCtExpiry(response.headers.get('set-cookie'));
-            const retryAfter = response.headers.get('retry-after');
-            if (retryAfter) res.set('Retry-After', retryAfter);
-
-            const contentType = response.headers.get('content-type') || '';
-            res.status(response.status);
-            res.set('Content-Type', contentType);
-
-            if (contentType.includes('application/json')) {
-                const text = await response.text();
-                res.send(text);
-            } else {
-                const buffer = Buffer.from(await response.arrayBuffer());
-                res.send(buffer);
-            }
+            if (session && ctSessions.get(profile) === session) captureCtExpiry(session, response.headers.get('set-cookie'));
+            const isCurrent = session ? () => ctSessions.get(profile) === session : undefined;
+            return await sendCatalogResponse(res, response, 'json', CATALOG_JSON_LIMIT, isCurrent);
         } catch (err) {
             if (!controller.signal.aborted) {
                 console.error('[cl-helper] CT proxy error:', err.message);
@@ -998,7 +1058,7 @@ function registerCharacterTavernRoutes(router) {
 const DATACAT_BASE = 'https://datacat.run';
 const DATACAT_ORIGIN = 'https://datacat.run';
 
-let dcSessionToken = null;
+const dcSessions = new Map();
 
 function dcHeaders(token) {
     return {
@@ -1010,33 +1070,32 @@ function dcHeaders(token) {
     };
 }
 
-async function testDcToken(token) {
-    const response = await fetch(`${DATACAT_BASE}/api/characters/recent-public?limit=1&offset=0&summary=1&minTotalTokens=889`, {
+function testDcToken(token, upstream) {
+    return upstream(`${DATACAT_BASE}/api/characters/recent-public?limit=1&offset=0&summary=1&minTotalTokens=889`, {
         headers: dcHeaders(token),
     });
-    return response;
 }
 
 // Read-only API paths forwarded by /dc-proxy.
 const DC_ALLOWED_PATHS = [
-    /^\/api\/characters\/fresh\b/,
-    /^\/api\/characters\/recent-public\b/,
+    /^\/api\/characters\/fresh\/?$/,
+    /^\/api\/characters\/recent-public\/?$/,
     /^\/api\/characters\/[a-f0-9-]+$/,
-    /^\/api\/characters\/[a-f0-9-]+\/download\b/,
+    /^\/api\/characters\/[a-f0-9-]+\/download\/?$/,
     /^\/api\/creators\/[a-f0-9-]+$/,
-    /^\/api\/creators\/[a-f0-9-]+\/characters\b/,
-    /^\/api\/tags\/faceted\b/,
+    /^\/api\/creators\/[a-f0-9-]+\/characters\/?$/,
+    /^\/api\/tags\/faceted\/?$/,
     /^\/api\/extraction\/status-projection$/,
 ];
 
 // Resolve a usable public session ID for the extraction endpoint.
-async function getPublicSessionId(token) {
+async function getPublicSessionId(token, upstream) {
     try {
-        const resp = await fetch(`${DATACAT_BASE}/api/users`, {
+        const resp = await upstream(`${DATACAT_BASE}/api/users`, {
             headers: dcHeaders(token),
         });
-        if (!resp.ok) return null;
-        const data = await resp.json();
+        if (!resp.ok) { await resp.body?.cancel(); return null; }
+        const data = await readProviderJson(resp);
         const publicUser = (data.users || []).find(u => u.isPublic);
         if (!publicUser?.sessions) return null;
         // Pick a non-background, logged_in session
@@ -1050,109 +1109,76 @@ async function getPublicSessionId(token) {
 }
 
 function registerDataCatRoutes(router) {
-    router.post('/dc-init', async (req, res) => {
-        const { force } = req.body ?? {};
-
-        // If we already have a token and not forcing refresh, verify it still works
-        if (dcSessionToken && !force) {
-            try {
-                const check = await testDcToken(dcSessionToken);
-                if (check.ok) {
-                    return res.json({ ok: true, cached: true, token: dcSessionToken });
+    router.post('/dc-init', withProviderProfile(providerProxy(async (req, res, profile, upstream) => {
+        const pending = { value:dcSessions.get(profile)?.value };
+        dcSessions.set(profile, pending);
+        try {
+            if (pending.value && req.body?.force !== true) {
+                const check = await testDcToken(pending.value, upstream);
+                await check.body?.cancel();
+                if (dcSessions.get(profile) !== pending) return sessionChanged(res);
+                if (check.ok) return res.json({ ok:true, cached:true, token:pending.value });
+                if (check.status !== 401 && check.status !== 403) {
+                    return res.status(check.status).json({ ok:false, reason:'DataCat session verification failed' });
                 }
-            } catch { /* fall through to create new */ }
-            dcSessionToken = null;
-        }
+                pending.value = undefined;
+            }
 
-        // Create anonymous session via the Liberator identify endpoint
-        const deviceToken = randomUUID();
-        try {
-            const response = await fetch(`${DATACAT_BASE}/api/liberator/identify`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-                    'Origin': DATACAT_ORIGIN,
-                    'Referer': DATACAT_ORIGIN + '/',
+            const response = await upstream(`${DATACAT_BASE}/api/liberator/identify`, {
+                method:'POST',
+                headers:{
+                    'Content-Type':'application/json',
+                    'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+                    'Origin':DATACAT_ORIGIN,
+                    'Referer':DATACAT_ORIGIN + '/',
                 },
-                body: JSON.stringify({ deviceToken }),
+                body:JSON.stringify({ deviceToken:randomUUID() }),
             });
-
-            if (!response.ok) {
-                const text = await response.text();
-                console.warn(`[cl-helper] DC identify failed: HTTP ${response.status}`);
-                return res.json({ ok: false, reason: `identify returned ${response.status}: ${text.slice(0, 200)}` });
+            if (!response.ok) return providerFailure(res, response);
+            const data = await readProviderJson(response);
+            if (dcSessions.get(profile) !== pending) return sessionChanged(res);
+            if (!data?.success || !visibleCredential(data.sessionToken, 256)) {
+                return res.status(502).json({ ok:false, reason:'Invalid DataCat session response' });
             }
-
-            const data = await response.json();
-            if (data?.success && data?.sessionToken) {
-                dcSessionToken = data.sessionToken;
-                console.log('[cl-helper] DC anonymous session initialized');
-                return res.json({ ok: true, token: dcSessionToken });
-            }
-
-            console.warn('[cl-helper] DC identify returned unexpected shape:', JSON.stringify(data).slice(0, 300));
-            res.json({ ok: false, reason: 'identify response missing sessionToken' });
-        } catch (err) {
-            console.error('[cl-helper] DC auto-init error:', err.message);
-            res.json({ ok: false, reason: err.message });
+            dcSessions.set(profile, { value:data.sessionToken });
+            return res.json({ ok:true, token:data.sessionToken });
+        } finally {
+            if (dcSessions.get(profile) === pending && !pending.value) dcSessions.delete(profile);
         }
-    });
+    })));
 
-    router.post('/dc-set-token', async (req, res) => {
-        const { token } = req.body ?? {};
+    router.post('/dc-set-token', withProviderProfile((req, res, profile) => {
+        const value = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
+        if (!visibleCredential(value, 256)) return res.status(400).json({ error:'Invalid DataCat token' });
+        dcSessions.set(profile, { value });
+        return res.json({ ok:true });
+    }));
 
-        if (!token || typeof token !== 'string' || !token.trim()) {
-            return res.status(400).json({ error: 'token string is required' });
-        }
+    router.post('/dc-clear-token', withProviderProfile((_req, res, profile) => {
+        dcSessions.delete(profile);
+        return res.json({ ok:true });
+    }));
 
-        const value = token.trim();
-        if (value.length > 256) {
-            return res.status(400).json({ error: 'Token too long' });
-        }
+    router.get('/dc-session', withProviderProfile((_req, res, profile) =>
+        res.json({ active:!!dcSessions.get(profile)?.value })));
 
-        dcSessionToken = value;
-        console.log('[cl-helper] DC session token stored');
-        res.json({ ok: true });
-    });
-
-    router.post('/dc-clear-token', (_req, res) => {
-        dcSessionToken = null;
-        console.log('[cl-helper] DC session token cleared');
-        res.json({ ok: true });
-    });
-
-    router.get('/dc-session', (_req, res) => {
-        res.json({ active: !!dcSessionToken });
-    });
-
-    router.get('/dc-validate', async (_req, res) => {
-        if (!dcSessionToken) {
-            return res.json({ valid: false, reason: 'no token stored' });
-        }
-
-        try {
-            const response = await testDcToken(dcSessionToken);
-
-            if (response.ok) {
-                const data = await response.json();
-                const count = data?.totalCount || 0;
-                console.log(`[cl-helper] DC validate: ${count} total chars available`);
-                res.json({ valid: true, totalCount: count });
-            } else {
-                const text = await response.text();
-                console.warn(`[cl-helper] DC validate failed: HTTP ${response.status}`);
-                res.json({ valid: false, reason: `HTTP ${response.status}: ${text.slice(0, 200)}` });
-            }
-        } catch (err) {
-            console.error('[cl-helper] DC validate error:', err.message);
-            res.json({ valid: false, reason: err.message });
-        }
-    });
+    router.get('/dc-validate', withProviderProfile(providerProxy(async (_req, res, profile, upstream) => {
+        const current = dcSessions.get(profile);
+        if (!current?.value) return res.json({ valid:false, reason:'No token stored' });
+        const response = await testDcToken(current.value, upstream);
+        const data = response.ok ? await readProviderJson(response) : null;
+        if (!response.ok) await response.body?.cancel();
+        if (dcSessions.get(profile) !== current) return sessionChanged(res);
+        expireSession(dcSessions, profile, current, response.status, true);
+        return response.ok
+            ? res.json({ valid:true, totalCount:Number(data?.totalCount) || 0 })
+            : res.json({ valid:false, reason:`HTTP ${response.status}` });
+    })));
 
     // POST-only: submit extraction request to DataCat
-    router.post('/dc-extract', async (req, res) => {
-        if (!dcSessionToken) {
+    router.post('/dc-extract', withProviderProfile(providerProxy(async (req, res, profile, upstream) => {
+        const current = dcSessions.get(profile);
+        if (!current?.value) {
             return res.status(401).json({ error: 'No DataCat session token configured' });
         }
 
@@ -1165,9 +1191,12 @@ function registerDataCatRoutes(router) {
         }
 
         // Allow JanitorAI character URLs and Saucepan companion URLs
-        let extractionKind = null;
+        let extractionKind, publicUrl;
         try {
             const parsed = new URL(url);
+            if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port) {
+                return res.status(400).json({ error:'An HTTPS provider URL is required' });
+            }
             const isJanitor = /^(www\.)?janitorai\.com$/i.test(parsed.hostname) || /^(www\.)?jannyai\.com$/i.test(parsed.hostname);
             const isSaucepan = /^(www\.)?saucepan\.ai$/i.test(parsed.hostname);
             if (!isJanitor && !isSaucepan) {
@@ -1179,6 +1208,8 @@ function registerDataCatRoutes(router) {
             if (isSaucepan && !/^\/companion\/[a-f0-9-]{8,64}\/?$/i.test(parsed.pathname)) {
                 return res.status(400).json({ error: 'Invalid character URL path' });
             }
+            // Only the public character link is needed by the extraction provider.
+            publicUrl = parsed.origin + parsed.pathname;
             extractionKind = isSaucepan ? 'saucepan' : 'janitor';
         } catch {
             return res.status(400).json({ error: 'Invalid URL' });
@@ -1191,99 +1222,74 @@ function registerDataCatRoutes(router) {
         // Resolve a public session ID when public feed is requested
         let sessionId = null;
         if (wantPublicFeed) {
-            sessionId = await getPublicSessionId(dcSessionToken);
+            sessionId = await getPublicSessionId(current.value, upstream);
         }
 
-        try {
-            let endpoint, body;
-            if (extractionKind === 'saucepan') {
-                endpoint = `${DATACAT_BASE}/api/saucepan-extract/run`;
-                body = {
-                    companion: url,
-                    sourceKind: 'one_off',
-                    sourceRef: requestId,
-                    includeSearch: true,
-                    extractHidden: false,
-                    idempotencyKey: requestId,
-                    alwaysReextract,
-                    vpnNamespace: 'general_scraper',
-                    netnsRole: 'general_scraper',
-                };
-            } else {
-                endpoint = `${DATACAT_BASE}/api/character/smart-extract-v2`;
-                body = {
-                    url,
-                    openLoginIfNoSession: true,
-                    sessionId,
-                    appearOnPublicFeed: wantPublicFeed && !!sessionId,
-                    useSeparateWorkerServer: true,
-                    inlinePostExtractCreatorProfile: true,
-                    idempotencyKey: requestId,
-                    extractSourceMode: 'core_plus_janny',
-                    alwaysReextract,
-                };
-            }
-
-            const response = await fetch(endpoint, {
-                method: 'POST',
-                headers: {
-                    ...dcHeaders(dcSessionToken),
-                    'Content-Type': 'application/json',
-                    'X-Request-Id': requestId,
-                },
-                body: JSON.stringify(body),
-            });
-
-            const data = await response.json();
-            res.status(response.status).json(data);
-        } catch (err) {
-            console.error('[cl-helper] DC extract error:', err.message);
-            res.status(502).json({ error: 'Failed to reach DataCat' });
-        }
-    });
-
-    router.get('/dc-proxy/*', async (req, res) => {
-        if (!dcSessionToken) {
-            return res.status(401).json({ error: 'No DataCat session token configured' });
+        if (dcSessions.get(profile) !== current) return sessionChanged(res);
+        let endpoint, body;
+        if (extractionKind === 'saucepan') {
+            endpoint = `${DATACAT_BASE}/api/saucepan-extract/run`;
+            body = {
+                companion: publicUrl,
+                sourceKind: 'one_off',
+                sourceRef: requestId,
+                includeSearch: true,
+                extractHidden: false,
+                idempotencyKey: requestId,
+                alwaysReextract,
+                vpnNamespace: 'general_scraper',
+                netnsRole: 'general_scraper',
+            };
+        } else {
+            endpoint = `${DATACAT_BASE}/api/character/smart-extract-v2`;
+            body = {
+                url:publicUrl,
+                openLoginIfNoSession: true,
+                sessionId,
+                appearOnPublicFeed: wantPublicFeed && !!sessionId,
+                useSeparateWorkerServer: true,
+                inlinePostExtractCreatorProfile: true,
+                idempotencyKey: requestId,
+                extractSourceMode: 'core_plus_janny',
+                alwaysReextract,
+            };
         }
 
-        const targetPath = '/' + req.params[0];
-
-        const normalizedPath = new URL(targetPath, DATACAT_BASE).pathname;
-        if (!DC_ALLOWED_PATHS.some(re => re.test(normalizedPath))) {
-            console.warn(`[cl-helper] DC proxy blocked: ${normalizedPath}`);
-            return res.status(403).json({ error: 'Proxy path not allowed' });
+        const response = await upstream(endpoint, {
+            method: 'POST',
+            headers: {
+                ...dcHeaders(current.value),
+                'Content-Type': 'application/json',
+                'X-Request-Id': requestId,
+            },
+            body: JSON.stringify(body),
+        });
+        const data = response.ok ? await readProviderJson(response) : null;
+        if (dcSessions.get(profile) !== current) {
+            if (!response.ok) await response.body?.cancel();
+            return sessionChanged(res);
         }
+        expireSession(dcSessions, profile, current, response.status, true);
+        if (!response.ok) return providerFailure(res, response);
+        return res.status(response.status).json(data);
+    })));
 
-        const targetUrl = new URL(targetPath, DATACAT_BASE);
-        targetUrl.search = new URL(req.url, 'http://localhost').search;
-
-        if (targetUrl.hostname !== 'datacat.run') {
-            return res.status(403).json({ error: 'Proxy target must be datacat.run' });
+    router.get('/dc-proxy/*', withProviderProfile(providerProxy(async (req, res, profile, upstream) => {
+        const current = dcSessions.get(profile);
+        if (!current?.value) return res.status(401).json({ error:'No DataCat session token configured' });
+        const url = catalogProxyTarget(req, DATACAT_BASE);
+        if (!url || !DC_ALLOWED_PATHS.some(re => re.test(url.pathname))) {
+            return res.status(403).json({ error:'Proxy target not allowed' });
         }
-
-        try {
-            const response = await fetch(targetUrl.toString(), {
-                method: 'GET',
-                headers: dcHeaders(dcSessionToken),
-                redirect: 'follow',
-            });
-
-            const contentType = response.headers.get('content-type') || '';
-            res.status(response.status);
-            res.set('Content-Type', contentType);
-
-            if (contentType.includes('application/json')) {
-                res.send(await response.text());
-            } else {
-                const buffer = Buffer.from(await response.arrayBuffer());
-                res.send(buffer);
-            }
-        } catch (err) {
-            console.error('[cl-helper] DC proxy error:', err.message);
-            res.status(502).json({ error: 'Failed to reach DataCat' });
+        const response = await upstream(url.toString(), { headers:dcHeaders(current.value) });
+        if (dcSessions.get(profile) !== current) {
+            await response.body?.cancel();
+            return sessionChanged(res);
         }
-    });
+        expireSession(dcSessions, profile, current, response.status, true);
+        if (!response.ok) return providerFailure(res, response);
+        return sendCatalogResponse(res, response, 'json', CATALOG_JSON_LIMIT, () => dcSessions.get(profile) === current);
+    })));
 }
 
 // =============================================================================
@@ -1338,7 +1344,7 @@ function registerImgchestRoutes(router) {
      * 2. POST /p/{id}/validate: submit password, receive authenticated cookies
      * 3. GET /p/{id}: fetch unlocked page, extract images from data-page JSON
      */
-    router.post('/imgchest-unlock', async (req, res) => {
+    router.post('/imgchest-unlock', withProviderProfile(providerProxy(async (req, res, _profile, upstream, signal) => {
         const { url, password } = req.body ?? {};
 
         if (!url || typeof url !== 'string') return res.status(400).json({ error: 'url is required' });
@@ -1349,10 +1355,10 @@ function registerImgchestRoutes(router) {
         let postId;
         try {
             const parsed = new URL(url);
-            if (parsed.hostname !== 'imgchest.com') {
+            if (parsed.origin !== 'https://imgchest.com' || parsed.username || parsed.password) {
                 return res.status(400).json({ error: 'Only imgchest.com URLs are supported' });
             }
-            const m = parsed.pathname.match(/^\/p\/([a-zA-Z0-9]+)/);
+            const m = parsed.pathname.match(/^\/p\/([a-zA-Z0-9]{1,128})\/?$/);
             if (!m) return res.status(400).json({ error: 'Invalid imgchest post URL' });
             postId = m[1];
         } catch {
@@ -1362,84 +1368,90 @@ function registerImgchestRoutes(router) {
         const validateUrl = `https://imgchest.com/p/${postId}/validate`;
         const postUrl = `https://imgchest.com/p/${postId}`;
 
-        try {
-            const step1 = await fetch(validateUrl, {
-                headers: { 'User-Agent': IMGCHEST_UA, 'Accept': 'text/html' },
-            });
-            if (!step1.ok) {
-                return res.json({ error: `Validate page returned HTTP ${step1.status}` });
-            }
-
-            const cookies1 = extractImgchestCookies(step1.headers);
-            if (!cookies1.xsrfToken || !cookies1.session) {
-                return res.json({ error: 'Failed to obtain session from imgchest' });
-            }
-
-            const html1 = await step1.text();
-            let inertiaVersion = '';
-            const dataPageMatch = html1.match(/data-page="([^"]+)"/);
-            if (dataPageMatch) {
-                const decoded = dataPageMatch[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&');
-                const vm = decoded.match(/"version":"([^"]+)"/);
-                if (vm) inertiaVersion = vm[1];
-            }
-
-            // POST the password, expecting a 302 redirect on success.
-            const step2 = await fetch(validateUrl, {
-                method: 'POST',
-                headers: {
-                    'User-Agent': IMGCHEST_UA,
-                    'Content-Type': 'application/json',
-                    'Accept': 'text/html, application/xhtml+xml',
-                    'X-Requested-With': 'XMLHttpRequest',
-                    'X-Inertia': 'true',
-                    ...(inertiaVersion ? { 'X-Inertia-Version': inertiaVersion } : {}),
-                    'X-XSRF-TOKEN': decodeURIComponent(cookies1.xsrfToken),
-                    'Cookie': `XSRF-TOKEN=${cookies1.xsrfToken}; image_chest_session=${cookies1.session}`,
-                    'Origin': 'https://imgchest.com',
-                    'Referer': validateUrl,
-                },
-                body: JSON.stringify({ password }),
-                redirect: 'manual',
-            });
-
-            if (step2.status === 422) {
-                return res.json({ error: 'Wrong password' });
-            }
-            if (step2.status !== 302) {
-                await step2.text().catch(() => {});
-                return res.json({ error: `Password validation failed (HTTP ${step2.status})` });
-            }
-
-            const cookies2 = extractImgchestCookies(step2.headers);
-            const finalXsrf = cookies2.xsrfToken || cookies1.xsrfToken;
-            const finalSession = cookies2.session || cookies1.session;
-
-            // Re-fetch the post page now that we hold authenticated cookies.
-            const step3 = await fetch(postUrl, {
-                headers: {
-                    'User-Agent': IMGCHEST_UA,
-                    'Accept': 'text/html',
-                    'Cookie': `XSRF-TOKEN=${finalXsrf}; image_chest_session=${finalSession}`,
-                },
-            });
-
-            if (!step3.ok) {
-                return res.json({ error: `Failed to fetch unlocked post (HTTP ${step3.status})` });
-            }
-
-            const images = parseImgchestImages(await step3.text());
-            if (images.length === 0) {
-                return res.json({ error: 'No images found after password validation' });
-            }
-
-            console.log(`[cl-helper] Imgchest unlocked ${postId}: ${images.length} images`);
-            res.json({ images });
-        } catch (err) {
-            console.error('[cl-helper] Imgchest unlock error:', err.message);
-            res.status(502).json({ error: 'Failed to reach imgchest' });
+        const step1 = await upstream(validateUrl, {
+            headers: { 'User-Agent': IMGCHEST_UA, 'Accept': 'text/html' },
+        });
+        if (!step1.ok) {
+            await step1.body?.cancel();
+            return res.json({ error: `Validate page returned HTTP ${step1.status}` });
         }
-    });
+
+        const cookies1 = extractImgchestCookies(step1.headers);
+        if (!cookies1.xsrfToken || !cookies1.session) {
+            await step1.body?.cancel();
+            return res.json({ error: 'Failed to obtain session from imgchest' });
+        }
+
+        const html1 = (await readCatalogBody(step1, CATALOG_JSON_LIMIT)).toString('utf8');
+        let inertiaVersion = '';
+        const dataPageMatch = html1.match(/data-page="([^"]+)"/);
+        if (dataPageMatch) {
+            const decoded = dataPageMatch[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+            const vm = decoded.match(/"version":"([^"]+)"/);
+            if (vm) inertiaVersion = vm[1];
+        }
+
+        // POST the password, expecting a 302 redirect on success.
+        const step2 = await fetch(validateUrl, {
+            method: 'POST',
+            headers: {
+                'User-Agent': IMGCHEST_UA,
+                'Content-Type': 'application/json',
+                'Accept': 'text/html, application/xhtml+xml',
+                'X-Requested-With': 'XMLHttpRequest',
+                'X-Inertia': 'true',
+                ...(inertiaVersion ? { 'X-Inertia-Version': inertiaVersion } : {}),
+                'X-XSRF-TOKEN': decodeURIComponent(cookies1.xsrfToken),
+                'Cookie': `XSRF-TOKEN=${cookies1.xsrfToken}; image_chest_session=${cookies1.session}`,
+                'Origin': 'https://imgchest.com',
+                'Referer': validateUrl,
+            },
+            body: JSON.stringify({ password }),
+            redirect: 'manual', signal,
+        });
+
+        await step2.body?.cancel();
+        if (step2.status === 422) {
+            return res.json({ error: 'Wrong password' });
+        }
+        if (step2.status !== 302) {
+            return res.json({ error: `Password validation failed (HTTP ${step2.status})` });
+        }
+
+        const location = step2.headers.get('location');
+        if (location) {
+            const destination = new URL(location, validateUrl);
+            if (destination.origin !== 'https://imgchest.com' || destination.username || destination.password ||
+                ![new URL(postUrl).pathname, new URL(validateUrl).pathname].includes(destination.pathname)) {
+                return res.json({ error:'Unexpected Imgchest redirect' });
+            }
+        }
+        const cookies2 = extractImgchestCookies(step2.headers);
+        const finalXsrf = cookies2.xsrfToken || cookies1.xsrfToken;
+        const finalSession = cookies2.session || cookies1.session;
+
+        // Re-fetch the post page now that we hold authenticated cookies.
+        const step3 = await upstream(postUrl, {
+            headers: {
+                'User-Agent': IMGCHEST_UA,
+                'Accept': 'text/html',
+                'Cookie': `XSRF-TOKEN=${finalXsrf}; image_chest_session=${finalSession}`,
+            },
+        });
+
+        if (!step3.ok) {
+            await step3.body?.cancel();
+            return res.json({ error: `Failed to fetch unlocked post (HTTP ${step3.status})` });
+        }
+
+        const images = parseImgchestImages((await readCatalogBody(step3, CATALOG_JSON_LIMIT)).toString('utf8'));
+        if (images.length === 0) {
+            return res.json({ error: 'No images found after password validation' });
+        }
+
+        console.log(`[cl-helper] Imgchest unlocked ${postId}: ${images.length} images`);
+        res.json({ images });
+    })));
 }
 
 // =============================================================================
@@ -1455,95 +1467,60 @@ const CIVITAI_ALLOWED_PATHS = [
 ];
 const CIVITAI_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
 
-let civitaiApiKey = null;
+const civitaiSessions = new Map();
 
 function registerCivitaiRoutes(router) {
-    router.post('/civitai-set-key', (req, res) => {
-        const { key } = req.body ?? {};
-        if (!key || typeof key !== 'string') return res.status(400).json({ error: 'key is required' });
-        if (key.length > 256) return res.status(400).json({ error: 'key too long' });
-        civitaiApiKey = key.trim();
-        console.log('[cl-helper] Civitai API key stored');
-        res.json({ ok: true });
-    });
+    router.post('/civitai-set-key', withProviderProfile((req, res, profile) => {
+        const value = typeof req.body?.key === 'string' ? req.body.key.trim() : '';
+        if (!visibleCredential(value, 256)) return res.status(400).json({ error:'Invalid Civitai key' });
+        civitaiSessions.set(profile, { value });
+        return res.json({ ok:true });
+    }));
 
-    router.post('/civitai-clear-key', (_req, res) => {
-        civitaiApiKey = null;
-        res.json({ ok: true });
-    });
+    router.post('/civitai-clear-key', withProviderProfile((_req, res, profile) => {
+        civitaiSessions.delete(profile);
+        return res.json({ ok:true });
+    }));
 
-    router.get('/civitai-session', (_req, res) => {
-        res.json({ active: !!civitaiApiKey });
-    });
+    router.get('/civitai-session', withProviderProfile((_req, res, profile) =>
+        res.json({ active:civitaiSessions.has(profile) })));
 
-    router.get('/civitai-validate', async (_req, res) => {
-        if (!civitaiApiKey) return res.json({ valid: false, error: 'No API key configured' });
-        try {
-            const response = await fetch('https://civitai.com/api/v1/models?limit=1', {
-                headers: {
-                    'Authorization': `Bearer ${civitaiApiKey}`,
-                    'User-Agent': CIVITAI_UA,
-                    'Accept': 'application/json',
-                },
-            });
-            res.json({ valid: response.ok, status: response.status });
-        } catch (err) {
-            console.error('[cl-helper] Civitai validate error:', err.message);
-            res.status(502).json({ valid: false, error: 'Failed to reach Civitai' });
-        }
-    });
+    router.get('/civitai-validate', withProviderProfile(providerProxy(async (_req, res, profile, upstream) => {
+        const current = civitaiSessions.get(profile);
+        if (!current) return res.json({ valid:false, error:'No API key configured' });
+        const response = await upstream('https://civitai.com/api/v1/models?limit=1', {
+            headers:{ Authorization:`Bearer ${current.value}`, 'User-Agent':CIVITAI_UA, Accept:'application/json' },
+        });
+        await response.body?.cancel();
+        if (civitaiSessions.get(profile) !== current) return sessionChanged(res);
+        expireSession(civitaiSessions, profile, current, response.status);
+        return res.json({ valid:response.ok, status:response.status });
+    })));
 
-    router.get('/civitai-proxy/:host/*', async (req, res) => {
+    router.get('/civitai-proxy/:host/*', withProviderProfile(providerProxy(async (req, res, profile, upstream) => {
         const host = req.params.host;
-        if (!CIVITAI_HOSTS.has(host)) {
-            return res.status(400).json({ error: 'host must be civitai.com or civitai.red' });
+        if (!CIVITAI_HOSTS.has(host)) return res.status(400).json({ error:'Unsupported Civitai host' });
+        const url = catalogProxyTarget(req, `https://${host}`);
+        if (!url || !CIVITAI_ALLOWED_PATHS.some(re => re.test(url.pathname))) {
+            return res.status(403).json({ error:'Proxy target not allowed' });
         }
-
-        const targetPath = '/' + req.params[0];
-        const base = `https://${host}`;
-        const normalizedPath = new URL(targetPath, base).pathname;
-        if (!CIVITAI_ALLOWED_PATHS.some(re => re.test(normalizedPath))) {
-            console.warn(`[cl-helper] Civitai proxy blocked: ${normalizedPath}`);
-            return res.status(403).json({ error: 'Proxy path not allowed' });
+        const current = civitaiSessions.get(profile);
+        const api = url.pathname.startsWith('/api/');
+        const headers = { 'User-Agent':CIVITAI_UA, Accept:api ? 'application/json' : 'text/html' };
+        if (current) headers.Authorization = `Bearer ${current.value}`;
+        const response = await upstream(url.toString(), { headers });
+        if (civitaiSessions.get(profile) !== current) {
+            await response.body?.cancel();
+            return sessionChanged(res);
         }
-
-        const targetUrl = new URL(targetPath, base);
-        targetUrl.search = new URL(req.url, 'http://localhost').search;
-
-        if (!CIVITAI_HOSTS.has(targetUrl.hostname)) {
-            return res.status(403).json({ error: 'Proxy target must be civitai.com or civitai.red' });
-        }
-
-        const headers = {
-            'User-Agent': CIVITAI_UA,
-            'Accept': targetPath.startsWith('/api/') ? 'application/json' : 'text/html',
-        };
-        if (civitaiApiKey) headers['Authorization'] = `Bearer ${civitaiApiKey}`;
-
-        try {
-            const response = await fetch(targetUrl.toString(), {
-                method: 'GET',
-                headers,
-                redirect: 'follow',
-            });
-
-            const contentType = response.headers.get('content-type') || '';
-            res.status(response.status);
-            res.set('Content-Type', contentType);
-
-            if (contentType.includes('application/json')) {
-                res.send(await response.text());
-            } else if (contentType.includes('text/')) {
-                res.send(await response.text());
-            } else {
-                const buffer = Buffer.from(await response.arrayBuffer());
-                res.send(buffer);
-            }
-        } catch (err) {
-            console.error('[cl-helper] Civitai proxy error:', err.message);
-            res.status(502).json({ error: 'Failed to reach Civitai' });
-        }
-    });
+        expireSession(civitaiSessions, profile, current, response.status);
+        if (!response.ok) return providerFailure(res, response);
+        if (api) return sendCatalogResponse(res, response, 'json', CATALOG_JSON_LIMIT, () => civitaiSessions.get(profile) === current);
+        const html = await readCatalogBody(response, CATALOG_JSON_LIMIT);
+        if (civitaiSessions.get(profile) !== current) return sessionChanged(res);
+        res.set('X-Content-Type-Options', 'nosniff');
+        return res.type('text/plain').send(html);
+    })));
 }
 
 // =============================================================================
@@ -1564,7 +1541,7 @@ const PIXIV_VALIDATE_ILLUST = '146636754';
 
 // In-memory session, persists until logout or server restart. Primed from the
 // persisted client setting on demand, like CT/civitai.
-let pixivSessionCookie = null; // raw "PHPSESSID=VALUE"
+const pixivSessions = new Map();
 
 // Read-only ajax paths the proxy is allowed to forward.
 const PIXIV_ALLOWED_PATHS = [
@@ -1578,138 +1555,82 @@ function registerPixivRoutes(router) {
      * Body: { cookie: "PHPSESSID=VALUE" } or { cookie: "VALUE" }
      * Accepts only the bare PHPSESSID value; rejects multi-cookie input.
      */
-    router.post('/pixiv-set-cookie', (req, res) => {
-        const { cookie } = req.body ?? {};
-        if (!cookie || typeof cookie !== 'string' || !cookie.trim()) {
-            return res.status(400).json({ error: 'cookie string is required' });
+    router.post('/pixiv-set-cookie', withProviderProfile((req, res, profile) => {
+        let value = typeof req.body?.cookie === 'string' ? req.body.cookie.trim() : '';
+        value = value.replace(/^PHPSESSID=/i, '').trim();
+        if (!visibleCredential(value, 4096) || value.includes(';')) {
+            return res.status(400).json({ error:'Invalid Pixiv session cookie' });
         }
-        let value = cookie.trim();
-        if (value.toUpperCase().startsWith('PHPSESSID=')) {
-            value = value.slice('PHPSESSID='.length).trim();
-        }
-        if (value.includes(';') || value.length > 4096) {
-            return res.status(400).json({ error: 'Invalid cookie value. Paste only the PHPSESSID value.' });
-        }
-        if (!value) return res.status(400).json({ error: 'Empty cookie value' });
-        pixivSessionCookie = `PHPSESSID=${value}`;
-        console.log('[cl-helper] Pixiv session cookie stored');
-        res.json({ ok: true });
-    });
+        pixivSessions.set(profile, { value:`PHPSESSID=${value}` });
+        return res.json({ ok:true });
+    }));
 
     /**
      * GET /pixiv-validate
      * /ajax/user/me errors even on a valid session, so probe a known R-18 illust:
      * body.urls.original is non-null only when logged in with R-18 viewing ON.
      */
-    router.get('/pixiv-validate', async (_req, res) => {
-        if (!pixivSessionCookie) return res.json({ valid: false, reason: 'no cookie stored' });
-        try {
-            const response = await fetch(`${PIXIV_BASE}/ajax/illust/${PIXIV_VALIDATE_ILLUST}`, {
-                headers: {
-                    'User-Agent': PIXIV_UA,
-                    'Accept': 'application/json',
-                    'Referer': PIXIV_REFERER,
-                    'Cookie': pixivSessionCookie,
-                },
-            });
-            if (!response.ok) return res.json({ valid: false, reason: `HTTP ${response.status}` });
-            const data = await response.json();
-            const original = data?.body?.urls?.original || null;
-            if (original) return res.json({ valid: true });
-            return res.json({ valid: false, reason: 'No R-18 image URLs returned (login expired, or "View R-18 works" is off on the account).' });
-        } catch (err) {
-            console.error('[cl-helper] Pixiv validate error:', err.message);
-            res.json({ valid: false, reason: err.message });
-        }
-    });
+    router.get('/pixiv-validate', withProviderProfile(providerProxy(async (_req, res, profile, upstream) => {
+        const current = pixivSessions.get(profile);
+        if (!current) return res.json({ valid:false, reason:'No cookie stored' });
+        const response = await upstream(`${PIXIV_BASE}/ajax/illust/${PIXIV_VALIDATE_ILLUST}`, {
+            headers:{ 'User-Agent':PIXIV_UA, Accept:'application/json', Referer:PIXIV_REFERER, Cookie:current.value },
+        });
+        const data = response.ok ? await readProviderJson(response) : null;
+        if (!response.ok) await response.body?.cancel();
+        if (pixivSessions.get(profile) !== current) return sessionChanged(res);
+        expireSession(pixivSessions, profile, current, response.status);
+        if (!response.ok) return res.json({ valid:false, reason:`HTTP ${response.status}` });
+        const valid = !!data?.body?.urls?.original;
+        return res.json(valid ? { valid:true } : { valid:false, reason:'Image unavailable to this Pixiv session' });
+    })));
 
     /** GET /pixiv-session , whether a session cookie is stored. */
-    router.get('/pixiv-session', (_req, res) => {
-        res.json({ active: !!pixivSessionCookie });
-    });
+    router.get('/pixiv-session', withProviderProfile((_req, res, profile) =>
+        res.json({ active:pixivSessions.has(profile) })));
 
     /** POST /pixiv-logout , clear the stored cookie. */
-    router.post('/pixiv-logout', (_req, res) => {
-        pixivSessionCookie = null;
-        console.log('[cl-helper] Pixiv session cleared');
-        res.json({ ok: true });
-    });
+    router.post('/pixiv-logout', withProviderProfile((_req, res, profile) => {
+        pixivSessions.delete(profile);
+        return res.json({ ok:true });
+    }));
 
     /**
      * GET /pixiv-proxy/* , read-only ajax proxy to www.pixiv.net with the stored
      * cookie + Referer injected. Path-allowlisted, hostname-pinned.
      */
-    router.get('/pixiv-proxy/*', async (req, res) => {
-        const targetPath = '/' + (req.params[0] || '');
-        let targetUrl;
-        try {
-            targetUrl = new URL(targetPath, PIXIV_BASE);
-        } catch {
-            return res.status(400).json({ error: 'Invalid proxy path' });
+    router.get('/pixiv-proxy/*', withProviderProfile(providerProxy(async (req, res, profile, upstream) => {
+        const url = catalogProxyTarget(req, PIXIV_BASE);
+        if (!url || !PIXIV_ALLOWED_PATHS.some(re => re.test(url.pathname))) {
+            return res.status(403).json({ error:'Proxy target not allowed' });
         }
-        if (!PIXIV_ALLOWED_PATHS.some(re => re.test(targetUrl.pathname))) {
-            console.warn(`[cl-helper] Pixiv proxy blocked: ${targetUrl.pathname}`);
-            return res.status(403).json({ error: 'Proxy path not allowed' });
+        const current = pixivSessions.get(profile);
+        const headers = { 'User-Agent':PIXIV_UA, Accept:'application/json', Referer:PIXIV_REFERER };
+        if (current) headers.Cookie = current.value;
+        const response = await upstream(url.toString(), { headers });
+        if (pixivSessions.get(profile) !== current) {
+            await response.body?.cancel();
+            return sessionChanged(res);
         }
-        targetUrl.search = new URL(req.url, 'http://localhost').search;
-        if (targetUrl.hostname !== 'www.pixiv.net') {
-            return res.status(403).json({ error: 'Proxy target must be www.pixiv.net' });
-        }
-        const headers = {
-            'User-Agent': PIXIV_UA,
-            'Accept': 'application/json',
-            'Referer': PIXIV_REFERER,
-        };
-        if (pixivSessionCookie) headers['Cookie'] = pixivSessionCookie;
-        try {
-            const response = await fetch(targetUrl.toString(), { method: 'GET', headers, redirect: 'follow' });
-            res.status(response.status);
-            const ct = response.headers.get('content-type') || '';
-            if (ct) res.set('Content-Type', ct);
-            if (ct.includes('application/json') || ct.startsWith('text/')) {
-                res.send(await response.text());
-            } else {
-                res.send(Buffer.from(await response.arrayBuffer()));
-            }
-        } catch (err) {
-            console.error('[cl-helper] Pixiv proxy error:', err.message);
-            res.status(502).json({ error: 'Failed to reach Pixiv' });
-        }
-    });
+        expireSession(pixivSessions, profile, current, response.status);
+        if (!response.ok) return providerFailure(res, response);
+        return sendCatalogResponse(res, response, 'json', CATALOG_JSON_LIMIT, () => pixivSessions.get(profile) === current);
+    })));
 
     /**
      * GET /pixiv-image/* , streams an i.pximg.net image with the required Referer
      * injected (the CDN 403s without it). Referer + UA only, no cookie. Pinned to
      * i.pximg.net + a pixiv image path prefix to keep it from being an open relay.
      */
-    router.get('/pixiv-image/*', async (req, res) => {
-        const targetPath = '/' + (req.params[0] || '');
-        let targetUrl;
-        try {
-            targetUrl = new URL(targetPath, `https://${PIXIV_IMG_HOSTNAME}/`);
-        } catch {
-            return res.status(400).json({ error: 'Invalid image path' });
+    router.get('/pixiv-image/*', providerProxy(async (req, res, _profile, upstream) => {
+        const url = catalogProxyTarget(req, `https://${PIXIV_IMG_HOSTNAME}`);
+        if (!url || !/^\/(c|img-original|img-master)\//.test(url.pathname)) {
+            return res.status(403).json({ error:'Image path not allowed' });
         }
-        targetUrl.search = new URL(req.url, 'http://localhost').search;
-        if (targetUrl.hostname !== PIXIV_IMG_HOSTNAME) {
-            return res.status(403).json({ error: 'Proxy target must be i.pximg.net' });
-        }
-        if (!/^\/(c|img-original|img-master)\//.test(targetUrl.pathname)) {
-            return res.status(403).json({ error: 'Image path not allowed' });
-        }
-        try {
-            const response = await fetch(targetUrl.toString(), {
-                headers: { 'User-Agent': PIXIV_UA, 'Referer': PIXIV_REFERER },
-                redirect: 'follow',
-            });
-            res.status(response.status);
-            res.set('Content-Type', response.headers.get('content-type') || 'application/octet-stream');
-            res.send(Buffer.from(await response.arrayBuffer()));
-        } catch (err) {
-            console.error('[cl-helper] Pixiv image proxy error:', err.message);
-            res.status(502).json({ error: 'Failed to reach Pixiv image CDN' });
-        }
-    });
+        const response = await upstream(url.toString(), { headers:{ 'User-Agent':PIXIV_UA, Referer:PIXIV_REFERER } });
+        if (!response.ok) return providerFailure(res, response);
+        return sendCatalogResponse(res, response, 'image');
+    }));
 }
 
 // =============================================================================
@@ -1718,7 +1639,6 @@ function registerPixivRoutes(router) {
 // Negotiates gzip/deflate/br with Saucepan; Node native zstd is fallback.
 // =============================================================================
 
-const SAUCEPAN_HOSTNAME = 'saucepan.ai';
 const SAUCEPAN_BASE = 'https://saucepan.ai';
 const SAUCEPAN_ORIGIN = 'https://saucepan.ai';
 const SAUCEPAN_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
@@ -1738,7 +1658,7 @@ const SAUCEPAN_MAX_TAGS = 100;
 const SAUCEPAN_MAX_DATE_LEN = 30;
 const SAUCEPAN_MAX_ORDER_LEN = 32;
 
-let saucepanToken = null;
+const saucepanSessions = new Map();
 
 function saucepanHeaders(token) {
     const headers = {
@@ -1753,10 +1673,10 @@ function saucepanHeaders(token) {
     return headers;
 }
 
-async function testSaucepanToken(token) {
+function testSaucepanToken(token, upstream) {
     // Search alone discriminates: Saucepan 403s both anonymous and bad-bearer requests,
     // so a 200 here already proves the token. The endpoint 422s unless every field is sent.
-    return fetch(`${SAUCEPAN_BASE}/api/v1/search`, {
+    return upstream(`${SAUCEPAN_BASE}/api/v1/search`, {
         method: 'POST',
         headers: { ...saucepanHeaders(token), 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1832,120 +1752,76 @@ function getZstdDecompressAsync() {
 }
 
 async function readSaucepanBody(response) {
-    const ce = (response.headers.get('content-encoding') || '').toLowerCase();
-    if (ce.includes('zstd')) {
-        const compressed = Buffer.from(await response.arrayBuffer());
-        const decoded = await getZstdDecompressAsync()(compressed, { maxOutputLength: SAUCEPAN_MAX_BYTES });
+    const encoding = response.headers.get('content-encoding') || '';
+    const bytes = await readCatalogBody(response, SAUCEPAN_MAX_BYTES);
+    // Some Node versions already decode zstd but leave the encoding header.
+    if (/zstd/i.test(encoding) && bytes.length >= 4 && bytes.readUInt32LE(0) === 0xfd2fb528) {
+        const decoded = await getZstdDecompressAsync()(bytes, { maxOutputLength:SAUCEPAN_MAX_BYTES });
         return decoded.toString('utf8');
     }
-    const text = await response.text();
-    if (text.length > SAUCEPAN_MAX_BYTES) {
-        throw new Error(`Saucepan response exceeded ${SAUCEPAN_MAX_BYTES} bytes`);
-    }
-    return text;
+    return bytes.toString('utf8');
 }
 
 function registerSaucepanRoutes(router) {
     // Saucepan auth: password login
-    router.post('/saucepan-login', async (req, res) => {
+    router.post('/saucepan-login', withProviderProfile(providerProxy(async (req, res, profile, upstream) => {
         const { handle, password } = req.body ?? {};
-        if (!handle || typeof handle !== 'string' || !password || typeof password !== 'string') {
-            return res.status(400).json({ error: 'handle and password are required' });
+        if (typeof handle !== 'string' || !handle.trim() || handle.length > 64 ||
+            typeof password !== 'string' || !password || password.length > 128) {
+            return res.status(400).json({ error:'Invalid Saucepan credentials' });
         }
-        if (handle.length > 64 || password.length > 128) {
-            return res.status(400).json({ error: 'handle or password too long' });
-        }
-
+        const pending = { value:saucepanSessions.get(profile)?.value };
+        saucepanSessions.set(profile, pending);
         try {
-            const response = await fetch(`${SAUCEPAN_BASE}/api/v1/auth/sign_in_password`, {
-                method: 'POST',
-                headers: {
-                    ...saucepanHeaders(),
-                    'Content-Type': 'application/json',
-                    Referer: `${SAUCEPAN_ORIGIN}/sign-in`,
-                },
-                body: JSON.stringify({ handle: handle.trim(), password }),
+            const response = await upstream(`${SAUCEPAN_BASE}/api/v1/auth/sign_in_password`, {
+                method:'POST',
+                headers:{ ...saucepanHeaders(), 'Content-Type':'application/json', Referer:`${SAUCEPAN_ORIGIN}/sign-in` },
+                body:JSON.stringify({ handle:handle.trim(), password }),
             });
-
-            let data = {};
-            try {
-                data = JSON.parse(await readSaucepanBody(response));
-            } catch { /* non-JSON error body */ }
-            if (!response.ok) {
-                const msg = data?.error?.message || `HTTP ${response.status}`;
-                return res.status(response.status).json({ ok: false, error: msg });
-            }
-
-            // the login response body carries exactly { token }; a missing key is a platform change
-            const token = data?.token;
-            if (!token) {
-                return res.status(502).json({ ok: false, error: 'Login response carried no token' });
-            }
-
-            saucepanToken = token;
-            console.log('[cl-helper] Saucepan login succeeded');
-            res.json({ ok: true, token });
-        } catch (err) {
-            console.error('[cl-helper] Saucepan login error:', err.message);
-            res.status(502).json({ ok: false, error: err.message });
+            if (!response.ok) return providerFailure(res, response);
+            const { token } = JSON.parse(await readSaucepanBody(response));
+            if (saucepanSessions.get(profile) !== pending) return sessionChanged(res);
+            if (!visibleCredential(token, 2048)) return res.status(502).json({ error:'Invalid Saucepan login response' });
+            saucepanSessions.set(profile, { value:token });
+            return res.json({ ok:true, token });
+        } finally {
+            if (saucepanSessions.get(profile) === pending && !pending.value) saucepanSessions.delete(profile);
         }
-    });
+    })));
 
     // Store a user-provided Saucepan token
-    router.post('/saucepan-set-token', async (req, res) => {
-        const { token } = req.body ?? {};
-        if (!token || typeof token !== 'string' || !token.trim()) {
-            return res.status(400).json({ error: 'token string is required' });
-        }
-        if (token.length > 2048) {
-            return res.status(400).json({ error: 'Token too long' });
-        }
-        saucepanToken = token.trim();
-        console.log('[cl-helper] Saucepan token stored');
-        res.json({ ok: true });
-    });
+    router.post('/saucepan-set-token', withProviderProfile((req, res, profile) => {
+        const value = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
+        if (!visibleCredential(value, 2048)) return res.status(400).json({ error:'Invalid Saucepan token' });
+        saucepanSessions.set(profile, { value });
+        return res.json({ ok:true });
+    }));
 
     // Clear stored Saucepan token
-    router.post('/saucepan-clear-token', (_req, res) => {
-        saucepanToken = null;
-        console.log('[cl-helper] Saucepan token cleared');
-        res.json({ ok: true });
-    });
+    router.post('/saucepan-clear-token', withProviderProfile((_req, res, profile) => {
+        saucepanSessions.delete(profile);
+        return res.json({ ok:true });
+    }));
 
     // Validate stored Saucepan token
-    router.get('/saucepan-validate', async (_req, res) => {
-        if (!saucepanToken) {
-            return res.json({ valid: false, reason: 'no token stored' });
-        }
-        try {
-            const response = await testSaucepanToken(saucepanToken);
-            if (response.ok) {
-                res.json({ valid: true });
-            } else {
-                const text = await readSaucepanBody(response).catch(() => '');
-                console.warn(`[cl-helper] Saucepan validate failed: HTTP ${response.status}`);
-                res.json({ valid: false, reason: `HTTP ${response.status}: ${text.slice(0, 200)}` });
-            }
-        } catch (err) {
-            console.error('[cl-helper] Saucepan validate error:', err.message);
-            res.json({ valid: false, reason: err.message });
-        }
-    });
+    router.get('/saucepan-validate', withProviderProfile(providerProxy(async (_req, res, profile, upstream) => {
+        const current = saucepanSessions.get(profile);
+        if (!current?.value) return res.json({ valid:false, reason:'No token stored' });
+        const response = await testSaucepanToken(current.value, upstream);
+        await response.body?.cancel();
+        if (saucepanSessions.get(profile) !== current) return sessionChanged(res);
+        expireSession(saucepanSessions, profile, current, response.status, true);
+        return response.ok
+            ? res.json({ valid:true })
+            : res.json({ valid:false, reason:`HTTP ${response.status}` });
+    })));
 
-    const handleProxy = async (req, res) => {
-        const targetPath = '/' + req.params[0];
-        const normalizedPath = new URL(targetPath, SAUCEPAN_BASE).pathname;
-        if (!SAUCEPAN_ALLOWED_PATHS.some(re => re.test(normalizedPath))) {
-            console.warn(`[cl-helper] Saucepan proxy blocked: ${normalizedPath}`);
-            return res.status(403).json({ error: 'Proxy path not allowed' });
+    const handleProxy = withProviderProfile(providerProxy(async (req, res, profile, upstream) => {
+        const url = catalogProxyTarget(req, SAUCEPAN_BASE);
+        if (!url || !SAUCEPAN_ALLOWED_PATHS.some(re => re.test(url.pathname))) {
+            return res.status(403).json({ error:'Proxy target not allowed' });
         }
-
-        const targetUrl = new URL(targetPath, SAUCEPAN_BASE);
-        targetUrl.search = new URL(req.url, 'http://localhost').search;
-        if (targetUrl.hostname !== SAUCEPAN_HOSTNAME) {
-            return res.status(403).json({ error: `Proxy target must be ${SAUCEPAN_HOSTNAME}` });
-        }
-
+        const normalizedPath = url.pathname;
         const isCdn = normalizedPath.startsWith('/cdn/');
         const isPost = req.method === 'POST';
         let bodyStr = null;
@@ -1960,57 +1836,24 @@ function registerSaucepanRoutes(router) {
             bodyStr = JSON.stringify(sanitized);
         }
 
-        const headers = {
-            'User-Agent': SAUCEPAN_UA,
-            'Accept': isCdn ? 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8' : '*/*',
-            // Deliberately omits zstd: undici auto-decompresses gzip/deflate/br,
-            // and Saucepan should respect the negotiated encoding. The zstd
-            // fallback in readSaucepanBody covers servers that ignore us.
-            'Accept-Encoding': 'gzip, deflate, br',
-            'Origin': SAUCEPAN_ORIGIN,
-            'Referer': SAUCEPAN_ORIGIN + '/',
-            'x-saucepan-client-version': '1',
-        };
+        const current = isCdn ? null : saucepanSessions.get(profile);
+        const headers = saucepanHeaders(current?.value);
+        if (isCdn) headers.Accept = 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8';
         if (isPost) headers['Content-Type'] = 'application/json';
-        if (saucepanToken && !isCdn) headers['Authorization'] = `Bearer ${saucepanToken}`;
-
-        try {
-            const response = await fetch(targetUrl.toString(), {
-                method: req.method,
-                headers,
-                body: bodyStr ?? undefined,
-                redirect: 'follow',
-            });
-
-            // CDN images: return binary bytes straight back; do not run through
-            // the zstd/text reader used for API responses.
-            if (isCdn) {
-                const contentLength = parseInt(response.headers.get('content-length'), 10);
-                if (contentLength > SAUCEPAN_MAX_BYTES) {
-                    return res.status(413).json({ error: 'Saucepan image too large' });
-                }
-                const buf = Buffer.from(await response.arrayBuffer());
-                if (buf.length > SAUCEPAN_MAX_BYTES) {
-                    return res.status(413).json({ error: 'Saucepan image too large' });
-                }
-                res.status(response.status);
-                res.set('Content-Type', response.headers.get('content-type') || 'image/jpeg');
-                // Saucepan serves images immutable; keeping its cache headers
-                // stops the browser re-requesting every avatar through us.
-                const cacheControl = response.headers.get('cache-control');
-                if (cacheControl) res.set('Cache-Control', cacheControl);
-                return res.send(buf);
-            }
-
-            const text = await readSaucepanBody(response);
-            res.status(response.status);
-            res.set('Content-Type', response.headers.get('content-type') || 'application/json');
-            res.send(text);
-        } catch (err) {
-            console.error('[cl-helper] Saucepan proxy error:', err.message);
-            res.status(502).json({ error: `Failed to reach Saucepan: ${err.message}` });
+        const response = await upstream(url.toString(), { method:req.method, headers, body:bodyStr ?? undefined });
+        if (!isCdn && saucepanSessions.get(profile) !== current) {
+            await response.body?.cancel();
+            return sessionChanged(res);
         }
-    };
+        if (!isCdn) expireSession(saucepanSessions, profile, current, response.status, true);
+        if (!response.ok) return providerFailure(res, response);
+        if (isCdn) return sendCatalogResponse(res, response, 'image', SAUCEPAN_MAX_BYTES);
+        const body = await readSaucepanBody(response);
+        if (saucepanSessions.get(profile) !== current) return sessionChanged(res);
+        res.set('X-Content-Type-Options', 'nosniff');
+        return res.status(response.status).type('application/json').send(body);
+    }));
+
 
     router.get('/saucepan-proxy/*', handleProxy);
     router.post('/saucepan-proxy/*', handleProxy);
@@ -2025,7 +1868,6 @@ function registerSaucepanRoutes(router) {
 // file-list blob; image bytes themselves come from per-file URLs handled by
 // the regular media downloader. Browser-shaped headers fix the 400.
 
-const DROPBOX_HOSTNAME = 'www.dropbox.com';
 const DROPBOX_BASE = 'https://www.dropbox.com';
 const DROPBOX_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 const DROPBOX_MAX_BYTES = 5 * 1024 * 1024;
@@ -2034,49 +1876,44 @@ const DROPBOX_ALLOWED_PATHS = [
     /^\/scl\/fi\/[A-Za-z0-9_-]+\/[^/]+$/,
 ];
 
+async function fetchDropboxPage(url, signal) {
+    const sharePath = url.pathname.replace(/\/$/, '');
+    for (let hop = 0; hop <= 2; hop++) {
+        const response = await fetch(url.toString(), {
+            headers:{
+                'User-Agent':DROPBOX_UA,
+                Accept:'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+                'Accept-Language':'en-US,en;q=0.9',
+                'Sec-Fetch-Dest':'document', 'Sec-Fetch-Mode':'navigate', 'Sec-Fetch-Site':'none',
+            },
+            redirect:'manual', signal,
+        });
+        if (![301, 302, 303, 307, 308].includes(response.status)) return response;
+        const location = response.headers.get('location');
+        await response.body?.cancel();
+        if (!location || hop === 2) throw new Error('Dropbox redirect unavailable');
+        const next = new URL(location, url);
+        if (next.origin !== DROPBOX_BASE || next.username || next.password ||
+            next.pathname.replace(/\/$/, '') !== sharePath || Buffer.byteLength(next.search) > 8192) {
+            throw new Error('Dropbox redirect not allowed');
+        }
+        url = next;
+    }
+}
+
 function registerDropboxRoutes(router) {
-    router.get('/dropbox-proxy/*', async (req, res) => {
-        const targetPath = '/' + req.params[0];
-        const normalizedPath = new URL(targetPath, DROPBOX_BASE).pathname;
-        if (!DROPBOX_ALLOWED_PATHS.some(re => re.test(normalizedPath))) {
-            return res.status(403).json({ error: 'Proxy path not allowed' });
+    router.get('/dropbox-proxy/*', providerProxy(async (req, res, _profile, _upstream, signal) => {
+        const url = catalogProxyTarget(req, DROPBOX_BASE);
+        if (!url || !DROPBOX_ALLOWED_PATHS.some(re => re.test(url.pathname))) {
+            return res.status(403).json({ error:'Proxy target not allowed' });
         }
-
-        const targetUrl = new URL(targetPath, DROPBOX_BASE);
-        targetUrl.search = new URL(req.url, 'http://localhost').search;
-        if (targetUrl.hostname !== DROPBOX_HOSTNAME) {
-            return res.status(403).json({ error: `Proxy target must be ${DROPBOX_HOSTNAME}` });
-        }
-
-        try {
-            const response = await fetch(targetUrl.toString(), {
-                method: 'GET',
-                headers: {
-                    'User-Agent': DROPBOX_UA,
-                    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-                    'Accept-Language': 'en-US,en;q=0.9',
-                    'Sec-Fetch-Dest': 'document',
-                    'Sec-Fetch-Mode': 'navigate',
-                    'Sec-Fetch-Site': 'none',
-                },
-                redirect: 'follow',
-            });
-            const text = await response.text();
-            if (!response.ok) {
-                console.warn(`[cl-helper] Dropbox returned HTTP ${response.status} for ${targetUrl.toString()}`);
-                console.warn(`[cl-helper] Dropbox response body (first 500 chars): ${text.slice(0, 500)}`);
-            }
-            if (text.length > DROPBOX_MAX_BYTES) {
-                return res.status(502).json({ error: `Dropbox response exceeded ${DROPBOX_MAX_BYTES} bytes` });
-            }
-            res.status(response.status);
-            res.set('Content-Type', response.headers.get('content-type') || 'text/html; charset=utf-8');
-            res.send(text);
-        } catch (err) {
-            console.error('[cl-helper] Dropbox proxy error:', err.message);
-            res.status(502).json({ error: `Failed to reach Dropbox: ${err.message}` });
-        }
-    });
+        const response = await fetchDropboxPage(url, signal);
+        if (!response.ok) return providerFailure(res, response);
+        const body = await readCatalogBody(response, DROPBOX_MAX_BYTES);
+        res.set('X-Content-Type-Options', 'nosniff');
+        res.set('Cache-Control', 'no-store');
+        return res.status(response.status).type('text/plain').send(body);
+    }));
 }
 
 // =============================================================================
@@ -2107,6 +1944,7 @@ function cdpHttpBase(endpoint) {
     if (u.protocol !== 'http:' && u.protocol !== 'https:') {
         throw new Error('Browser endpoint must be an http(s) or ws(s) URL');
     }
+    if (u.username || u.password) throw new Error('Browser endpoint must not include credentials');
     u.pathname = '/';
     u.search = '';
     u.hash = '';
@@ -2119,6 +1957,17 @@ function withTimeout(promise, ms, label) {
         promise,
         new Promise((_, rej) => { timer = setTimeout(() => rej(new Error(`${label} timed out after ${ms}ms`)), ms); }),
     ]).finally(() => clearTimeout(timer));
+}
+
+async function readBrowserVersion(base, timeout) {
+    const response = await fetch(`${base}/json/version`, {
+        redirect:'error', signal:AbortSignal.timeout(timeout),
+    });
+    if (!response.ok) {
+        await response.body?.cancel();
+        throw new Error(`Browser endpoint returned HTTP ${response.status}`);
+    }
+    return JSON.parse((await readCatalogBody(response, 64 * 1024)).toString('utf8'));
 }
 
 class CdpClient {
@@ -2139,27 +1988,22 @@ class CdpClient {
 
     static async connect(endpoint) {
         const base = cdpHttpBase(endpoint);
-        let resp;
+        let info;
         try {
-            resp = await withTimeout(fetch(`${base}/json/version`), CDP_CONNECT_TIMEOUT, 'Browser handshake');
-        } catch (e) {
-            throw new Error(`Could not reach the browser endpoint: ${e.message}`);
+            info = await readBrowserVersion(base, CDP_CONNECT_TIMEOUT);
+        } catch {
+            throw new Error('Could not reach the approved browser endpoint');
         }
-        if (!resp.ok) throw new Error(`Browser endpoint answered HTTP ${resp.status} on /json/version`);
-        const info = await resp.json().catch(() => null);
-        if (!info?.webSocketDebuggerUrl) throw new Error('That endpoint did not advertise a DevTools websocket (is it a CDP endpoint?)');
-
-        // Chrome binds CDP to loopback and reports that, so anything reached across the network
-        // advertises a host we cannot dial; re-point the socket at the one the user gave us.
-        let wsUrl = info.webSocketDebuggerUrl;
-        try {
-            const reported = new URL(wsUrl);
-            const given = new URL(base);
-            reported.host = given.host;
-            // Carry the scheme too: a TLS-terminated endpoint dialed as plain ws:// never connects.
-            reported.protocol = given.protocol === 'https:' ? 'wss:' : 'ws:';
-            wsUrl = reported.toString();
-        } catch { /* use as reported */ }
+        if (typeof info?.webSocketDebuggerUrl !== 'string') {
+            throw new Error('That endpoint did not advertise a DevTools websocket (is it a CDP endpoint?)');
+        }
+        const reported = new URL(info.webSocketDebuggerUrl);
+        if (!/^\/devtools\/browser\/[a-zA-Z0-9_-]+$/.test(reported.pathname)) {
+            throw new Error('Invalid DevTools websocket path');
+        }
+        // Chrome advertises its local socket. Use only its path and the trusted endpoint origin.
+        const wsUrl = new URL(reported.pathname, base);
+        wsUrl.protocol = wsUrl.protocol === 'https:' ? 'wss:' : 'ws:';
 
         const ws = new WebSocket(wsUrl);
         try {
@@ -2243,6 +2087,10 @@ class CdpPage {
         const loaded = this.client.waitFor('Page.loadEventFired', this.sessionId, timeout);
         await this.send('Page.navigate', { url });
         await loaded;
+        const origin = await this.evaluate('location.origin');
+        if (origin !== new URL(url).origin) {
+            throw new Error('Browser navigation left the approved origin');
+        }
     }
 
     async evaluate(expression, { timeout = CDP_COMMAND_TIMEOUT } = {}) {
@@ -2361,6 +2209,33 @@ class CdpPage {
     }
 }
 
+// Serialized into the dedicated browser context for bounded in-page proxy responses.
+async function readJanitoraiText(response) {
+    const limit = 8 * 1024 * 1024;
+    if (Number(response.headers.get('content-length')) > limit) {
+        await response.body?.cancel();
+        throw new Error('Provider response too large');
+    }
+    if (!response.body) return '';
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let length = 0, text = '';
+    try {
+        for (;;) {
+            const { done, value } = await reader.read();
+            if (done) return text + decoder.decode();
+            length += value.byteLength;
+            if (length > limit) {
+                await reader.cancel();
+                throw new Error('Provider response too large');
+            }
+            text += decoder.decode(value, { stream:true });
+        }
+    } finally {
+        reader.releaseLock();
+    }
+}
+
 /** Build an in-page fetch against janitorai, as an expression string for Runtime.evaluate. */
 function janitoraiCall(method, path, body, token) {
     const headers = { Accept: 'application/json' };
@@ -2373,8 +2248,11 @@ function janitoraiCall(method, path, body, token) {
         ...(body ? { body: JSON.stringify(body) } : {}),
     };
     return `(async () => {
-        const r = await fetch(${JSON.stringify(path)}, ${JSON.stringify(init)});
-        const t = await r.text();
+        if (location.origin !== ${JSON.stringify(JANITORAI_ORIGIN)}) throw new Error('Unexpected page origin');
+        const r = await fetch(${JSON.stringify(path)}, {
+            ...${JSON.stringify(init)}, redirect:'error', credentials:'same-origin', signal:AbortSignal.timeout(15000),
+        });
+        const t = await (${readJanitoraiText.toString()})(r);
         let d = null; try { d = JSON.parse(t); } catch {}
         return { status: r.status, data: d, text: d ? null : t.slice(0, 400) };
     })()`;
@@ -2840,7 +2718,7 @@ async function probeManagedUserAgent(binary) {
             await new Promise(r => setTimeout(r, 500));
             if (exited) return null;          // it died; anything on that port is not ours
             try {
-                const info = await (await fetch(`http://127.0.0.1:${probePort}/json/version`)).json();
+                const info = await readBrowserVersion(`http://127.0.0.1:${probePort}`, 1000);
                 const ua = String(info['User-Agent'] || '');
                 if (!ua) continue;
                 // Cross-check: the UA must name the same Chrome as the browser that produced it.
@@ -2967,7 +2845,7 @@ async function getManagedEndpoint(req, force = false) {
         const stateFile = join(profile, 'cl-managed-endpoint.json');
         try {
             const prev = JSON.parse(readFileSync(stateFile, 'utf8'));
-            if (prev?.endpoint) await closeBrowserViaCdp(prev.endpoint);
+            if (/^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(prev?.endpoint)) await closeBrowserViaCdp(prev.endpoint);
         } catch { /* no prior record */ }
         // A profile left locked by an unclean shutdown makes Chrome exit 21 in a loop.
         for (const f of ['SingletonLock', 'SingletonSocket', 'SingletonCookie']) {
@@ -3013,7 +2891,7 @@ async function getManagedEndpoint(req, force = false) {
             if (proc.signalCode !== null) throw new Error(`Browser was killed during startup (${proc.signalCode}).`);
             if (proc.exitCode !== null) throw new Error(`Browser exited immediately (code ${proc.exitCode}). Profile may be locked by another instance.`);
             try {
-                info = await (await fetch(`${endpoint}/json/version`)).json();
+                info = await readBrowserVersion(endpoint, 1000);
                 if (info?.Browser) break;
             } catch { /* not up yet */ }
             await new Promise(r => setTimeout(r, 400));
@@ -3046,7 +2924,11 @@ async function getManagedEndpoint(req, force = false) {
 async function resolveBrowserEndpoint(req, force = false) {
     const { endpoint, managed } = req.body ?? {};
     if (managed) return getManagedEndpoint(req, force);
-    return endpoint;
+    const allowed = process.env.CL_JANITORAI_CDP_ENDPOINT;
+    if (!allowed || cdpHttpBase(endpoint) !== cdpHttpBase(allowed)) {
+        throw new Error('JanitorAI endpoint mode requires the SillyTavern administrator to allow the endpoint');
+    }
+    return cdpHttpBase(allowed);
 }
 
 /**
@@ -3081,9 +2963,19 @@ function isSoftwareRenderer(renderer) {
 }
 
 function registerJanitoraiBrowserRoutes(router) {
+    // The managed browser and its cookies are server resources with one designated owner.
+    const guard = handler => (req, res, next) => {
+        const owner = process.env.CL_JANITORAI_PROFILE || 'default-user';
+        if (!req.user?.profile?.admin || req.user.profile.handle !== owner) {
+            return res.status(403).json({ ok:false, error:'JanitorAI browser is reserved for its administrator profile' });
+        }
+        return handler(req, res, next);
+    };
+    const get = (path, handler) => router.get(path, guard(handler));
+    const post = (path, handler) => router.post(path, guard(handler));
     // Managed-browser lifecycle. Start is idempotent and lazy everywhere else; this route exists
     // so the settings panel can start one on demand and report what happened.
-    router.post('/janitorai-managed/start', async (req, res) => {
+    post('/janitorai-managed/start', async (req, res) => {
         try {
             const endpoint = await getManagedEndpoint(req, true);
             res.json({ ok: true, endpoint, browser: _managed?.browser || null, binary: _managed?.binary || null });
@@ -3092,12 +2984,12 @@ function registerJanitoraiBrowserRoutes(router) {
         }
     });
 
-    router.post('/janitorai-managed/stop', async (req, res) => {
+    post('/janitorai-managed/stop', async (req, res) => {
         await stopManagedBrowser();
         res.json({ ok: true });
     });
 
-    router.get('/janitorai-managed/status', (req, res) => {
+    get('/janitorai-managed/status', (req, res) => {
         const running = !!(_managed && _managed.proc.exitCode === null && _managed.proc.signalCode === null);
         res.json({
             running,
@@ -3113,7 +3005,7 @@ function registerJanitoraiBrowserRoutes(router) {
 
     // Capability probe. Reports each check separately: "it failed" is useless when the fix
     // differs per check (wrong URL vs headless UA vs an active Cloudflare challenge).
-    router.post('/janitorai-browser-test', async (req, res) => {
+    post('/janitorai-browser-test', async (req, res) => {
         const checks = [];
         // optional keeps a row OUT of the verdict, painted as a warning: for signals that
         // correlate with trouble without deciding it.
@@ -3201,7 +3093,7 @@ function registerJanitoraiBrowserRoutes(router) {
     // janitorai.com so this is the only way credentials can work at all. The session goes back
     // to the caller; this process keeps nothing, though the browser profile on disk does hold
     // the logged-in cookies (thats what makes restarts painless).
-    router.post('/janitorai-browser-login', async (req, res) => {
+    post('/janitorai-browser-login', async (req, res) => {
         const { email, password } = req.body ?? {};
         if (typeof email !== 'string' || typeof password !== 'string' || !email || !password) {
             return res.status(400).json({ error: 'email and password are required' });
@@ -3226,6 +3118,7 @@ function registerJanitoraiBrowserRoutes(router) {
                 // reverted on the next render; go through the native setter and fire input.
                 const filled = await page.evaluate(`
                     (() => {
+                        if (location.origin !== ${JSON.stringify(JANITORAI_ORIGIN)}) return false;
                         const set = (el, v) => {
                             Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, v);
                             el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -3251,6 +3144,7 @@ function registerJanitoraiBrowserRoutes(router) {
                 const authCapture = page.captureResponse(/\/auth\/v1\/token/, { timeout: 1000 });
                 await page.evaluate(`
                     (() => {
+                        if (location.origin !== ${JSON.stringify(JANITORAI_ORIGIN)}) return false;
                         const b = [...document.querySelectorAll('button')]
                             .find(x => /sign in|log in|login/i.test(x.textContent || ''));
                         if (b) b.click();
@@ -3299,7 +3193,7 @@ function registerJanitoraiBrowserRoutes(router) {
     // Puts a session Character Library already holds into the browser. A pasted token authorises
     // our own API calls on its own, but the chat UI renders no composer for a signed-out browser,
     // so extraction needs the session to exist there as a cookie too.
-    router.post('/janitorai-browser-session', async (req, res) => {
+    post('/janitorai-browser-session', async (req, res) => {
         const { token, refreshToken } = req.body ?? {};
         if (typeof token !== 'string' || !token) {
             return res.status(400).json({ error: 'token is required' });
@@ -3330,7 +3224,7 @@ function registerJanitoraiBrowserRoutes(router) {
     // that still holds the account. Cloudflare's own cookies are kept deliberately: they are not
     // account state, and dropping them buys a fresh challenge for nothing. No navigation either,
     // Network.getCookies filters by url on its own.
-    router.post('/janitorai-browser-logout', async (req, res) => {
+    post('/janitorai-browser-logout', async (req, res) => {
         try {
             const endpoint = await resolveBrowserEndpoint(req);
             const cleared = await withJanitoraiPage(endpoint, async (page) => {
@@ -3359,7 +3253,7 @@ function registerJanitoraiBrowserRoutes(router) {
     // Browse transport. Runs an ordinary same-origin fetch inside the hosted browser, which is
     // the only place a cf_clearance cookie exists, and hands back status + body verbatim. This
     // is what lets the provider work without the companion userscript.
-    router.post('/janitorai-browser-fetch', async (req, res) => {
+    post('/janitorai-browser-fetch', async (req, res) => {
         const { path: reqPath, token } = req.body ?? {};
         if (typeof reqPath !== 'string' || !reqPath.startsWith('/hampter/') || reqPath.length > 2048) {
             return res.status(400).json({ error: 'path must be a /hampter/ path' });
@@ -3400,10 +3294,14 @@ function registerJanitoraiBrowserRoutes(router) {
             const out = await warm.page.evaluate(`(async () => {
                 const h = { Accept: 'application/json' };
                 ${token ? `h.Authorization = 'Bearer ' + ${JSON.stringify(token)};` : ''}
-                const init = { credentials: 'include', headers: h, method: ${JSON.stringify(method)} };
+                if (location.origin !== ${JSON.stringify(JANITORAI_ORIGIN)}) throw new Error('Unexpected page origin');
+                const init = {
+                    credentials:'same-origin', redirect:'error', signal:AbortSignal.timeout(15000),
+                    headers:h, method:${JSON.stringify(method)},
+                };
                 ${jsonBody !== undefined ? `h['Content-Type'] = 'application/json'; init.body = ${JSON.stringify(JSON.stringify(jsonBody))};` : ''}
                 const r = await fetch(${JSON.stringify(safePath)}, init);
-                return { status: r.status, body: await r.text(), retryAfter: r.headers.get('retry-after') || '' };
+                return { status: r.status, body: await (${readJanitoraiText.toString()})(r), retryAfter: r.headers.get('retry-after') || '' };
             })()`);
             res.json({ ok: true, status: out?.status ?? 0, body: out?.body ?? '', retryAfter: out?.retryAfter || '' });
         } catch (err) {
@@ -3417,7 +3315,7 @@ function registerJanitoraiBrowserRoutes(router) {
     // Recovers one character's definition. Public definitions come straight off the detail
     // response; withheld ones are reconstructed from the prompt JanitorAI itself builds when a
     // chat message is sent, captured off the wire. Account settings are snapshotted and put back.
-    router.post('/janitorai-extract', async (req, res) => {
+    post('/janitorai-extract', async (req, res) => {
         const { characterId, token: clientToken, refreshToken } = req.body ?? {};
         if (typeof characterId !== 'string' || !JANITORAI_UUID_RE.test(characterId)) {
             return res.status(400).json({ error: 'characterId must be a JanitorAI character uuid' });
@@ -3469,7 +3367,7 @@ function registerJanitoraiBrowserRoutes(router) {
     // creator forbids proxies, so no prompt is ever handed back. Asks the site's own model to
     // copy its context out instead. The result is MODEL OUTPUT and is labelled as such all the
     // way to the card; it is never fed to an update check.
-    router.post('/janitorai-recover', async (req, res) => {
+    post('/janitorai-recover', async (req, res) => {
         const { characterId, token: clientToken, refreshToken, jobId } = req.body ?? {};
         if (typeof characterId !== 'string' || !JANITORAI_UUID_RE.test(characterId)) {
             return res.status(400).json({ error: 'characterId must be a JanitorAI character uuid' });
@@ -3538,7 +3436,7 @@ function registerJanitoraiBrowserRoutes(router) {
     });
 
     // The run does its own JanitorAI-side cleanup as it unwinds, so this only raises the flag.
-    router.post('/janitorai-recover-cancel', (req, res) => {
+    post('/janitorai-recover-cancel', (req, res) => {
         const job = req.body?.jobId;
         if (typeof job !== 'string' || !job || job.length > 64) {
             return res.status(400).json({ error: 'jobId is required' });
@@ -3550,7 +3448,7 @@ function registerJanitoraiBrowserRoutes(router) {
     });
 
     // Coarse phase of an in-flight /janitorai-recover, polled by the browser for a progress hint.
-    router.get('/janitorai-recover-progress', (req, res) => {
+    get('/janitorai-recover-progress', (req, res) => {
         sweepRecoverProgress();
         const job = req.query?.job;
         const entry = (typeof job === 'string') ? _recoverProgress.get(job) : null;
@@ -3911,8 +3809,9 @@ async function extractHiddenDefinition(page, token, detail) {
             await page.evaluate(`
                 (async () => {
                     try {
+                        if (location.origin !== ${JSON.stringify(JANITORAI_ORIGIN)}) return 0;
                         const r = await fetch('/hampter/chats/${chatId}', {
-                            method: 'DELETE', credentials: 'include',
+                            method:'DELETE', credentials:'same-origin', redirect:'error', signal:AbortSignal.timeout(15000),
                             headers: { Authorization: 'Bearer ' + ${JSON.stringify(token)} },
                         });
                         return r.status;
@@ -3923,8 +3822,9 @@ async function extractHiddenDefinition(page, token, detail) {
             await page.evaluate(`
                 (async () => {
                     try {
+                        if (location.origin !== ${JSON.stringify(JANITORAI_ORIGIN)}) return 0;
                         const r = await fetch('/hampter/personas/${personaId}', {
-                            method: 'DELETE', credentials: 'include',
+                            method:'DELETE', credentials:'same-origin', redirect:'error', signal:AbortSignal.timeout(15000),
                             headers: { Authorization: 'Bearer ' + ${JSON.stringify(token)} },
                         });
                         return r.status;
@@ -3936,8 +3836,9 @@ async function extractHiddenDefinition(page, token, detail) {
             await page.evaluate(`
                 (async () => {
                     try {
+                        if (location.origin !== ${JSON.stringify(JANITORAI_ORIGIN)}) return 0;
                         const r = await fetch('/hampter/api-settings/proxy-configs/${proxyId}', {
-                            method: 'DELETE', credentials: 'include',
+                            method:'DELETE', credentials:'same-origin', redirect:'error', signal:AbortSignal.timeout(15000),
                             headers: { Authorization: 'Bearer ' + ${JSON.stringify(token)} },
                         });
                         return r.status;
@@ -4445,8 +4346,9 @@ async function recoverLockedDefinition(page, token, detail, report = () => {}, c
             await page.evaluate(`
                 (async () => {
                     try {
+                        if (location.origin !== ${JSON.stringify(JANITORAI_ORIGIN)}) return 0;
                         const r = await fetch('/hampter/personas/${personaId}', {
-                            method: 'DELETE', credentials: 'include',
+                            method:'DELETE', credentials:'same-origin', redirect:'error', signal:AbortSignal.timeout(15000),
                             headers: { Authorization: 'Bearer ' + ${JSON.stringify(token)} },
                         });
                         return r.status;
@@ -4461,35 +4363,72 @@ async function recoverLockedDefinition(page, token, detail, report = () => {}, c
 }
 
 
-export async function init(router) {
-    // A synchronous compare-and-swap prevents separate browser instances from
-    // silently overwriting each other's profile-scoped 7.4 changes.
-    router.post('/library-storage-cas', async (req, res) => {
-        const { name, expected, data } = req.body || {};
-        if (!['_cl_smart_collections.json', '_cl_saved_for_later.json'].includes(name) ||
-            !(expected === null || typeof expected === 'string') || typeof data !== 'string' ||
-            data.length > 2_000_000 || (typeof expected === 'string' && expected.length > 2_000_000)) {
-            return res.status(400).json({ ok:false, error:'invalid request' });
+const LIBRARY_STORAGE_KEYS = new Map([
+    ['_cl_smart_collections.json', 'collections'],
+    ['_cl_saved_for_later.json', 'bookmarks'],
+]);
+const LIBRARY_STORAGE_LIMIT = 2_000_000;
+
+function writeLibraryStorage(req, res) {
+    const { name, expected, data } = req.body || {};
+    const key = LIBRARY_STORAGE_KEYS.get(name);
+    if (!key || !(expected === null || typeof expected === 'string') || typeof data !== 'string') {
+        return res.status(400).json({ ok:false, error:'invalid request' });
+    }
+    if (Buffer.byteLength(data) > LIBRARY_STORAGE_LIMIT || (expected !== null && Buffer.byteLength(expected) > LIBRARY_STORAGE_LIMIT)) {
+        return res.status(413).json({ ok:false, error:'storage limit exceeded' });
+    }
+    let parsed;
+    try { parsed = JSON.parse(data); } catch { /* handled by the schema check */ }
+    if (parsed?.version !== 1 || !Array.isArray(parsed[key])) {
+        return res.status(400).json({ ok:false, error:'invalid data' });
+    }
+
+    const { root, files } = req.user?.directories || {};
+    if (!root || !files) return res.status(403).json({ ok:false, error:'profile unavailable' });
+
+    try {
+        const dir = realpathSync(files);
+        if (!lstatSync(root).isDirectory() || !lstatSync(files).isDirectory()
+            || !_pathEq(dir, join(realpathSync(root), 'user', 'files'))) {
+            return res.status(403).json({ ok:false, error:'invalid profile storage' });
         }
-        const dir = req.user?.directories?.files;
-        if (!dir) return res.status(403).json({ ok:false, error:'profile unavailable' });
-        let writeFileAtomic;
-        try { ({ default:writeFileAtomic } = await import('write-file-atomic')); }
-        catch { return res.status(503).json({ ok:false, error:'atomic storage unavailable' }); }
+        const target = join(dir, name);
+        let info;
+        try { info = lstatSync(target); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+        if (info && (!info.isFile() || info.nlink !== 1)) {
+            return res.status(403).json({ ok:false, error:'invalid storage file' });
+        }
+        if (info?.size > LIBRARY_STORAGE_LIMIT) {
+            return res.status(413).json({ ok:false, error:'storage limit exceeded' });
+        }
+        const previous = info ? readFileSync(target, 'utf8') : null;
+        if (previous !== expected) return res.status(409).json({ ok:false, error:'conflict' });
+
+        // Keep the comparison and rename in one synchronous turn of the ST event loop.
+        const temporary = join(dir, '.' + name + '.' + randomUUID() + '.tmp');
+        const fd = openSync(temporary, 'wx', info ? info.mode & 0o777 : 0o600);
+        let renamed = false;
         try {
-            const parsed = JSON.parse(data);
-            const key = name === '_cl_smart_collections.json' ? 'collections' : 'bookmarks';
-            if (parsed?.version !== 1 || !Array.isArray(parsed[key])) return res.status(400).json({ ok:false, error:'invalid data' });
-            const target = join(dir, name);
-            let previous = null;
-            try { previous = readFileSync(target, 'utf8'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
-            if (previous !== expected) return res.status(409).json({ ok:false, error:'conflict' });
-            writeFileAtomic.sync(target, data, { encoding:'utf8' });
-            return res.json({ ok:true });
-        } catch {
-            return res.status(500).json({ ok:false, error:'storage unavailable' });
+            try {
+                writeFileSync(fd, data, 'utf8');
+                fsyncSync(fd);
+            } finally {
+                closeSync(fd);
+            }
+            renameSync(temporary, target);
+            renamed = true;
+        } finally {
+            if (!renamed) unlinkSync(temporary);
         }
-    });
+        return res.json({ ok:true });
+    } catch {
+        return res.status(500).json({ ok:false, error:'storage unavailable' });
+    }
+}
+
+export async function init(router) {
+    router.post('/library-storage-cas', writeLibraryStorage);
     router.get('/health', (req, res) => {
         const auth = req.headers.authorization;
         res.json({

@@ -207,16 +207,35 @@ async function desktop(browser, ctPng) {
         assert.ok(await page.locator('.cl-discovery-card').count() <= 24);
     }
     await group(page,'botbooru').getByText(/Search limit reached/).waitFor();
-    const pageArtifacts = {initialHeap, finalHeap:await heap(), nodeCount:await page.locator('.cl-discovery *').count(), maxResultNodes:24, loaded:240};
+    const upstreamBeforeSwitching = upstream().length;
+    const resultNodes = await page.locator('.cl-discovery *').count();
+    for (let cycle = 0; cycle < 12; cycle++) {
+        await page.evaluate(() => {
+            window.switchView('characters');
+            window.openMyLibrary();
+        });
+        await page.locator('#myLibraryOverlay [data-action=saved]').click();
+        await page.getByRole('heading', {name:'Saved for Later'}).waitFor();
+        await page.locator('#myLibraryOverlay [data-action=close]').click();
+        await page.locator('#libraryQualityBtn').evaluate(button => button.click());
+        await page.locator('#libraryQualityModal.visible').waitFor();
+        await page.locator('#lqClose').click();
+        await open(page);
+        await count(page, 'botbooru', 240);
+        assert.equal(await page.locator('.cl-discovery *').count(), resultNodes);
+    }
+    assert.equal(upstream().length, upstreamBeforeSwitching);
+    const pageArtifacts = {initialHeap, finalHeap:await heap(), nodeCount:resultNodes, maxResultNodes:24, loaded:240, viewCycles:12};
     fs.writeFileSync(path.join(here,'75-discovery-performance.json'),JSON.stringify(pageArtifacts,null,2));
     assert.equal(upstream().some(r => r.leaked),false);
     assert.deepEqual(errors,[]);
     await c.close();
 }
 
-async function mobile(browser, width) {
+async function mobile(browser, width, ctPng) {
     const {context:c} = await context(browser,width);
     const page = await library(c);
+    await browserRoutes(page, ctPng);
     await open(page);
     await selectSources(page,['spicychat','chartavern','botbooru']);
     await search(page,'mobile');
@@ -229,6 +248,17 @@ async function mobile(browser, width) {
         return panel.scrollWidth <= panel.clientWidth && document.documentElement.scrollWidth <= innerWidth;
     }),true);
     await page.screenshot({path:path.join(here,'75-discovery-mobile-' + width + '.png'),animations:'disabled'});
+    await row(page,'fixture02').getByRole('button',{name:'Compare +'}).click();
+    await row(page,'fixture/tavern').getByRole('button',{name:'Compare +'}).click();
+    await page.getByRole('button',{name:'Compare selected'}).click();
+    const compare = page.getByRole('dialog',{name:'Compare public cards'});
+    await compare.getByText('Tavern public definition', {exact:true}).waitFor(timeout);
+    assert.equal(await compare.evaluate(node => node.scrollWidth <= node.clientWidth), true);
+    await page.screenshot({path:path.join(here,'75-comparison-mobile-' + width + '.png'),animations:'disabled'});
+    await compare.getByRole('button',{name:'Close'}).click();
+    const queue = page.locator('#discoveryImportQueue');
+    await queue.locator('[data-queue-actions]').scrollIntoViewIfNeeded();
+    assert.equal(await queue.evaluate(node => node.scrollWidth <= node.clientWidth), true);
     await c.close();
 }
 
@@ -242,6 +272,6 @@ let browser, stop;
             scenario:'',tags:['Adventure'],extensions:{}}
     })));
     await desktop(browser,ctPng);
-    for (const width of [360,390]) await mobile(browser,width);
+    for (const width of [360,390]) await mobile(browser,width,ctPng);
     console.log('PASS Discovery desktop and mobile, three real fixture transports, abort, retry, paging, bookmarks, preview, compare, queue and shared Botbooru cooldown');
 })().catch(error=>{console.error(error);process.exitCode=1;}).finally(async()=>{if(browser)await browser.close();if(stop)await stop();});

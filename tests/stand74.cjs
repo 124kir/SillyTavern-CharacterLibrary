@@ -4,15 +4,17 @@ const { spawn } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
 const assert = require('node:assert/strict');
 const { chromium } = require(require.resolve('playwright', { paths:[path.resolve(__dirname, '../../acceptance-tools')] }));
-const here = path.resolve(__dirname, '../../acceptance-tools');
-const st = path.resolve(here, '../acceptance-st');
-const fork = path.resolve(here, '../fork');
+const tools = path.resolve(__dirname, '../../acceptance-tools');
+const here = process.env.CL_ACCEPTANCE_ARTIFACTS ? path.resolve(process.env.CL_ACCEPTANCE_ARTIFACTS) : tools;
+const st = path.resolve(tools, '../acceptance-st');
+const fork = path.resolve(__dirname, '..');
 const run = 'acceptance-run-' + Date.now();
 const data = path.join(st, run, 'default-user');
 const port = process.argv.includes('--bot') ? '18762' : '18761';
 const base = 'http://127.0.0.1:' + port;
 const app = base + '/scripts/extensions/third-party/CharacterLibrary/app/library.html';
-const png = fs.readFileSync(path.join(here, 'fixture.png'));
+const png = fs.readFileSync(path.join(tools, 'fixture.png'));
+fs.mkdirSync(here, { recursive: true });
 
 function evidence(message) { console.log(message); }
 async function until(callback, timeout = 18000) {
@@ -25,7 +27,7 @@ async function until(callback, timeout = 18000) {
     }
 }
 
-async function start(version = 'new', preload = path.join(here,'fetch-fixtures.cjs')) {
+async function start(version = 'new', preload = path.join(tools,'fetch-fixtures.cjs'), { extensionSource = fork, helperSource, accounts = false } = {}) {
     // Source-only synchronization into this specific synthetic stand.
     const ext = path.join(data, 'extensions', 'CharacterLibrary');
     const cachedWebpack = path.join(st,'acceptance-run-1795863231072','_webpack');
@@ -34,13 +36,21 @@ async function start(version = 'new', preload = path.join(here,'fetch-fixtures.c
         // Public frontend build cache only. Each run still starts with a new user directory.
         fs.cpSync(cachedWebpack,targetWebpack,{recursive:true});
     }
-    for (const file of ['app', 'modules', 'index.js', 'manifest.json']) {
-        fs.cpSync(path.join(fork, file), path.join(ext, file), { recursive: true, force: true });
+    for (const file of ['app', 'modules', 'extras', 'index.js', 'manifest.json']) {
+        fs.cpSync(path.join(extensionSource, file), path.join(ext, file), { recursive: true, force: true });
     }
-    const source = version === 'old' ? path.join(here, 'helper-old') : path.join(fork, 'extras', 'cl-helper');
+    const source = helperSource ?? (version === 'old' ? path.join(tools, 'helper-old') : path.join(fork, 'extras', 'cl-helper'));
     for (const file of ['index.js','package.json']) fs.copyFileSync(path.join(source, file), path.join(st, 'plugins', 'cl-helper', file));
     const outfile = fs.openSync(path.join(here, 'server-' + port + '-' + version + '.log'), 'a');
-    const args = ['--require', preload, 'server.js','--configPath','acceptance.yaml',
+    let config = 'acceptance.yaml';
+    if (accounts) {
+        config = path.join(st, run, 'accounts-acceptance.yaml');
+        const template = fs.readFileSync(path.join(st, 'acceptance.yaml'), 'utf8');
+        const accountSetting = /^enableUserAccounts: false\s*$/m;
+        assert.match(template, accountSetting);
+        fs.writeFileSync(config, template.replace(accountSetting, 'enableUserAccounts: true'), { flag:'wx' });
+    }
+    const args = ['--require', preload, 'server.js','--configPath',config,
         '--dataRoot',run,'--port',port,'--autorun','false'];
     const proc = spawn(process.execPath,args,{cwd:st,windowsHide:true,stdio:['ignore',outfile,outfile]});
     fs.closeSync(outfile);
@@ -50,7 +60,8 @@ async function start(version = 'new', preload = path.join(here,'fetch-fixtures.c
         await until(async () => {
             if (exited) throw new Error('Synthetic server exited; see its local log');
             try {
-                const r = await fetch(base + '/api/plugins/cl-helper/health');
+                const r = await fetch(base + (accounts ? '/csrf-token' : '/api/plugins/cl-helper/health'));
+                if (accounts) return r.ok;
                 if (!r.ok) return false;
                 const info = await r.json();
                 assert.equal(info.version, JSON.parse(fs.readFileSync(path.join(source, 'package.json'), 'utf8')).version);
@@ -134,7 +145,7 @@ async function context(browser, mobile = false) {
 }
 
 async function launch() {
-    return chromium.launch({headless:true, executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',
+    return chromium.launch({headless:true, channel: 'chrome',
         args:['--disable-background-networking','--disable-component-update','--disable-default-apps','--no-first-run',
             '--disable-sync','--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
 }

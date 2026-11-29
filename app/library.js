@@ -5665,7 +5665,22 @@ function getCSRFToken() {
  * @param {object} options - Additional fetch options
  * @returns {Promise<Response>} Fetch response
  */
+const clHelperSecurityMinimum = '1.12.6';
+const clHelperProtectedRoute = /^\/plugins\/cl-helper\/(?:dc-|civitai-|pixiv-|saucepan-|dropbox-proxy\/|imgchest-unlock(?:\?|$)|pyg-login(?:\?|$)|botbooru-login(?:\?|$)|janitorai-|ct-(?:set-cookie|validate|session|logout)(?:\?|$))/;
+
 async function apiRequest(endpoint, method = 'GET', data = null, options = {}) {
+    const catalogHeaders = endpoint.startsWith('/plugins/cl-helper/ct-proxy/') ||
+        endpoint.startsWith('/plugins/cl-helper/botbooru-proxy/') ? new Headers(options.headers) : null;
+    const requiresCurrentHelper = clHelperProtectedRoute.test(endpoint) ||
+        (endpoint.startsWith('/plugins/cl-helper/ct-proxy/') && catalogHeaders?.get('X-CL-CT-Public') !== '1') ||
+        (endpoint.startsWith('/plugins/cl-helper/botbooru-proxy/') && catalogHeaders?.has('X-CL-Botbooru-Auth'));
+    if (requiresCurrentHelper &&
+        (!_clHelperRunningVersion || compareVersions(_clHelperRunningVersion, clHelperSecurityMinimum) < 0)) {
+        await checkClHelperPlugin();
+        if (!_clHelperRunningVersion || compareVersions(_clHelperRunningVersion, clHelperSecurityMinimum) < 0) {
+            return Response.json({ error:`Update cl-helper to ${clHelperSecurityMinimum} and restart SillyTavern` }, { status:503 });
+        }
+    }
     const csrfToken = getCSRFToken();
     const config = {
         method,

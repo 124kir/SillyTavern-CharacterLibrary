@@ -1,0 +1,34 @@
+# Changelog
+
+## 7.5.0 RC1 — local candidate
+
+- Bundled cl-helper 1.12.6. Separated DataCat, Civitai, Pixiv and Saucepan credentials and pending operations by ST profile.
+- Made outbound redirects deny-by-default, with bounded same-share Dropbox handling and a checked Imgchest transition. Added time, cancellation and body limits to the remaining relays.
+- The extension checks for 1.12.6 before sending credentials to the hardened helper routes. Public Discovery and collection-storage compatibility floors are retained.
+
+- Hardened modified catalog proxies and collection/bookmark storage. Isolated CharacterTavern sessions by ST profile, limited the JanitorAI browser bridge to its designated administrator and upgraded the bundled HTML sanitizer.
+- Added synthetic checks for profile isolation, link rejection, catalog response bounds and package-only upgrade and rollback. See [security review](SECURITY_REVIEW.md) and [test matrix](TEST_MATRIX.md).
+
+## 7.5.0 — Universal Discovery
+
+- Added explicit public search across SpicyChat, CharacterTavern and Botbooru with independent paging, retry, cancellation and results per catalog.
+- Added exact and possible local matches, shared bookmarks, native previews, read-only comparison and a sequential in-tab queue. The queue distinguishes an uncertain write from a retryable failure.
+- Bundled the cl-helper 1.12.5 public proxy transports and reused Botbooru's complete-download limiter in the queue.
+
+## 7.4.0 — My Library and Saved for Later
+
+- Added My Library with manual playlists, dynamic collections, compatible filter presets, pinning, startup preference and optional host-local tags.
+- Added Saved for Later for the same three providers. The list keeps minimal public metadata in the profile and opens an existing provider preview for explicit import.
+- Added profile-scoped compare-and-swap storage in cl-helper 1.12.4, with conflict handling for independent browser sessions.
+
+## 7.3.0 — Quality and Insights
+
+- Added local PNG checks, field-sensitive exceptions, cancellable scans, aggregate insights and read-only inspection in a connected ST host.
+- Added independent PNG, parsed JSON, text and name duplicate signals. Content-based candidate search is experimental, off by default and intended for manual review.
+- Limited editor changes to the chosen fields and retained unrelated card metadata.
+
+## 7.2.5 and early fork
+
+- Added SpicyChat public browse, filters, preview, explicit linking, verified writes and field-level card updates that preserve local metadata.
+- Restored CharacterTavern search and full PNG metadata import. Fixed Botbooru proxy compatibility, shared JSON/PNG rate limiting and in-place replacement.
+- Preserved original authorship and the GNU Affero General Public License v3. [Upstream](https://github.com/Sillyanonymous/SillyTavern-CharacterLibrary)

@@ -1,155 +1,30 @@
 # SillyTavern Character Library
 
-## Universal Discovery 7.5
+This independently maintained fork adds public catalog compatibility, library organization and local card diagnostics. **7.5.0 RC1 is ready for manual validation.** The tested host is SillyTavern 1.19.1. [RC1 report](RELEASE_CANDIDATE_REPORT.en.md) · [Changelog](CHANGELOG.md)
 
-Open **Online → Universal Discovery** or use the shortcut in **More Options**. Select SpicyChat, CharacterTavern and Botbooru and press **Search**. Each group has its own filters, count, pages, and retry. Author and exact library filters operate on loaded results. SpicyChat supports public-definition filtering. Botbooru public search returns SFW results.
+## English
 
-You can save a listing to **Saved for Later**, open the provider's preview, compare two public cards from different catalogs, or add listings to a queue in your current tab. Start the queue when ready. The queue verifies the local result and leaves uncertain writes for manual review.
+- **Universal Discovery.** Open **Online → Universal Discovery** or use **More Options**. Submit a public query to SpicyChat, CharacterTavern and Botbooru. Catalog groups page and retry independently. Local filters, exact and possible matches, bookmarks, provider previews and read-only comparison help review results before import. Public Botbooru search is SFW. SpicyChat is experimental and defaults to off.
+- **Import queue.** Runs jobs sequentially within the current tab. Duplicate review offers an explicit separate import or skip. An uncertain write requires checking the local library before another import.
+- **My Library and Saved for Later.** Use playlists, dynamic collections and compatible filter presets. Local ST tags are available with a connected host. The saved list holds minimal public metadata for the same three catalogs and opens provider previews on demand.
+- **Library Quality & Insights.** Scans local PNG metadata and reports findings. Connected-host inspection is read-only, with regular editing available from the library. Content-based duplicate search is experimental, opt-in and intended for manual review.
+- **Compatibility.** The fork updates SpicyChat linking and editing, CharacterTavern search and full PNG data import, and Botbooru throttling, PNG/JSON downloads and replacement.
 
-Use **cl-helper 1.12.5** for the anonymous proxies and Retry-After support. Without it direct anonymous search may be blocked by CORS. See the [English report](DISCOVERY_REPORT.en.md) and [отчёт на русском](DISCOVERY_REPORT.ru.md).
+Use the **bundled cl-helper 1.12.6** for full RC1 validation. The hardened provider-account and auxiliary proxy routes require 1.12.6. Collections and bookmarks require at least 1.12.4 for writes. Discovery's server transport requires 1.12.5. An older helper can leave direct search subject to CORS. The copied helper is updated separately and loaded on ST restart. Managed JanitorAI uses the designated ST administrator account and its endpoint mode requires explicit server configuration. [Install, update and rollback on Windows](UPDATE_AND_ROLLBACK.md) · [Server trust boundaries](SECURITY_REVIEW.md)
 
-## Smart Collections — 7.4
+Testing used synthetic data and catalog fixtures. Physical devices, other host versions and live catalog APIs remain outside the synthetic result. [Test matrix](TEST_MATRIX.md)
 
-Open **More Options → My Library**. Use playlists for manual collections and create dynamic collections from card fields or a compatible Filter Preset; choose whether all or any rules match. Card tags and connected-host local ST tags are separate. Pin and order collections, select the screen at startup, and open the last in-session Quality results without rescanning. Text length is unavailable for slim records, and past Quality results can become stale.
+## Русский
 
-**Saved for Later** works with SpicyChat, CharacterTavern and Botbooru. Save from the catalog or preview, then search/filter the local list and explicitly open a provider preview to import. Opening the list does not contact catalogs. Only minimal public display metadata is saved.
+- **Universal Discovery.** Откройте **Online → Universal Discovery** или **More Options**. Поиск по SpicyChat, CharacterTavern и Botbooru запускается по запросу. У каталогов независимые страницы и повторы. Просматривайте локальные совпадения, сохраняйте закладки и сравнивайте публичные поля перед импортом. Анонимная выдача Botbooru ограничена безопасным контентом. Экспериментальный SpicyChat по умолчанию выключен.
+- **Очередь импорта.** Выполняет задания последовательно в текущей вкладке. При дубликате можно явно импортировать отдельную копию или пропустить карточку. Неопределённый исход записи требует сначала проверить библиотеку.
+- **My Library и Saved for Later.** Ручные плейлисты, динамические коллекции и совместимые пресеты фильтров. При подключённом хосте доступны локальные теги ST. Закладки трёх каталогов хранят минимальные публичные метаданные и открывают штатный предпросмотр.
+- **Library Quality & Insights.** Локально проверяет метаданные PNG. При подключённом ST просмотр из Quality доступен только для чтения. Для правок откройте обычный редактор. Экспериментальный поиск дубликатов по содержимому выключен по умолчанию.
+- **Совместимость.** В форке обновлены привязка SpicyChat, поиск и импорт полного PNG CharacterTavern, лимитер загрузок и замена карточек Botbooru.
 
-Writing new collections and bookmarks requires the bundled **cl-helper 1.12.4** for profile-scoped atomic conflict protection. Without it, the lists can be read but changes fail safely. Updating the extension does not update an installed plugin; update the plugin and restart ST separately when authorized. Conflict protection assumes one server process and does not cover external direct overwrites. See [acceptance](SMART_COLLECTIONS_REPORT.en.md).
+Для полной проверки RC1 используйте **комплектный cl-helper 1.12.6**. Новая версия нужна для защищённых маршрутов авторизации и прокси. Для записи коллекций и закладок нужен минимум 1.12.4. Прокси Discovery требуют 1.12.5. При старом helper прямой анонимный запрос может блокировать CORS. Обновляйте helper отдельно и перезапускайте ST. [Установка, обновление и откат в Windows](UPDATE_AND_ROLLBACK.md) · [Отчёт RC1](RELEASE_CANDIDATE_REPORT.ru.md)
 
-## Smart Collections — 7.4 (русский)
-
-Откройте **More Options → My Library**. Ручные коллекции используют плейлисты; динамические можно настроить по полям карточек или загрузить совместимый Filter Preset, выбрав AND либо OR. Авторские и локальные теги ST разделены; локальные доступны при подключённом хосте. Коллекции можно закреплять и упорядочивать, а My Library — выбрать стартовым экраном. Предыдущие результаты Quality открываются без сканирования и могут устареть. Для неполных карточек точная длина текста недоступна.
-
-**Saved for Later** поддерживает SpicyChat, CharacterTavern и Botbooru: закладки из каталога и предпросмотра, локальный поиск и фильтр по источнику, явный переход к предпросмотру импорта. Сам список не обращается к каталогам и хранит минимум публичных метаданных.
-
-Для записи новых коллекций и закладок необходим комплектный **cl-helper 1.12.4**, который защищает файлы профиля от конфликтующих записей. Без него данные доступны для чтения, но изменения безопасно отклоняются. Обновление расширения не обновляет установленный плагин; его замену и перезапуск ST выполняют отдельно после согласования. Защита рассчитана на один серверный процесс и не покрывает прямую внешнюю перезапись файлов. См. [отчёт](SMART_COLLECTIONS_REPORT.ru.md).
-
-<!-- 124kir-fork-overview-v1 -->
-> [!IMPORTANT]
-> **Unofficial community fork.** This version is maintained independently from the original extension. See [the upstream project](https://github.com/Sillyanonymous/SillyTavern-CharacterLibrary).
->
-> **Неофициальный форк.** Ниже описание на русском; исходная документация автора сохранена в конце страницы.
-
-## English — What's different in this fork?
-
-This is an **unofficial fork** of [Sillyanonymous/SillyTavern-CharacterLibrary](https://github.com/Sillyanonymous/SillyTavern-CharacterLibrary). It preserves the original extension and adds compatibility fixes for online character catalogs and a **SpicyChat** provider. The original author's complete documentation is preserved below.
-
-| Provider | Changes in this fork |
-| --- | --- |
-| **CharacterTavern** | SvelteKit search compatibility and full-character PNG metadata import. **Known limitation:** Trending currently maps to Best. |
-| **Botbooru** | `cl-helper` routing workaround. NSFL visibility still depends on account flags and server-side settings. |
-| **SpicyChat** | Character discovery, four sorts (Trending / Top Rated / Popular / Newest), include/exclude tag filters, NSFW, Hide hidden definitions, infinite scrolling, in-library preview and conditional import. Import requires an author-public definition and sufficient character fields. |
-
-### Stabilization build 7.2.5
-
-- **SpicyChat links.** Link an existing card using its public SpicyChat URL. Character Library checks the saved card before reporting success and retains its local notes and metadata. To switch from a different source or SpicyChat ID, unlink the existing source explicitly first. A previously saved link can be verified again by submitting the same URL. An exact provider ID shows **In Your Library**. A name and creator match shows **Possible match**.
-- **SpicyChat updates.** The comparison uses available public fields. Missing or empty remote values leave local data intact. Import still requires an author-public definition and a greeting. Local filters accept `spicychat:yes` and `spicychat:no`.
-- **Botbooru replacement.** Update Existing updates supported story fields on the original card. Its local name, avatar, chats, gallery links, playlists, version history and private notes stay attached. Cards linked to a different source require an explicit unlink or a separate import.
-- **Botbooru downloads.** Complete JSON and PNG downloads share a paced queue. The queue honors HTTP 429 and `Retry-After` when available, backs off if the header is unavailable, and supports cancellation. Thumbnail browsing uses its existing route. Tabs of the same SillyTavern site share a cooldown when the browser provides Web Locks and local storage.
-- **Helper compatibility.** Use bundled **cl-helper 1.12.3** with this build. It includes the JanitorAI session fixes from upstream 7.2.3/7.2.4 and passes Botbooru's `Retry-After` through. JanitorAI requires at least **1.12.2** for the backported login flow. The queue still backs off without the header on older helpers and proxy routes that omit it. Restart the test server after updating the helper and verify its running version in **Settings → Info**.
-
-### Library Quality & Insights — 7.3
-
-Open **More Options → Library Quality & Insights**. The scan reads local PNG files through the SillyTavern server without calling its card or chat statistics endpoints, shows findings by severity and category, and provides a review queue, local insights, progress and cancellation. The scan and insights do not collect chat statistics or send collection content to online services. The host’s initial library load and legacy duplicate scanner may calculate chat statistics. While connected to SillyTavern, a card opened from Quality is read-only; use the regular editor to make changes. The regular editor retains its existing host notification and may calculate the edited character’s chat size. Accepting a finding stores a hash of the card key and finding code as a per-finding filename and a fingerprint of the relevant evidence in a profile-scoped SillyTavern file. A changed field invalidates the exception on the next scan. Cards are never automatically deleted or overwritten.
-
-Cards opened from Quality use plain-text previews and hide lorebook controls to avoid automatic external and lorebook loads. Matching PNG SHA-256 fingerprints identify exact-file candidates. A separate group compares the complete parsed card JSON, independent of PNG image and JSON key order. Matching selected text fields is not proof that entire cards, images, tags or embedded data are identical. Similar-name groups are candidates, not automatic deletion suggestions; the existing duplicate scanner remains separately available and retains its own behavior, including chat-count queries. Source addresses are checked locally; remote availability cannot be established offline. File size is the byte length of the locally read PNG; text size counts selected text fields. Unreadable cards and checks are reported as unavailable. Content-based matching for renamed cards is experimental and off by default; enable it before scanning and review suggestions manually. It may miss matches or suggest unrelated cards. See [the acceptance report](QUALITY_REPORT.en.md).
-
-### Installation
-
-1. Install [SillyTavern](https://github.com/SillyTavern/SillyTavern) and stop it before modifying extensions.
-2. Clone this fork into the extensions directory (adjust the path to your SillyTavern installation):
-
-```bash
-git clone https://github.com/124kir/SillyTavern-CharacterLibrary.git SillyTavern/data/default-user/extensions/SillyTavern-CharacterLibrary
-```
-
-3. Start SillyTavern, refresh the page and launch Character Library. Manage provider visibility in **Character Library → Settings → Online**.
-
-**Already have Character Library installed?** Do not clone on top of an existing directory. Back up the current installation and preserve any local patches before replacing it. For a checkout already pointing to this fork, use the update command instead.
-
-### Updating
-
-Stop SillyTavern and run from your extensions directory:
-
-```bash
-git pull --ff-only
-```
-
-Then restart SillyTavern and refresh Character Library (`Ctrl+F5` if needed).
-
-- **`main`**: owner-tested working version (default).
-- **`dev`**: future development and testing.
-- Older feature/fix branches may remain as historical references.
-
-### Notes and limitations
-
-- This is **not** an official release from the original Character Library author, nor an official SpicyChat, CharacterTavern or Botbooru integration.
-- Some functionality requires the separate **`cl-helper` server plugin**. Updating Character Library does **not** update the installed copy at `SillyTavern/plugins/cl-helper`. See the [original cl-helper setup guide](#cl-helper-plugin-not-detected).
-- SpicyChat browsing uses publicly accessible catalog and character information. Creator-hidden character definitions are not retrieved or imported.
-- Never post personal chat data, API tokens, passwords, cookies or account configurations in issues.
-- Technical history: [CharacterTavern/Botbooru compatibility notes](COMPATIBILITY_FIXES_2026-11.md) and [SpicyChat development notes](SPICYCHAT_EXPERIMENTAL.md). Those documents contain earlier experiments; this README describes the current feature set.
-
----
-
-## 🇷🇺 Что изменено в этом форке
-
-Этот форк сохраняет возможности оригинального **SillyTavern Character Library** и добавляет исправления совместимости с онлайн-каталогами и источник **SpicyChat**. Разработка оригинального расширения поставлена на паузу автором; ниже сохранена его исходная документация.
-
-| Источник | Изменения в нашей версии |
-| --- | --- |
-| **CharacterTavern** | Адаптация поиска к SvelteKit и импорт полной карточки из PNG с метаданными. **Известное ограничение:** Trending пока совпадает с Best. |
-| **Botbooru** | Исправление маршрутизации запросов через `cl-helper`. NSFL дополнительно зависит от флагов аккаунта и настроек сервера. |
-| **SpicyChat** | Поиск, четыре сортировки (Trending / Top Rated / Popular / Newest), фильтры тегов с включением и исключением, NSFW, Hide hidden definitions, автоматическая загрузка следующих страниц, предпросмотр внутри библиотеки. **Импорт** доступен лишь для карточек с открытым определением и необходимыми полями. |
-
-### Стабилизация в версии 7.2.5
-
-- **Привязка SpicyChat.** Существующую карточку можно связать по публичному URL. Библиотека подтверждает запись повторным чтением и сохраняет локальные заметки и метаданные. При смене источника или ID сначала явно отвяжите старый источник. Повтор того же URL подтверждает уже сохранённую связь. Совпадение ID даёт отметку **In Your Library**, а совпадение имени и автора — **Possible match**.
-- **Обновление из SpicyChat.** Сравнение использует доступные публичные поля. Отсутствующие и пустые значения сохраняют локальные данные. Для импорта по-прежнему нужны открытое автором определение и вступление. В локальном фильтре доступны `spicychat:yes` и `spicychat:no`.
-- **Замена Botbooru.** Update Existing обновляет поддерживаемые сюжетные поля исходной карточки. Имя, аватар, чаты, связи галереи, плейлисты, история версий и личные заметки сохраняются. Для карточки с другим источником сначала выполните явную отвязку или импортируйте отдельную копию.
-- **Загрузки Botbooru.** Полные JSON и PNG идут через общую очередь. Она учитывает HTTP 429 и `Retry-After`, увеличивает паузу при отсутствии заголовка и позволяет отменить ожидание. Миниатюры идут прежним путём. При наличии Web Locks и локального хранилища вкладки одного сайта SillyTavern разделяют паузу.
-- **Совместимость helper.** Для этой сборки используйте комплектный **cl-helper 1.12.3**. Он содержит исправления сессий JanitorAI из upstream 7.2.3/7.2.4 и передаёт `Retry-After` Botbooru. Для перенесённого входа JanitorAI нужен helper **1.12.2** или новее. При отсутствии заголовка в старом helper или маршруте прокси очередь использует резервную паузу. После обновления перезапустите тестовый сервер и проверьте запущенную версию в **Settings → Info**.
-
-[Отчёт о стабилизации, тестах и ручной приёмке](STABILIZATION_REPORT.ru.md).
-
-### Library Quality & Insights — 7.3
-
-Откройте **More Options → Library Quality & Insights**. Сканирование читает локальные PNG через сервер SillyTavern, не вызывая маршруты карточек и статистики чатов, показывает замечания по важности и категориям, очередь проверки, локальную аналитику, прогресс и отмену. Сканирование и аналитика не собирают статистику чатов, содержимое коллекции внешним сервисам не передаётся. Первоначальная загрузка ST и прежний поиск дубликатов могут вычислять статистику чатов. При подключении к SillyTavern карточка, открытая из Quality, доступна только для чтения; для изменений используйте обычный редактор. Его штатное уведомление ST может вычислить размер чата изменённой карточки. При подтверждении замечания в отдельный файл текущего профиля SillyTavern сохраняется отпечаток соответствующих данных; имя файла содержит хеш ключа карточки и кода замечания. После изменения поля исключение перестаёт действовать при следующей проверке. Карточки автоматически не удаляются и не перезаписываются.
-
-Карточки, открытые из Quality, показывают текст без богатой разметки и скрывают управление лорбуками, чтобы предотвратить их автоматическую загрузку и запросы внешних изображений. Совпадающие SHA-256 PNG обозначают кандидатов в побайтовые дубликаты. Отдельная группа сравнивает полный разобранный JSON карточки независимо от изображения и порядка ключей. Совпадение выбранных текстовых полей не доказывает идентичность карточек целиком, изображений, тегов или встроенных данных. Похожие имена обозначают кандидатов для проверки; прежний поиск дубликатов остаётся доступен отдельно и сохраняет собственное поведение, включая запросы количества чатов. Адреса источников проверяются локально; без сети нельзя подтвердить их доступность. Размер файла — число байтов прочитанного локального PNG; размер текста подсчитывается по выбранным полям. Недоступные данные и проверки показываются отдельно. Поиск переименованных вариантов по содержимому экспериментален и по умолчанию выключен: включите его перед сканированием и проверяйте результаты вручную. Он может пропускать совпадения и предлагать разные карточки. См. [отчёт о приёмке](QUALITY_REPORT.ru.md).
-
-### Установка
-
-Установи [SillyTavern](https://github.com/SillyTavern/SillyTavern), затем закрой его и выполни из PowerShell (подставь свой путь к папке SillyTavern):
-
-```powershell
-git clone https://github.com/124kir/SillyTavern-CharacterLibrary.git "ПУТЬ_К_SILLYTAVERN\data\default-user\extensions\SillyTavern-CharacterLibrary"
-```
-
-Открой SillyTavern, обнови страницу и запусти Character Library. Внутри библиотеки источники настраиваются в **Settings → Online**. Если SpicyChat отсутствует в выпадающем списке, проверь его видимость в настройках источников.
-
-**Если Character Library уже установлен**, не клонируй поверх существующей папки. Сначала сделай резервную копию установки и отдельно сохрани локальные правки. Для установки, уже подключённой к этому форку, достаточно `git pull --ff-only`.
-
-### Обновления и ветки
-
-```powershell
-git -C "ПУТЬ_К_SILLYTAVERN\data\default-user\extensions\SillyTavern-CharacterLibrary" pull --ff-only
-```
-
-- **`main`** — версия, используемая и проверяемая владельцем форка.
-- **`dev`** — ветка будущих изменений и испытаний.
-- Существующие исторические ветки могут сохраняться для истории, но при обычной установке нужны не они, а `main`.
-
-Перезапусти SillyTavern после обновления и при необходимости обнови вкладку Character Library через `Ctrl+F5`.
-
-### Важно про cl-helper и приватность
-
-Некоторые онлайн-функции требуют серверного плагина `cl-helper`. Его исходники входят в `extras/cl-helper`, однако **обновление этого расширения не обновляет автоматически установленный серверный плагин** в `SillyTavern/plugins/cl-helper`. См. [инструкцию по cl-helper](#cl-helper-plugin-not-detected) ниже.
-
-SpicyChat обращается к публичным поисковым и карточным данным без входа в аккаунт. **Закрытые автором определения не извлекаются**. Форк не связан с командами SpicyChat, CharacterTavern и Botbooru. Не публикуй в issues токены, cookies, конфигурации аккаунтов или содержимое личных чатов.
-
-Дополнительные технические заметки: [CharacterTavern / Botbooru](COMPATIBILITY_FIXES_2026-11.md), [SpicyChat](SPICYCHAT_EXPERIMENTAL.md). Эти документы содержат историю разработки и не всегда описывают актуальное состояние — за кратким обзором текущих функций ориентируйся на эту страницу.
-
----
+Оригинальный проект принадлежит Sillyanonymous. Лицензия расширения и форка — GNU AGPL v3. [Upstream project](https://github.com/Sillyanonymous/SillyTavern-CharacterLibrary) · [License](LICENSE)
 
 ---
 
@@ -1058,7 +933,7 @@ Or, if you know where the extension folder is, just run `bash <extension folder>
 3. **Restart SillyTavern** (plugins only load at startup)
 4. Reload the Character Library tab and open **Settings → Info**: the cl-helper section should show the running version with a green check
 
-> The plugin only talks to the specific provider APIs through hostname-pinned, path-allowlisted proxies; most are read-only GET proxies, plus a handful of dedicated POST routes for login handshakes and extraction. See the [plugin source](extras/cl-helper/index.js) for details.
+> The plugin has separate trust boundaries for catalog traffic, account sessions and JanitorAI browser control. Review the [RC1 security review](SECURITY_REVIEW.md) before enabling it.
 
 ### Media downloads fail with CORS errors
 
@@ -1132,5 +1007,5 @@ Licensed under the [GNU Affero General Public License v3](LICENSE).
 
 ### Bundled third-party assets
 
-- [DOMPurify](https://github.com/cure53/DOMPurify) 3.0.6 (`app/vendor/dompurify/`), dual-licensed Apache License 2.0 / Mozilla Public License 2.0; the license banner is retained in the file.
+- [DOMPurify](https://github.com/cure53/DOMPurify) 3.5.0 (`app/vendor/dompurify/`), dual-licensed Apache License 2.0 / Mozilla Public License 2.0; the license banner and upstream license file are included.
 - [Font Awesome Free](https://fontawesome.com) 6.5.2 regular webfont (`app/vendor/fontawesome/`), font under the SIL Open Font License 1.1, icons under CC BY 4.0. The Font Awesome stylesheets and the solid/brands webfonts load from SillyTavern's own bundled copy; only the regular face (which SillyTavern does not ship) is vendored here.
