@@ -2,6 +2,8 @@
 
 This independently maintained fork adds local discovery, public catalog compatibility, library organization and card diagnostics. **7.9.0 adds Duplicate Manager** for local batch review and a virtual quarantine playlist. [7.9 report](SMART_DEDUPLICATION_REPORT.en.md) · [7.8 report](AI_CHARACTER_FINDER_REPORT.en.md) · [7.7 report](SMART_IMPORT_REPORT.en.md) · [7.6 report](PERSONALIZED_DISCOVERY_REPORT.en.md) · [RC1 report](RELEASE_CANDIDATE_REPORT.en.md)
 
+**7.9.1 repairs anonymous Botbooru browsing** on installations with cl-helper 1.12.5 or newer. The live audit verified native search, sorting, preview and linking, plus Discovery paging and a public card import. Finder used live Botbooru listings and synthetic AI. [English audit](CATALOG_HEALTH_REPORT.en.md) · [Русский отчёт](CATALOG_HEALTH_REPORT.ru.md) · [Catalog matrix](CATALOG_COMPATIBILITY_MATRIX.md)
+
 ## English
 
 - **Duplicate Manager.** Open **More Options → Duplicate Manager**. Review exact groups and optional text suggestions, compare fields and local token counts, and save batch decisions. Duplicate Quarantine appears as a playlist. [Workflow and limits](SMART_DEDUPLICATION_REPORT.en.md)

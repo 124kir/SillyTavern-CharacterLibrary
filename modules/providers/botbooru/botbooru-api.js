@@ -4,9 +4,8 @@
 // download helpers, and the post cache. Initialized once via
 // initBotbooruApi() which receives getSetting + debugLog from CoreAPI.
 //
-// Botbooru sends no CORS headers, so every request rides fetchWithProxy
-// (the first direct attempt rejects, the origin is cached, ST's /proxy/
-// carries everything after; Authorization survives the proxy).
+// Public browse, details and tags use the bounded cl-helper relay when available.
+// Older installations can use the existing direct/CORS-proxy transport.
 
 import { fetchWithProxy as _rawFetchWithProxy, CL_HELPER_PLUGIN_BASE, readJsonClassified, supportsDiscoveryProxy } from '../provider-utils.js';
 
@@ -85,20 +84,25 @@ async function probeClHelper() {
     return _clHelperProbe;
 }
 
-/** fetchWithProxy, signature-compatible, reroutes authed requests via cl-helper under basic auth. @param {string} url @param {Object} [opts] @returns {Promise<Response>} */
+/** Use the existing Botbooru relay for authenticated operations, downloads, and public browse reads. */
 export async function fetchWithProxy(url, opts = {}) {
+    const path = url.startsWith(BOTBOORU_BASE + '/') ? url.slice(BOTBOORU_BASE.length) : '';
     const auth = opts.headers?.Authorization;
-    const fullDownload = url.startsWith(BOTBOORU_BASE + '/download/');
-    if ((auth || fullDownload) && _apiRequest && url.startsWith(BOTBOORU_BASE + '/')) {
-        const { available } = await probeClHelper();
+    const method = opts.method || 'GET';
+    const fullDownload = path.startsWith('/download/');
+    const publicBrowse = !auth && method === 'GET' && opts.body == null
+        && /^\/(?:posts\/|post\/\d+|tags\/(?:related\/)?)(?:\?|$)/.test(path);
+    if (path && _apiRequest && (auth || fullDownload || publicBrowse)) {
+        const available = publicBrowse
+            ? await supportsDiscoveryProxy(_apiRequest, opts.signal)
+            : (await probeClHelper()).available;
         opts.signal?.throwIfAborted();
         if (available) {
-            const path = url.slice(BOTBOORU_BASE.length);
             const headers = { 'X-CSRF-Token': _getCSRFToken?.() || '' };
             if (auth) headers['X-CL-Botbooru-Auth'] = auth;
             if (opts.body != null) headers['Content-Type'] = 'application/json';
-            const r = await _apiRequest(`${BOTBOORU_PROXY_BASE}${path}`, opts.method || 'GET', null, {
-                headers, body: opts.body, signal: opts.signal,
+            const r = await _apiRequest(`${BOTBOORU_PROXY_BASE}${path}`, method, null, {
+                headers, body: opts.body, signal: opts.signal, ...(publicBrowse && { redirect:'error' }),
             });
             if (!r.ok) {
                 const error = new Error(`HTTP ${r.status}`);

@@ -1,5 +1,10 @@
 # Changelog
 
+## 7.9.1 — Live catalog audit and Botbooru repair
+
+- Route anonymous Botbooru lists, details and tags through the existing bounded helper relay when cl-helper 1.12.5 or newer is available.
+- Verify live SFW search, sort, preview, local linking, Discovery paging and a one-card import from Botbooru. Record the live and fixture evidence for all ten catalogs. [Compatibility matrix](CATALOG_COMPATIBILITY_MATRIX.md)
+
 ## 7.9.0 — Smart Deduplication & Batch Review
 
 - Group exact PNG, canonical JSON and definition matches, retain provider-scoped source evidence and add optional local text candidates.

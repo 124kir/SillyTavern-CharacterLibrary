@@ -287,3 +287,83 @@ test('helper uses the server data root for both gallery and character thumbnails
     assert.equal(f.context.resolveImagesDir(),expected[0]);
     assert.equal(f.context.resolveCharactersDir(),expected[1]);
 });
+
+test('anonymous Botbooru browse requests use the bounded helper for lists, details, and tags', async () => {
+    const seen = [];
+    const direct = [];
+    const ctrl = new AbortController();
+    const fixturePost = {
+        id:101, character_name:'Synthetic librarian', tags:[{name:'books', category:'General'}],
+        token_count:120,
+    };
+    const f = fixture({
+        real: [queuePath],
+        stubs: {
+            'modules/providers/provider-utils.js': {
+                CL_HELPER_PLUGIN_BASE: '/fixture-helper',
+                supportsDiscoveryProxy: async () => true,
+                fetchWithProxy: async url => {
+                    direct.push(url);
+                    throw new Error('Browser CORS proxy unavailable');
+                },
+                readJsonClassified: response => response.json(),
+            },
+        },
+    });
+    const api = await f.load(apiPath);
+    api.initBotbooruApi({
+        apiRequest: async (url, method, data, options) => {
+            assert.equal(method, 'GET');
+            assert.equal(data, null);
+            assert.equal(options.headers['X-CL-Botbooru-Auth'], undefined);
+            assert.equal(options.redirect, 'error');
+            const path = url.slice('/fixture-helper/botbooru-proxy'.length);
+            assert.equal(url, '/fixture-helper/botbooru-proxy' + path);
+            seen.push([path, options.signal]);
+            if (path.startsWith('/posts/?sort=views')) {
+                return new Response(null, { status:429, headers:{'Retry-After':'30'} });
+            }
+            if (path.startsWith('/posts/?')) return Response.json({total:81, posts:[fixturePost]});
+            if (path === '/post/101') return Response.json(fixturePost);
+            assert.match(path, /^\/tags\/(?:related\/\?q=books)?$/);
+            return Response.json(fixturePost.tags);
+        },
+        getCSRFToken: () => 'synthetic-csrf',
+    });
+    assert.equal((await api.fetchBotbooruPosts({q:'librarian', sort:'latest', sfwOnly:true,
+        minTokens:100, offset:40, signal:ctrl.signal})).total, 81);
+    assert.deepEqual(await api.fetchBotbooruPost(101, {signal:ctrl.signal}), fixturePost);
+    assert.deepEqual(await api.fetchBotbooruTags(), fixturePost.tags);
+    assert.deepEqual(await api.fetchBotbooruRelatedTags('books'), fixturePost.tags);
+    await assert.rejects(api.fetchBotbooruPosts({sort:'views', sfwOnly:true}),
+        {status:429, retryAfter:'30'});
+    assert.deepEqual(seen, [
+        ['/posts/?sort=latest&q=librarian&sfw_only=true&min_tokens=100&limit=40&offset=40', ctrl.signal],
+        ['/post/101', ctrl.signal],
+        ['/tags/', undefined],
+        ['/tags/related/?q=books', undefined],
+        ['/posts/?sort=views&sfw_only=true&limit=40&offset=0', undefined],
+    ]);
+    assert.deepEqual(direct, []);
+});
+
+test('anonymous Botbooru browse keeps the legacy transport when the helper is unavailable', async () => {
+    const f = fixture({
+        real: [queuePath],
+        stubs: {
+            'modules/providers/provider-utils.js': {
+                CL_HELPER_PLUGIN_BASE: '/fixture-helper',
+                supportsDiscoveryProxy: async () => false,
+                fetchWithProxy: async (url, options) => {
+                    assert.equal(url, 'https://botbooru.com/posts/?sfw_only=true&limit=40&offset=0');
+                    assert.equal(options.headers.Authorization, undefined);
+                    return Response.json({total:0, posts:[]});
+                },
+                readJsonClassified: response => response.json(),
+            },
+        },
+    });
+    const api = await f.load(apiPath);
+    api.initBotbooruApi({apiRequest: () => assert.fail('Unsupported helper called')});
+    assert.deepEqual(await api.fetchBotbooruPosts({sfwOnly:true}), {total:0, posts:[]});
+});
