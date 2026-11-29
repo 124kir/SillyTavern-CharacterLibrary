@@ -1,3 +1,5 @@
+import { markupText as clLocaleMarkup } from '../../i18n.js';
+import { t as clLocaleText } from '../../i18n.js';
 // DataCat avatar restore: one-shot recovery tool for cards imported while the import
 // still downloaded datacat's 640px card variant. Scans datacat-linked characters,
 // proposes the original-resolution avatar side by side, and swaps approved ones via
@@ -34,7 +36,7 @@ function injectModal() {
     <div id="${MODAL_ID}" class="cl-modal">
         <div class="cl-modal-content datacat-restore-content" style="max-width: calc(760px * var(--modal-scale, 1));">
             <div class="cl-modal-header">
-                <h3><i class="fa-solid fa-image"></i> Restore Original Avatars</h3>
+                <h3 data-cl-i18n-text="ui.restore-original-avatars"><i class="fa-solid fa-image"></i> Restore Original Avatars</h3>
                 <button id="datacatRestoreCloseBtn" class="cl-modal-close"><i class="fa-solid fa-xmark"></i></button>
             </div>
             <div class="cl-modal-body datacat-restore-body" id="datacatRestoreBody"></div>
@@ -58,12 +60,12 @@ function injectModal() {
 async function closeModal() {
     if (running) {
         const confirmed = await CoreAPI.showConfirm({
-            title: 'Cancel avatar restore?',
-            message: 'The operation is still running. Cancel and close?',
+            title: clLocaleText("ui.cancel-avatar-restore-8e8e4d95"),
+            message: clLocaleText("ui.the-operation-is-still-running-cancel-ff59aa9d"),
             icon: 'fa-solid fa-triangle-exclamation',
             iconColor: 'var(--cl-warning-bright)',
-            confirmLabel: 'Cancel It',
-            cancelLabel: 'Keep Running',
+            confirmLabel: clLocaleText("ui.cancel-it-5f4c808d"),
+            cancelLabel: clLocaleText("ui.keep-running-50f5ec5b"),
             danger: true,
         });
         if (!confirmed) return;
@@ -77,7 +79,7 @@ function openRestoreModal() {
     injectModal();
     byId(MODAL_ID)?.classList.add('visible');
     if (CoreAPI.isExtensionsRecoveryInProgress?.()) {
-        byId('datacatRestoreBody').innerHTML = '<p class="datacat-restore-hint">Provider links are still being recovered from SillyTavern. Try again in a moment.</p>';
+        byId('datacatRestoreBody').innerHTML = "<p data-cl-i18n-text=\"ui.provider-links-are-still-being-recovered-fb4c2680\" class=\"datacat-restore-hint\">Provider links are still being recovered from SillyTavern. Try again in a moment.</p>";
         byId('datacatRestoreFooter').innerHTML = '';
         return;
     }
@@ -143,7 +145,7 @@ async function startScan() {
 
     if (!linked.length) {
         running = false;
-        byId('datacatRestoreBody').innerHTML = '<p class="datacat-restore-hint">No DataCat-linked characters in your library.</p>';
+        byId('datacatRestoreBody').innerHTML = "<p data-cl-i18n-text=\"ui.no-datacat-linked-characters-in-your-6467f5f1\" class=\"datacat-restore-hint\">No DataCat-linked characters in your library.</p>";
         byId('datacatRestoreFooter').innerHTML = '';
         return;
     }
@@ -218,7 +220,7 @@ function summaryLine() {
 function renderReview() {
     const body = byId('datacatRestoreBody');
     if (!candidates.length) {
-        body.innerHTML = `<p class="datacat-restore-hint">Nothing to upgrade. ${CoreAPI.escapeHtml(summaryLine())}.</p>`;
+        body.innerHTML = `<p class="datacat-restore-hint">${clLocaleMarkup("ui.nothing-to-upgrade-a137b650", [(CoreAPI.escapeHtml(summaryLine()))])}</p>`;
         byId('datacatRestoreFooter').innerHTML = '';
         return;
     }
@@ -240,7 +242,7 @@ function renderReview() {
         </div>`).join('');
 
     body.innerHTML = `
-        <p class="datacat-restore-hint">${esc(summaryLine())}. Review each swap; click an image to compare both full-size. Uncheck anything that looks wrong (eg. the creator replaced the original).</p>
+        <p class="datacat-restore-hint">${clLocaleMarkup("ui.review-each-swap-click-an-image-4f0d407b", [(esc(summaryLine()))])}</p>
         <div class="datacat-restore-list">${rows}</div>`;
 
     body.querySelector('.datacat-restore-list').addEventListener('click', (e) => {
@@ -278,7 +280,7 @@ function renderReview() {
             const c = candidates[Number(cb.dataset.idx)];
             if (c && c.applied === null) cb.checked = c.checked;
         });
-        byId('datacatRestoreToggleAll').textContent = any ? 'Select All' : 'Select None';
+        byId('datacatRestoreToggleAll').textContent = any ? clLocaleText("ui.select-all") : clLocaleText("ui.select-none-762aab78");
         updateApplyCount();
     });
     byId('datacatRestoreApplyBtn').addEventListener('click', () => applySelected());
@@ -289,7 +291,7 @@ function updateApplyCount() {
     const btn = byId('datacatRestoreApplyBtn');
     if (!btn) return;
     const n = candidates.filter(c => c.checked && c.applied === null).length;
-    btn.textContent = `Apply Selected (${n})`;
+    btn.textContent = clLocaleText("ui.apply-selected-b87d93b2", { p0: (n) });
     btn.disabled = n === 0 || running;
 }
 
@@ -360,7 +362,7 @@ async function applySelected() {
     updateApplyCount();
     if (upgraded) CoreAPI.performSearch();
     CoreAPI.showToast(
-        failed ? `Upgraded ${upgraded} avatar${upgraded !== 1 ? 's' : ''}, ${failed} failed` : `Upgraded ${upgraded} avatar${upgraded !== 1 ? 's' : ''}`,
+        failed ? clLocaleText("ui.avatars-upgraded-failed-38f01ab9", { p0: (upgraded), p1: (failed) }) : clLocaleText("ui.avatars-upgraded-c8a68119", { p0: (upgraded) }),
         failed ? 'warning' : 'success', 6000,
     );
 }

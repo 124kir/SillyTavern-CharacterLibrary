@@ -1,3 +1,5 @@
+import { t as clLocaleLabel } from '../../i18n.js';
+import { t as clLocaleText } from '../../i18n.js';
 
 import { ProviderBase } from '../provider-interface.js';
 import CoreAPI from '../../core-api.js';
@@ -58,8 +60,8 @@ class JanitoraiProvider extends ProviderBase {
 
     get linkStatFields() {
         return {
-            stat1: { icon: 'fa-solid fa-comments', label: 'Chats' },
-            stat2: { icon: 'fa-solid fa-envelope', label: 'Messages' },
+            stat1: { icon: 'fa-solid fa-comments', get label() { return clLocaleLabel("ui.chats"); } },
+            stat2: { icon: 'fa-solid fa-envelope', get label() { return clLocaleLabel("ui.messages"); } },
             stat3: null,
         };
     }
@@ -386,7 +388,7 @@ class JanitoraiProvider extends ProviderBase {
                     recoveryError = e?.message || 'extraction failed';
                     console.warn('[JanitoraiProvider] definition recovery failed:', recoveryError);
                     if (!options?.requireDefinition) {
-                        api?.showToast?.(`Could not recover the hidden definition: ${recoveryError}`, 'warning', 7000);
+                        api?.showToast?.(clLocaleText("ui.could-not-recover-the-hidden-definition-6390b8d6", { p0: (recoveryError) }), 'warning', 7000);
                     }
                 }
             }

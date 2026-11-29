@@ -1,10 +1,13 @@
+import { t as clLocaleLabel } from '../../i18n.js';
+import { markupText as clLocaleMarkup } from '../../i18n.js';
+import { t as clLocaleText } from '../../i18n.js';
 import { attachLocalComparison, onlineCard, reviewOnlineImport, publicCardFields } from '../smart-import.js';
 // JannyBrowseView - JannyAI browse/search UI for the Online tab
 
 import { BrowseView } from '../browse-view.js';
 import CoreAPI from '../../core-api.js';
 import { isJanitorBridgeAvailable, warmJanitorClearance } from '../janitor-bridge.js';
-import { IMG_PLACEHOLDER, formatNumber, BROWSE_PURIFY_CONFIG, skeletonLines, deferRender, deferCall, isMobileMode, finishBrowseImport, renderBrowseError } from '../provider-utils.js';
+import { IMG_PLACEHOLDER, formatNumber, BROWSE_PURIFY_CONFIG, skeletonLines, deferRender, deferCall, isMobileMode, finishBrowseImport, providerErrorText, renderBrowseError } from '../provider-utils.js';
 import {
     JANNY_IMAGE_BASE,
     JANNY_SITE_BASE,
@@ -202,7 +205,7 @@ function createJannyCard(hit) {
 
     const badges = [];
     if (inLibrary) {
-        badges.push('<span class="browse-feature-badge in-library" title="In Your Library"><i class="fa-solid fa-check"></i></span>');
+        badges.push('<span data-cl-i18n-title="ui.in-your-library" class="browse-feature-badge in-library" title="In Your Library"><i class="fa-solid fa-check"></i></span>');
     } else if (possibleMatch) {
         badges.push(`<span class="browse-feature-badge possible-library pl-${possibleTier.tier}" title="${possibleTier.tooltip}"><i class="fa-solid fa-check"></i></span>`);
     }
@@ -222,13 +225,13 @@ function createJannyCard(hit) {
             </div>
             <div class="browse-card-body">
                 <div class="browse-card-name">${escapeHtml(name)}</div>
-                ${creatorName ? `<span class="browse-card-creator-link" data-author="${escapeHtml(creatorName)}" title="Click to see all characters by ${escapeHtml(creatorName)}">${escapeHtml(creatorName)}</span>` : ''}
+                ${creatorName ? `<span class="browse-card-creator-link" data-author="${escapeHtml(creatorName)}" title="${clLocaleMarkup("ui.click-to-see-all-characters-by-adeb0408", [(escapeHtml(creatorName))])}">${escapeHtml(creatorName)}</span>` : ''}
                 <div class="browse-card-tags">
                     ${tags.map(t => `<span class="browse-card-tag" title="${escapeHtml(t)}">${escapeHtml(t)}</span>`).join('')}
                 </div>
             </div>
             <div class="browse-card-footer">
-                <span class="browse-card-stat" title="Tokens"><i class="fa-solid fa-font"></i> ${tokens}</span>
+                <span data-cl-i18n-title="ui.tokens-726934ea" class="browse-card-stat" title="Tokens"><i class="fa-solid fa-font"></i> ${tokens}</span>
                 ${dateInfo}
             </div>
         </div>
@@ -288,7 +291,7 @@ async function loadCharacters(append = false) {
 
     if (loadMoreBtn) {
         loadMoreBtn.disabled = true;
-        loadMoreBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Loading...';
+        loadMoreBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.loading", []) + "");
     }
 
     try {
@@ -372,8 +375,8 @@ async function loadCharacters(append = false) {
             grid.innerHTML = `
                 <div style="grid-column: 1 / -1; padding: 40px; text-align: center; color: var(--text-muted);">
                     <i class="fa-solid fa-ghost" style="font-size: 2rem; opacity: 0.5;"></i>
-                    <p style="margin-top: 12px; font-weight: 600;">No matches on JannyAI</p>
-                    <p style="margin-top: 8px; font-size: 0.9em;">Try a different search term or relax your tag filters. JannyAI search is keyword-based, broad terms tend to surface more results.</p>
+                    <p data-cl-i18n-text="ui.no-matches-on-jannyai" style="margin-top: 12px; font-weight: 600;">No matches on JannyAI</p>
+                    <p data-cl-i18n-text="ui.try-a-different-search-term-or-a3793e28" style="margin-top: 8px; font-size: 0.9em;">Try a different search term or relax your tag filters. JannyAI search is keyword-based, broad terms tend to surface more results.</p>
                 </div>
             `;
         }
@@ -383,12 +386,12 @@ async function loadCharacters(append = false) {
     } catch (err) {
         if (thisToken !== jannyLoadToken) return;
         console.error('[JannyBrowse] Search error:', err);
-        showToast(`JannyAI search failed: ${err.message}`, 'error');
+        showToast(clLocaleText("ui.jannyai-search-failed-9f5a7a29", { p0:providerErrorText(err) }), 'error');
         if (!append && grid) {
             renderBrowseError(grid, {
                 provider: 'janny',
                 error: err,
-                message: `Search failed: ${err.message}`,
+                message: clLocaleText("ui.search-failed-d5060a8a", { p0:providerErrorText(err) }),
                 flags: { nsfw: jannyNsfwEnabled },
                 retry: [401, 403].includes(err.status) ? undefined : () => loadCharacters(false),
             });
@@ -398,7 +401,7 @@ async function loadCharacters(append = false) {
             jannyIsLoading = false;
             if (loadMoreBtn) {
                 loadMoreBtn.disabled = false;
-                loadMoreBtn.innerHTML = '<i class="fa-solid fa-plus"></i> Load More';
+                loadMoreBtn.innerHTML = ("<i class=\"fa-solid fa-plus\"></i>" + " " + clLocaleMarkup("ui.load-more", []) + "");
             }
         }
     }
@@ -454,12 +457,12 @@ function openPreviewModal(hit) {
     avatarImg.onerror = () => { avatarImg.src = '/img/ai4.png'; };
     BrowseView.adjustPortraitPosition(avatarImg);
     document.getElementById('jannyCharName').textContent = name;
-    document.getElementById('jannyCharCreator').textContent = hit.creatorUsername || hit.creatorId || 'Unknown';
+    document.getElementById('jannyCharCreator').textContent = hit.creatorUsername || hit.creatorId || clLocaleText("ui.unknown");
     document.getElementById('jannyOpenInBrowserBtn').href = jannyUrl;
 
     // Stats
     document.getElementById('jannyCharTokens').textContent = tokens;
-    document.getElementById('jannyCharDate').textContent = createdDate || 'Unknown';
+    document.getElementById('jannyCharDate').textContent = createdDate || clLocaleText("ui.unknown");
 
     // Tags
     const tagsEl = document.getElementById('jannyCharTags');
@@ -496,15 +499,15 @@ function openPreviewModal(hit) {
     // Import button state
     const importBtn = document.getElementById('jannyImportBtn');
     if (inLibrary) {
-        importBtn.innerHTML = '<i class="fa-solid fa-check"></i> In Library';
+        importBtn.innerHTML = ("<i class=\"fa-solid fa-check\"></i>" + " " + clLocaleMarkup("ui.in-library-c6672811", []) + "");
         importBtn.classList.add('secondary');
         importBtn.classList.remove('primary', 'warning');
     } else if (possibleMatch) {
-        importBtn.innerHTML = '<i class="fa-solid fa-download"></i> Import (Possible Match)';
+        importBtn.innerHTML = ("<i class=\"fa-solid fa-download\"></i>" + " " + clLocaleMarkup("ui.import-possible-match-6c8c9a87", []) + "");
         importBtn.classList.add('warning');
         importBtn.classList.remove('primary', 'secondary');
     } else {
-        importBtn.innerHTML = '<i class="fa-solid fa-download"></i> Import';
+        importBtn.innerHTML = ("<i class=\"fa-solid fa-download\"></i>" + " " + clLocaleMarkup("ui.import", []) + "");
         importBtn.classList.add('primary');
         importBtn.classList.remove('secondary', 'warning');
     }
@@ -545,8 +548,8 @@ async function fetchAndPopulateDetails(hit, token) {
             if (descSection && descEl) {
                 descSection.style.display = 'block';
                 descEl.innerHTML = isJanitorBridgeAvailable()
-                    ? '<em style="color: var(--text-secondary, #888)">JannyAI\'s Cloudflare wall blocked the definition fetch. Your Cloudflare pass may have expired: open jannyai.com in this browser, let it load, then reopen this preview. Importing now would save a card with no definition or greeting.</em>'
-                    : '<em style="color: var(--text-secondary, #888)">JannyAI now Cloudflare-gates card definitions. Install or update the companion userscript (extras/cl-janitor-bridge.user.js) for reliable access. Importing without it would save a card with no definition or greeting.</em>';
+                    ? "<em data-cl-i18n-text=\"ui.jannyai-s-cloudflare-wall-blocked-the-b2092b7c\" style=\"color: var(--text-secondary, #888)\">JannyAI's Cloudflare wall blocked the definition fetch. Your Cloudflare pass may have expired: open jannyai.com in this browser, let it load, then reopen this preview. Importing now would save a card with no definition or greeting.</em>"
+                    : "<em data-cl-i18n-text=\"ui.jannyai-now-cloudflare-gates-card-definitions-cc8e9789\" style=\"color: var(--text-secondary, #888)\">JannyAI now Cloudflare-gates card definitions. Install or update the companion userscript (extras/cl-janitor-bridge.user.js) for reliable access. Importing without it would save a card with no definition or greeting.</em>";
             }
             return;
         }
@@ -614,7 +617,7 @@ async function fetchAndPopulateDetails(hit, token) {
         debugLog('[JannyBrowse] Detail fetch error:', err);
         if (token === jannyDetailFetchToken) {
             const descEl = document.getElementById('jannyCharDescription');
-            if (descEl) descEl.innerHTML = '<em style="color: var(--text-secondary, #888)">Could not load character definition. Importing now would save a card with no definition or greeting; retry before importing.</em>';
+            if (descEl) descEl.innerHTML = "<em data-cl-i18n-text=\"ui.could-not-load-character-definition-importing-afe17ee4\" style=\"color: var(--text-secondary, #888)\">Could not load character definition. Importing now would save a card with no definition or greeting; retry before importing.</em>";
         }
     }
 }
@@ -662,7 +665,7 @@ async function importCharacter(charData) {
     const importBtn = document.getElementById('jannyImportBtn');
     if (importBtn) {
         importBtn.disabled = true;
-        importBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Checking...';
+        importBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.checking", []) + "");
     }
 
     try {
@@ -684,7 +687,7 @@ async function importCharacter(charData) {
         if (!await reviewOnlineImport(smartCard(charData, identifier))) return;
         // === END DUPLICATE CHECK ===
 
-        if (importBtn) importBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Importing...';
+        if (importBtn) importBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.importing-89a91ff8", []) + "");
 
         const result = await provider.importCharacter(identifier, fallbackData);
         if (!result.success) throw new Error(result.error || 'Import failed');
@@ -720,10 +723,10 @@ async function importCharacter(charData) {
 
     } catch (err) {
         console.error('[JannyBrowse] Import failed:', err);
-        showToast(`Import failed: ${err.message}`, 'error');
+        showToast(clLocaleText("ui.import-failed-6b6cfa63", { p0:providerErrorText(err) }), 'error');
         if (importBtn) {
             importBtn.disabled = false;
-            importBtn.innerHTML = '<i class="fa-solid fa-download"></i> Import';
+            importBtn.innerHTML = ("<i class=\"fa-solid fa-download\"></i>" + " " + clLocaleMarkup("ui.import", []) + "");
         }
     }
 }
@@ -746,7 +749,7 @@ function markCardAsImported(charId) {
     if (badgesEl) {
         badgesEl.querySelector('.possible-library')?.remove();
         if (!badgesEl.querySelector('.in-library')) {
-            badgesEl.insertAdjacentHTML('afterbegin', '<span class="browse-feature-badge in-library" title="In Your Library"><i class="fa-solid fa-check"></i></span>');
+            badgesEl.insertAdjacentHTML('afterbegin', '<span data-cl-i18n-title="ui.in-your-library" class="browse-feature-badge in-library" title="In Your Library"><i class="fa-solid fa-check"></i></span>');
         }
     }
 }
@@ -768,7 +771,7 @@ function renderTagsList(filter = '') {
         : ALL_TAGS;
 
     if (filtered.length === 0) {
-        container.innerHTML = '<div class="browse-tags-empty">No matching tags</div>';
+        container.innerHTML = '<div data-cl-i18n-text="ui.no-matching-tags" class="browse-tags-empty">No matching tags</div>';
         return;
     }
 
@@ -809,11 +812,11 @@ function cycleTagState(btn, included) {
     if (included) {
         btn.classList.add('state-include');
         btn.innerHTML = '<i class="fa-solid fa-plus"></i>';
-        btn.title = 'Included (click to remove)';
+        btn.title = clLocaleText("ui.included-click-to-remove-1ba36d22");
     } else {
         btn.classList.add('state-neutral');
         btn.innerHTML = '';
-        btn.title = 'Click to include';
+        btn.title = clLocaleText("ui.click-to-include-3f78c5a8");
     }
 }
 
@@ -828,7 +831,7 @@ function updateJannyTagsButton() {
         if (label) label.innerHTML = `Tags <span class="tag-count">(${count})</span>`;
     } else {
         btn.classList.remove('has-filters');
-        if (label) label.textContent = 'Tags';
+        if (label) label.textContent = clLocaleText("ui.tags");
     }
 }
 
@@ -839,7 +842,7 @@ function updateJannyFiltersButton() {
     const count = [jannyShowLowQuality, jannyFilterHideOwned, jannyFilterHidePossible].filter(Boolean).length;
     btn.classList.toggle('has-filters', count > 0);
     const span = btn.querySelector('span');
-    if (span) span.textContent = count > 0 ? `Features (${count})` : 'Features';
+    if (span) span.textContent = count > 0 ? clLocaleText("ui.features-a644e97c", { p0: (count) }) : clLocaleText("ui.features");
 }
 
 // ========================================
@@ -1150,12 +1153,12 @@ function updateNsfwToggle() {
 
     if (jannyNsfwEnabled) {
         btn.classList.add('active');
-        btn.innerHTML = '<i class="fa-solid fa-fire"></i> <span>NSFW On</span>';
-        btn.title = 'NSFW content enabled - click to show SFW only';
+        btn.innerHTML = '<i class="fa-solid fa-fire"></i> <span data-cl-i18n-text="ui.nsfw-on">NSFW On</span>';
+        btn.title = clLocaleText("ui.nsfw-content-enabled-click-to-show-db9465a4");
     } else {
         btn.classList.remove('active');
-        btn.innerHTML = '<i class="fa-solid fa-shield-halved"></i> <span>SFW Only</span>';
-        btn.title = 'Showing SFW only - click to include NSFW';
+        btn.innerHTML = '<i class="fa-solid fa-shield-halved"></i> <span data-cl-i18n-text="ui.sfw-only">SFW Only</span>';
+        btn.title = clLocaleText("ui.showing-sfw-only-click-to-include-b641aa98");
     }
 }
 
@@ -1180,10 +1183,10 @@ class JannyBrowseView extends BrowseView {
     getSettingsConfig() {
         return {
             browseSortOptions: [
-                { value: 'newest', label: 'Newest' },
-                { value: 'oldest', label: 'Oldest' },
-                { value: 'tokens_desc', label: 'Most Tokens' },
-                { value: 'tokens_asc', label: 'Least Tokens' },
+                { value: 'newest', get label() { return clLocaleLabel("ui.newest-f286119e"); } },
+                { value: 'oldest', get label() { return clLocaleLabel("ui.oldest-10c18f2e"); } },
+                { value: 'tokens_desc', get label() { return clLocaleLabel("ui.most-tokens-c592107e"); } },
+                { value: 'tokens_asc', get label() { return clLocaleLabel("ui.least-tokens-a01a79ab"); } },
             ],
             followingSortOptions: [],
             viewModes: [],
@@ -1228,12 +1231,12 @@ class JannyBrowseView extends BrowseView {
             <!-- Tags & Advanced Filters -->
             <div class="browse-tags-dropdown-container" style="position: relative;">
                 <button id="jannyTagsBtn" class="glass-btn" title="Tag filters and advanced options">
-                    <i class="fa-solid fa-tags"></i> <span id="jannyTagsBtnLabel">Tags</span>
+                    <i class="fa-solid fa-tags"></i> <span data-cl-i18n-text="ui.tags" id="jannyTagsBtnLabel">Tags</span>
                 </button>
                 <div id="jannyTagsDropdown" class="dropdown-menu browse-tags-dropdown hidden">
                     <div class="browse-tags-search-row">
                         <input type="search" id="jannyTagsSearchInput" placeholder="Search tags..." autocomplete="one-time-code">
-                        <button id="jannyTagsClearBtn" class="glass-btn icon-only" title="Clear all tag filters">
+                        <button data-cl-i18n-title="ui.clear-all-tag-filters" id="jannyTagsClearBtn" class="glass-btn icon-only" title="Clear all tag filters">
                             <i class="fa-solid fa-rotate-left"></i>
                         </button>
                     </div>
@@ -1254,7 +1257,7 @@ class JannyBrowseView extends BrowseView {
             <!-- Feature Filters -->
             <div class="browse-more-filters" style="position: relative;">
                 <button id="jannyFiltersBtn" class="glass-btn" title="Additional filters">
-                    <i class="fa-solid fa-sliders"></i> <span>Features</span>
+                    <i class="fa-solid fa-sliders"></i> <span data-cl-i18n-text="ui.features">Features</span>
                 </button>
                 <div id="jannyFiltersDropdown" class="dropdown-menu browse-features-dropdown hidden" style="width: 240px;">
                     <div class="dropdown-section-title">Content:</div>
@@ -1268,11 +1271,11 @@ class JannyBrowseView extends BrowseView {
 
             <!-- NSFW toggle -->
             <button id="jannyNsfwToggle" class="glass-btn nsfw-toggle" title="Toggle NSFW content">
-                <i class="fa-solid fa-shield-halved"></i> <span>SFW Only</span>
+                <i class="fa-solid fa-shield-halved"></i> <span data-cl-i18n-text="ui.sfw-only">SFW Only</span>
             </button>
 
             <!-- Refresh -->
-            <button id="jannyRefreshBtn" class="glass-btn icon-only" title="Refresh">
+            <button data-cl-i18n-title="ui.refresh" id="jannyRefreshBtn" class="glass-btn icon-only" title="Refresh">
                 <i class="fa-solid fa-sync"></i>
             </button>
         `;
@@ -1286,8 +1289,8 @@ class JannyBrowseView extends BrowseView {
                 <div class="browse-search-bar">
                     <div class="browse-search-input-wrapper">
                         <i class="fa-solid fa-search"></i>
-                        <input type="search" id="jannySearchInput" placeholder="Search JannyAI characters..." autocomplete="one-time-code">
-                        <button id="jannyClearSearchBtn" class="browse-search-clear hidden" title="Clear search">
+                        <input data-cl-i18n-placeholder="ui.search-jannyai-characters-2aabfa2f" type="search" id="jannySearchInput" placeholder="Search JannyAI characters..." autocomplete="one-time-code">
+                        <button data-cl-i18n-title="ui.clear-search" id="jannyClearSearchBtn" class="browse-search-clear hidden" title="Clear search">
                             <i class="fa-solid fa-xmark"></i>
                         </button>
                         <button id="jannySearchBtn" class="browse-search-submit">
@@ -1300,10 +1303,10 @@ class JannyBrowseView extends BrowseView {
                 <div id="jannyAuthorBanner" class="browse-author-banner hidden">
                     <div class="browse-author-banner-content">
                         <i class="fa-solid fa-magnifying-glass"></i>
-                        <span>Searching for <strong id="jannyAuthorBannerName">Author</strong> <span class="browse-author-banner-hint">(keyword search, may include unrelated results)</span></span>
+                        <span data-cl-i18n-text="ui.searching-for">Searching for <strong data-cl-i18n-text="smart.field.creator" id="jannyAuthorBannerName">Author</strong> <span data-cl-i18n-text="ui.keyword-search-may-include-unrelated-results-c7d54b9a" class="browse-author-banner-hint">(keyword search, may include unrelated results)</span></span>
                     </div>
                     <div class="browse-author-banner-actions">
-                        <button id="jannyClearAuthorBtn" class="glass-btn icon-only" title="Clear author filter">
+                        <button data-cl-i18n-title="ui.clear-author-filter" id="jannyClearAuthorBtn" class="glass-btn icon-only" title="Clear author filter">
                             <i class="fa-solid fa-times"></i>
                         </button>
                     </div>
@@ -1314,7 +1317,7 @@ class JannyBrowseView extends BrowseView {
 
                 <!-- Load More -->
                 <div class="browse-load-more" id="jannyLoadMore" style="display: none;">
-                    <button id="jannyLoadMoreBtn" class="glass-btn">
+                    <button data-cl-i18n-text="ui.load-more" id="jannyLoadMoreBtn" class="glass-btn">
                         <i class="fa-solid fa-plus"></i> Load More
                     </button>
                 </div>
@@ -1332,17 +1335,17 @@ class JannyBrowseView extends BrowseView {
                 <div class="browse-char-header-info">
                     <img id="jannyCharAvatar" src="/img/ai4.png" alt="" class="browse-char-avatar">
                     <div>
-                        <h2 id="jannyCharName">Character Name</h2>
-                        <p class="browse-char-meta">
-                            by <a id="jannyCharCreator" href="#" class="creator-link browse-meta-identity" title="Click to see all characters by this author">Creator</a>
+                        <h2 data-cl-i18n-text="ui.character-name" id="jannyCharName">Character Name</h2>
+                        <p data-cl-i18n-text="ui.by-0d5228c8" class="browse-char-meta">
+                            by <a data-cl-i18n-title="ui.click-to-see-all-characters-by-this" data-cl-i18n-text="ui.creator" id="jannyCharCreator" href="#" class="creator-link browse-meta-identity" title="Click to see all characters by this author">Creator</a>
                         </p>
                     </div>
                 </div>
                 <div class="modal-controls">
-                    <a id="jannyOpenInBrowserBtn" href="#" target="_blank" class="action-btn secondary" title="Open on JannyAI">
+                    <a data-cl-i18n-title="ui.open-on-jannyai" data-cl-i18n-text="ui.open" id="jannyOpenInBrowserBtn" href="#" target="_blank" class="action-btn secondary" title="Open on JannyAI">
                         <i class="fa-solid fa-external-link"></i> Open
                     </a>
-                    <button id="jannyImportBtn" class="action-btn primary" title="Download to SillyTavern">
+                    <button data-cl-i18n-title="ui.download-to-sillytavern" data-cl-i18n-text="ui.import" id="jannyImportBtn" class="action-btn primary" title="Download to SillyTavern">
                         <i class="fa-solid fa-download"></i> Import
                     </button>
                     <button class="close-btn" id="jannyCharClose">&times;</button>
@@ -1351,13 +1354,13 @@ class JannyBrowseView extends BrowseView {
             <div class="browse-char-body">
                 <div class="browse-char-meta-grid">
                     <div class="browse-char-stats">
-                        <div class="browse-stat">
+                        <div data-cl-i18n-text="ui.tokens-77a66397" class="browse-stat">
                             <i class="fa-solid fa-message"></i>
                             <span id="jannyCharTokens">0</span> tokens
                         </div>
                         <div class="browse-stat">
                             <i class="fa-solid fa-calendar"></i>
-                            <span id="jannyCharDate">Unknown</span>
+                            <span data-cl-i18n-text="ui.unknown" id="jannyCharDate">Unknown</span>
                         </div>
                     </div>
                     <div class="browse-char-tags" id="jannyCharTags"></div>
@@ -1365,7 +1368,7 @@ class JannyBrowseView extends BrowseView {
 
                 <!-- Creator's Notes (website description, may contain images) -->
                 <div class="browse-char-section" id="jannyCharCreatorNotesSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="jannyCharCreatorNotes" data-label="Creator's Notes" data-icon="fa-solid fa-feather-pointed" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="ui.creator-s-notes" class="browse-section-title" data-section="jannyCharCreatorNotes" data-label="Creator's Notes" data-icon="fa-solid fa-feather-pointed" title="Click to expand">
                         <i class="fa-solid fa-feather-pointed"></i> Creator's Notes
                     </h3>
                     <div id="jannyCharCreatorNotes" class="scrolling-text"></div>
@@ -1373,7 +1376,7 @@ class JannyBrowseView extends BrowseView {
 
                 <!-- Description (personality field) -->
                 <div class="browse-char-section" id="jannyCharDescriptionSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="jannyCharDescription" data-label="Description" data-icon="fa-solid fa-scroll" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="smart.field.description" class="browse-section-title" data-section="jannyCharDescription" data-label="Description" data-icon="fa-solid fa-scroll" title="Click to expand">
                         <i class="fa-solid fa-scroll"></i> Description
                     </h3>
                     <div id="jannyCharDescription" class="scrolling-text"></div>
@@ -1381,7 +1384,7 @@ class JannyBrowseView extends BrowseView {
 
                 <!-- Scenario -->
                 <div class="browse-char-section" id="jannyCharScenarioSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="jannyCharScenario" data-label="Scenario" data-icon="fa-solid fa-theater-masks" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="smart.field.scenario" class="browse-section-title" data-section="jannyCharScenario" data-label="Scenario" data-icon="fa-solid fa-theater-masks" title="Click to expand">
                         <i class="fa-solid fa-theater-masks"></i> Scenario
                     </h3>
                     <div id="jannyCharScenario" class="scrolling-text"></div>
@@ -1389,16 +1392,16 @@ class JannyBrowseView extends BrowseView {
 
                 <!-- Example Dialogs -->
                 <div class="browse-char-section browse-section-collapsed" id="jannyCharExamplesSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="jannyCharExamples" data-label="Example Dialogs" data-icon="fa-solid fa-comments" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="ui.example-dialogs" class="browse-section-title" data-section="jannyCharExamples" data-label="Example Dialogs" data-icon="fa-solid fa-comments" title="Click to expand">
                         <i class="fa-solid fa-comments"></i> Example Dialogs
-                        <span class="browse-section-inline-toggle" title="Toggle inline"><i class="fa-solid fa-chevron-down"></i></span>
+                        <span data-cl-i18n-title="ui.toggle-inline" class="browse-section-inline-toggle" title="Toggle inline"><i class="fa-solid fa-chevron-down"></i></span>
                     </h3>
                     <div id="jannyCharExamples" class="scrolling-text"></div>
                 </div>
 
                 <!-- First Message -->
                 <div class="browse-char-section" id="jannyCharFirstMsgSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="jannyCharFirstMsg" data-label="First Message" data-icon="fa-solid fa-message" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="ui.first-message" class="browse-section-title" data-section="jannyCharFirstMsg" data-label="First Message" data-icon="fa-solid fa-message" title="Click to expand">
                         <i class="fa-solid fa-message"></i> First Message
                     </h3>
                     <div id="jannyCharFirstMsg" class="scrolling-text first-message-preview"></div>

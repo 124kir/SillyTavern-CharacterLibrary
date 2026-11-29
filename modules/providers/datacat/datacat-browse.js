@@ -1,3 +1,6 @@
+import { t as clLocaleLabel } from '../../i18n.js';
+import { markupText as clLocaleMarkup } from '../../i18n.js';
+import { t as clLocaleText } from '../../i18n.js';
 import { attachLocalComparison, onlineCard, reviewOnlineImport } from '../smart-import.js';
 ﻿// DatacatBrowseView -- DataCat browse/search UI for the Online tab
 //
@@ -233,7 +236,7 @@ function createDatacatCard(hit) {
 
     const badges = [];
     if (inLibrary) {
-        badges.push('<span class="browse-feature-badge in-library" title="In Your Library"><i class="fa-solid fa-check"></i></span>');
+        badges.push('<span data-cl-i18n-title="ui.in-your-library" class="browse-feature-badge in-library" title="In Your Library"><i class="fa-solid fa-check"></i></span>');
     } else if (possibleMatch) {
         badges.push(`<span class="browse-feature-badge possible-library pl-${possibleTier.tier}" title="${possibleTier.tooltip}"><i class="fa-solid fa-check"></i></span>`);
     }
@@ -251,13 +254,13 @@ function createDatacatCard(hit) {
     );
     if (!isSingleSourceMode) {
         if (sourceKind === 'saucepan') {
-            sourceBadges.push('<span class="browse-feature-badge source-saucepan" title="Source: Saucepan">S</span>');
+            sourceBadges.push('<span data-cl-i18n-title="ui.source-saucepan" class="browse-feature-badge source-saucepan" title="Source: Saucepan">S</span>');
         } else if (sourceKind === 'janitor') {
-            sourceBadges.push('<span class="browse-feature-badge source-janitor" title="Source: JanitorAI">J</span>');
+            sourceBadges.push('<span data-cl-i18n-title="ui.source-janitorai" class="browse-feature-badge source-janitor" title="Source: JanitorAI">J</span>');
         }
     }
 
-    const nsfwBadge = isNsfw(hit) ? '<span class="browse-nsfw-badge">NSFW</span>' : '';
+    const nsfwBadge = isNsfw(hit) ? '<span data-cl-i18n-text="ui.nsfw" class="browse-nsfw-badge">NSFW</span>' : '';
 
     const createdDate = getCreatedDate(hit);
     const dateInfo = createdDate ? `<span class="browse-card-date"><i class="fa-solid fa-clock"></i> ${createdDate}</span>` : '';
@@ -270,14 +273,14 @@ function createDatacatCard(hit) {
     let statsHtml;
     if (chatCount || msgCount) {
         statsHtml = `
-            <span class="browse-card-stat" title="Chats"><i class="fa-solid fa-comments"></i> ${formatNumber(chatCount)}</span>
-            <span class="browse-card-stat" title="Messages"><i class="fa-solid fa-envelope"></i> ${formatNumber(msgCount)}</span>
+            <span data-cl-i18n-title="ui.chats" class="browse-card-stat" title="Chats"><i class="fa-solid fa-comments"></i> ${formatNumber(chatCount)}</span>
+            <span data-cl-i18n-title="ui.messages" class="browse-card-stat" title="Messages"><i class="fa-solid fa-envelope"></i> ${formatNumber(msgCount)}</span>
         `;
     } else if (totalTokens) {
         const scorerTotal = hit.scorerBaseTotal;
-        statsHtml = `<span class="browse-card-stat" title="Total Tokens"><i class="fa-solid fa-text-width"></i> ${formatNumber(totalTokens)}</span>`;
+        statsHtml = `<span data-cl-i18n-title="ui.total-tokens" class="browse-card-stat" title="Total Tokens"><i class="fa-solid fa-text-width"></i> ${formatNumber(totalTokens)}</span>`;
         if (scorerTotal != null && scorerTotal > 0) {
-            statsHtml += `<span class="browse-card-stat" title="Quality Score"><i class="fa-solid fa-star"></i> ${Math.round(scorerTotal)}</span>`;
+            statsHtml += `<span data-cl-i18n-title="ui.quality-score-350ac998" class="browse-card-stat" title="Quality Score"><i class="fa-solid fa-star"></i> ${Math.round(scorerTotal)}</span>`;
         }
     } else {
         statsHtml = '';
@@ -295,7 +298,7 @@ function createDatacatCard(hit) {
             </div>
             <div class="browse-card-body">
                 <div class="browse-card-name">${escapeHtml(name)}</div>
-                ${creatorName ? `<span class="browse-card-creator-link" data-creator-id="${escapeHtml(getCreatorId(hit))}" data-author="${escapeHtml(creatorName)}" title="Click to see all characters by ${escapeHtml(creatorName)}">${escapeHtml(creatorName)}</span>` : ''}
+                ${creatorName ? `<span class="browse-card-creator-link" data-creator-id="${escapeHtml(getCreatorId(hit))}" data-author="${escapeHtml(creatorName)}" title="${clLocaleMarkup("ui.click-to-see-all-characters-by-adeb0408", [(escapeHtml(creatorName))])}">${escapeHtml(creatorName)}</span>` : ''}
                 <div class="browse-card-tags">
                     ${tags.map(t => `<span class="browse-card-tag" title="${escapeHtml(t)}">${escapeHtml(t)}</span>`).join('')}
                 </div>
@@ -419,7 +422,7 @@ async function loadCharacters(append = false) {
 
     if (loadMoreBtn) {
         loadMoreBtn.disabled = true;
-        loadMoreBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Loading...';
+        loadMoreBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.loading", []) + "");
     }
 
     try {
@@ -617,7 +620,7 @@ async function loadCharacters(append = false) {
         const isHampterTokenExpired = err?.code === 'HAMPTER_TOKEN_EXPIRED' && isHampterSortMode(datacatSortMode);
         const isInlineNotice = isHampterBlocked || isHampterLoginGated || isHampterTokenExpired;
         if (!isInlineNotice) {
-            showToast(`DataCat load failed: ${err.message}`, 'error');
+            showToast(clLocaleText("ui.datacat-load-failed-a3f17968", { p0: (err.message) }), 'error');
         }
         if (isHampterTokenExpired) {
             // Stale JanitorAI token: stop cleanly on load-more, prompt a re-paste on a fresh load.
@@ -627,7 +630,7 @@ async function loadCharacters(append = false) {
                 datacatHasMore = false;
                 updateLoadMore();
             }
-            showToast('Your JanitorAI session expired. Re-paste your token in Settings to keep browsing these sorts.', 'warning', 8000);
+            showToast(clLocaleText("ui.your-janitorai-session-expired-re-paste-fef30c01"), 'warning', 8000);
             if (append) return;
         }
         if (isHampterLoginGated && append) {
@@ -636,15 +639,15 @@ async function loadCharacters(append = false) {
             hampterTotalPages = hampterCurrentPage;
             datacatHasMore = false;
             updateLoadMore();
-            showToast('JanitorAI serves only the first page of this sort without a login. Add your JanitorAI token in Settings for more.', 'info', 7000);
+            showToast(clLocaleText("ui.janitorai-serves-only-the-first-page-1423aa81"), 'info', 7000);
             return;
         }
         if (isHampterBlocked && append) {
             // Cloudflare block; roll the page back so the next Load More refetches it.
             hampterCurrentPage = Math.max(1, hampterCurrentPage - 1);
             showToast(isJanitorBridgeAvailable()
-                ? 'Cloudflare blocked this page load. Your janitorai.com Cloudflare pass is missing or expired: open janitorai.com in this browser, let it load, then retry.'
-                : 'Cloudflare blocked this page load. Install the companion userscript for reliable access to these sorts.', 'warning', 6000);
+                ? clLocaleText("ui.cloudflare-blocked-this-page-load-your-2ec9f20b")
+                : clLocaleText("ui.cloudflare-blocked-this-page-load-install-28f222f8"), 'warning', 6000);
             return;
         }
         if (!append && grid) {
@@ -653,11 +656,11 @@ async function loadCharacters(append = false) {
                 grid.innerHTML = `
                     <div style="grid-column: 1 / -1; padding: 40px; text-align: center; color: var(--text-muted); max-width: 560px; margin: 0 auto;">
                         <i class="fa-solid fa-user-lock" style="font-size: 2rem; color: #f5a623;"></i>
-                        <p style="margin-top: 12px; color: var(--text-primary);"><strong>${expired ? 'Your JanitorAI session expired' : 'JanitorAI requires an account for this request'}</strong></p>
+                        <p style="margin-top: 12px; color: var(--text-primary);"><strong>${expired ? clLocaleMarkup("ui.your-janitorai-session-expired-7f60400c", []) : clLocaleMarkup("ui.janitorai-requires-an-account-for-2e0dfb2c", [])}</strong></p>
                         <p style="margin-top: 8px;">${expired
-                            ? 'JanitorAI tokens last about 3 hours. Re-copy the sb-...-auth-token cookie and paste it under Settings &rarr; Online &rarr; DataCat.'
-                            : 'The Hampter sorts show the first page without a login. Paste your JanitorAI token under Settings &rarr; Online &rarr; DataCat to browse further, or use the MeiliSearch sort orders, which need no login.'}</p>
-                        <button class="glass-btn" style="margin-top: 12px;" id="datacatRetryBtn">
+                            ? clLocaleMarkup("ui.janitorai-tokens-last-about-3-a7a94954", [])
+                            : clLocaleMarkup("ui.the-hampter-sorts-show-the-973d6030", [])}</p>
+                        <button data-cl-i18n-text="ui.retry" class="glass-btn" style="margin-top: 12px;" id="datacatRetryBtn">
                             <i class="fa-solid fa-redo"></i> Retry
                         </button>
                     </div>
@@ -669,12 +672,12 @@ async function loadCharacters(append = false) {
                 grid.innerHTML = `
                     <div style="grid-column: 1 / -1; padding: 40px; text-align: center; color: var(--text-muted); max-width: 560px; margin: 0 auto;">
                         <i class="fa-solid fa-shield-halved" style="font-size: 2rem; color: #f5a623;"></i>
-                        <p style="margin-top: 12px; color: var(--text-primary);"><strong>Cloudflare blocked this request</strong></p>
+                        <p style="margin-top: 12px; color: var(--text-primary);"><strong data-cl-i18n-text="ui.cloudflare-blocked-this-request-35d20588">Cloudflare blocked this request</strong></p>
                         <p style="margin-top: 8px;">${bridgeUp
-                            ? 'The userscript is connected, but the browser\'s Cloudflare pass for janitorai.com is missing or has expired. Open <a href="https://janitorai.com" target="_blank" rel="noopener" style="color: var(--accent);">janitorai.com</a>, let the page fully load, then retry here. The other JanitorAI sort orders (MeiliSearch) always work.'
-                            : 'JanitorAI\'s Hampter sort orders sit behind Cloudflare, which blocked this load. Direct access is unreliable; the companion <strong>userscript</strong> makes it dependable. The other JanitorAI sort orders (MeiliSearch) always work.'}</p>
-                        ${bridgeUp ? '' : '<p style="margin-top: 12px;"><a href="#" id="datacatHampterHelpLink" style="color: var(--accent);">How to set up the userscript &rarr;</a></p>'}
-                        <button class="glass-btn" style="margin-top: 12px;" id="datacatRetryBtn">
+                            ? clLocaleMarkup("ui.the-userscript-is-connected-but-3cf7a483", ["<a href=\"https://janitorai.com\" target=\"_blank\" rel=\"noopener\" style=\"color: var(--accent);\">janitorai.com</a>"])
+                            : clLocaleMarkup("ui.janitorai-s-hampter-sort-orders-a2d1166d", [`<strong data-cl-i18n-text="ui.userscript-name">userscript</strong>`])}</p>
+                        ${bridgeUp ? '' : "<p style=\"margin-top: 12px;\"><a data-cl-i18n-text=\"ui.how-to-set-up-the-userscript-1c453f1a\" href=\"#\" id=\"datacatHampterHelpLink\" style=\"color: var(--accent);\">How to set up the userscript &rarr;</a></p>"}
+                        <button data-cl-i18n-text="ui.retry" class="glass-btn" style="margin-top: 12px;" id="datacatRetryBtn">
                             <i class="fa-solid fa-redo"></i> Retry
                         </button>
                     </div>
@@ -683,7 +686,7 @@ async function loadCharacters(append = false) {
                 renderBrowseError(grid, {
                     provider: 'datacat',
                     error: err,
-                    message: `Load failed: ${err.message}`,
+                    message: clLocaleText("ui.load-failed-3d24a10f", { p0: (err.message) }),
                     view: `browse/${datacatSortMode}`,
                     flags: { nsfw: datacatNsfwEnabled },
                     retry: () => loadCharacters(false),
@@ -701,7 +704,7 @@ async function loadCharacters(append = false) {
             datacatIsLoading = false;
             if (loadMoreBtn) {
                 loadMoreBtn.disabled = false;
-                loadMoreBtn.innerHTML = '<i class="fa-solid fa-plus"></i> Load More';
+                loadMoreBtn.innerHTML = ("<i class=\"fa-solid fa-plus\"></i>" + " " + clLocaleMarkup("ui.load-more", []) + "");
             }
         }
     }
@@ -731,11 +734,11 @@ async function loadFacetedTags() {
     if (datacatTagsLoaded || datacatTagsLoading) return;
     datacatTagsLoading = true;
     const container = document.getElementById('datacatTagsList');
-    if (container) container.innerHTML = '<div class="browse-tags-loading"><i class="fa-solid fa-spinner fa-spin"></i> Loading tags...</div>';
+    if (container) container.innerHTML = '<div data-cl-i18n-text="ui.loading-tags" class="browse-tags-loading"><i class="fa-solid fa-spinner fa-spin"></i> Loading tags...</div>';
     try {
         const data = await fetchFacetedTags({ activeTagIds: [...datacatActiveTagIds] });
         if (!data) {
-            if (container) container.innerHTML = '<div class="browse-tags-empty">Failed to load tags</div>';
+            if (container) container.innerHTML = '<div data-cl-i18n-text="ui.failed-to-load-tags" class="browse-tags-empty">Failed to load tags</div>';
             return;
         }
         datacatTagGroups = data.groups || [];
@@ -745,7 +748,7 @@ async function loadFacetedTags() {
         debugLog('[DatacatBrowse] Faceted tags loaded:', datacatTagGroups.length, 'groups,', datacatTags.length, 'tags');
     } catch (e) {
         console.error('[DatacatBrowse] Failed to load faceted tags:', e);
-        if (container) container.innerHTML = '<div class="browse-tags-empty">Failed to load tags</div>';
+        if (container) container.innerHTML = '<div data-cl-i18n-text="ui.failed-to-load-tags" class="browse-tags-empty">Failed to load tags</div>';
     } finally {
         datacatTagsLoading = false;
     }
@@ -767,7 +770,7 @@ function renderTagsList(filter = '') {
     if (!container) return;
 
     if (datacatTags.length === 0) {
-        container.innerHTML = '<div class="browse-tags-empty">No tags available</div>';
+        container.innerHTML = '<div data-cl-i18n-text="ui.no-tags-available" class="browse-tags-empty">No tags available</div>';
         return;
     }
 
@@ -820,12 +823,12 @@ function renderTagsList(filter = '') {
         });
 
     if (!html && ungrouped.length === 0) {
-        container.innerHTML = '<div class="browse-tags-empty">No matching tags</div>';
+        container.innerHTML = '<div data-cl-i18n-text="ui.no-matching-tags" class="browse-tags-empty">No matching tags</div>';
         return;
     }
 
     if (ungrouped.length > 0) {
-        html += '<div class="dropdown-section-title">All Tags</div>';
+        html += "<div data-cl-i18n-text=\"ui.all-tags-53e1c8c8\" class=\"dropdown-section-title\">All Tags</div>";
     }
     container.innerHTML = html;
 
@@ -875,11 +878,11 @@ function cycleTagState(btn, active) {
     if (active) {
         btn.classList.add('state-include');
         btn.innerHTML = '<i class="fa-solid fa-plus"></i>';
-        btn.title = 'Active: click to remove';
+        btn.title = clLocaleText("ui.active-click-to-remove-b41d6b92");
     } else {
         btn.classList.add('state-neutral');
         btn.innerHTML = '';
-        btn.title = 'Click to filter';
+        btn.title = clLocaleText("ui.click-to-filter-2dddef49");
     }
 }
 
@@ -896,7 +899,7 @@ function updateTagsButton() {
         if (label) label.innerHTML = `Tags <span class="tag-count">(${count})</span>`;
     } else {
         btn.classList.remove('has-filters');
-        if (label) label.textContent = 'Tags';
+        if (label) label.textContent = clLocaleText("ui.tags");
     }
 }
 
@@ -949,7 +952,7 @@ function renderJannyTagsList(filter = '') {
         : JANNY_ALL_TAGS;
 
     if (filtered.length === 0) {
-        container.innerHTML = '<div class="browse-tags-empty">No matching tags</div>';
+        container.innerHTML = '<div data-cl-i18n-text="ui.no-matching-tags" class="browse-tags-empty">No matching tags</div>';
         return;
     }
 
@@ -990,17 +993,17 @@ function renderJannyTagsList(filter = '') {
 // ========================================
 
 const FRESH_SORT_LABELS = [
-    { value: 'fresh', label: '🌟 Freshest' },
-    { value: 'score', label: '⭐ Score' },
-    { value: 'chat_count', label: '💬 Chat Count' },
-    { value: 'messages_per_chat', label: '📊 MSG/Chat' },
-    { value: 'first_published', label: '📅 First Published' },
+    { value: 'fresh', get label() { return clLocaleLabel("ui.freshest-6d697a5a"); } },
+    { value: 'score', get label() { return clLocaleLabel("ui.score-ea5b1d31"); } },
+    { value: 'chat_count', get label() { return clLocaleLabel("ui.chat-count-15d26108"); } },
+    { value: 'messages_per_chat', get label() { return clLocaleLabel("ui.msg-chat-c8cad2fb"); } },
+    { value: 'first_published', get label() { return clLocaleLabel("ui.first-published-40833f39"); } },
 ];
 
 const CREATOR_SORT_OPTIONS = [
-    { value: 'chat_count', label: '💬 Most Messages' },
-    { value: 'newest', label: '🆕 Newest' },
-    { value: 'oldest', label: '🕐 Oldest' },
+    { value: 'chat_count', get label() { return clLocaleLabel("ui.most-messages-14f38601"); } },
+    { value: 'newest', get label() { return clLocaleLabel("ui.newest-687de836"); } },
+    { value: 'oldest', get label() { return clLocaleLabel("ui.oldest-0cd893d5"); } },
 ];
 
 function isJannySortMode(mode) {
@@ -1021,19 +1024,19 @@ function parseSortMode(mode) {
 }
 
 const JANNY_SORT_OPTIONS = [
-    { value: 'janny_newest', label: '🆕 Newest' },
-    { value: 'janny_oldest', label: '🕐 Oldest' },
-    { value: 'janny_tokens_desc', label: '📊 Most Tokens' },
-    { value: 'janny_tokens_asc', label: '📊 Least Tokens' },
-    { value: 'janny_relevant', label: '🔍 Relevance' },
+    { value: 'janny_newest', get label() { return clLocaleLabel("ui.newest-687de836"); } },
+    { value: 'janny_oldest', get label() { return clLocaleLabel("ui.oldest-0cd893d5"); } },
+    { value: 'janny_tokens_desc', get label() { return clLocaleLabel("ui.most-tokens-654c6052"); } },
+    { value: 'janny_tokens_asc', get label() { return clLocaleLabel("ui.least-tokens-7fb71882"); } },
+    { value: 'janny_relevant', get label() { return clLocaleLabel("ui.relevance-902b2ccd"); } },
 ];
 
 const HAMPTER_SORT_OPTIONS = [
-    { value: 'hampter_latest', label: '🆕 Latest' },
-    { value: 'hampter_trending', label: '🔥 Trending' },
-    { value: 'hampter_trending24', label: '🔥 Trending (24h)' },
-    { value: 'hampter_popular', label: '👑 Popular' },
-    { value: 'hampter_relevance', label: '🔍 Relevance' },
+    { value: 'hampter_latest', get label() { return clLocaleLabel("ui.latest-cc9acf8a"); } },
+    { value: 'hampter_trending', get label() { return clLocaleLabel("ui.trending-7874fd3b"); } },
+    { value: 'hampter_trending24', get label() { return clLocaleLabel("ui.trending-24h-5d419967"); } },
+    { value: 'hampter_popular', get label() { return clLocaleLabel("ui.popular-42e18227"); } },
+    { value: 'hampter_relevance', get label() { return clLocaleLabel("ui.relevance-902b2ccd"); } },
 ];
 
 // Derived from the same lists the dropdown is built from, so a retired sort cannot linger here.
@@ -1047,7 +1050,7 @@ function isKnownSortMode(mode) {
 }
 
 function buildSortOptionsHtml(selected) {
-    let html = `<option value="recent" ${selected === 'recent' ? 'selected' : ''}>🆕 Recent</option>`;
+    let html = `<option data-cl-i18n-text="ui.recent-d3096230" value="recent" ${selected === 'recent' ? 'selected' : ''}>🆕 Recent</option>`;
     html += '<optgroup label="Last 24 Hours">';
     for (const o of FRESH_SORT_LABELS) {
         const val = `${o.value}_24h`;
@@ -1193,7 +1196,7 @@ function clearCreatorFilter() {
 function updateSearchPlaceholder() {
     const input = document.getElementById('datacatSearchInput');
     if (!input) return;
-    input.placeholder = 'Search characters or paste a URL...';
+    input.placeholder = clLocaleText("ui.search-characters-or-paste-a-url-f598d92f");
 }
 
 function doSearch() {
@@ -1307,7 +1310,7 @@ async function performDatacatCreatorSearch() {
     const input = document.getElementById('datacatCreatorSearchInput');
     const query = input?.value.trim();
     if (!query) {
-        showToast('Please enter a creator name or URL', 'warning');
+        showToast(clLocaleText("ui.please-enter-a-creator-name-or-9fcb3c33"), 'warning');
         return;
     }
     input.value = '';
@@ -1372,7 +1375,7 @@ async function performDatacatCreatorSearch() {
     const feedHit = await resolveCreatorFromFeed(query);
     if (feedHit && routeFromHit(feedHit)) return;
 
-    showToast('Creator not found. Try pasting a DataCat creator URL instead.', 'warning');
+    showToast(clLocaleText("ui.creator-not-found-try-pasting-a-5a0953e4"), 'warning');
 }
 
 async function fetchCharacterAndOpenPreview(characterId) {
@@ -1386,11 +1389,11 @@ async function fetchCharacterAndOpenPreview(characterId) {
         if (character) {
             openPreviewModal(character);
         } else {
-            showToast('Character not found on DataCat', 'error');
+            showToast(clLocaleText("ui.character-not-found-on-datacat-b1f7c708"), 'error');
         }
         clearCreatorFilter();
     } catch (e) {
-        showToast(`Failed to look up character: ${e.message}`, 'error');
+        showToast(clLocaleText("ui.failed-to-look-up-character-7358349f", { p0: (e.message) }), 'error');
         clearCreatorFilter();
     }
 }
@@ -1451,21 +1454,21 @@ function showExtractionPanel(charId, originalUrl, source = 'janitor') {
             <div class="datacat-extract-icon">
                 <i class="${cfg.icon}"></i>
             </div>
-            <h3>Character Not on DataCat</h3>
-            <p class="datacat-extract-desc">
-                This ${cfg.notFoundCopy} (<code>${escapeHtml(shortId)}...</code>) hasn't been extracted yet.
+            <h3 data-cl-i18n-text="ui.character-not-on-datacat-33131afc">Character Not on DataCat</h3>
+            <p data-cl-i18n-text="ui.hasn-t-been-extracted-yet-datacat-099e445c" class="datacat-extract-desc">
+                ${clLocaleMarkup("ui.this-a798960d", [(cfg.notFoundCopy)])}<code>${escapeHtml(shortId)}...</code>) hasn't been extracted yet.
                 DataCat can retrieve its definition using a cloud browser instance.
             </p>
-            <p class="datacat-extract-note">
+            <p data-cl-i18n-text="ui.extraction-typically-takes-15-60-seconds-b27b74c5" class="datacat-extract-note">
                 <i class="fa-solid fa-circle-info"></i>
                 Extraction typically takes 15-60 seconds. A public account is used by default.
             </p>
             <div class="datacat-extract-actions">
-                <button id="datacatExtractBtn" class="action-btn primary" data-url="${escapeHtml(sourceUrl)}" data-id="${escapeHtml(charId)}" data-source="${escapeHtml(source)}">
+                <button data-cl-i18n-text="ui.extract-character" id="datacatExtractBtn" class="action-btn primary" data-url="${escapeHtml(sourceUrl)}" data-id="${escapeHtml(charId)}" data-source="${escapeHtml(source)}">
                     <i class="fa-solid fa-cloud-arrow-down"></i> Extract Character
                 </button>
                 <a href="${escapeHtml(sourceUrl)}" target="_blank" class="action-btn secondary">
-                    <i class="fa-solid fa-external-link"></i> View on ${cfg.label}
+                    <i class="fa-solid fa-external-link"></i> ${clLocaleMarkup("ui.view-on-cda3c77d", [(cfg.label)])}
                 </a>
             </div>
             <div id="datacatExtractProgress" class="datacat-extract-progress hidden"></div>
@@ -1486,12 +1489,12 @@ async function startExtraction(janitorUrl, janitorId, source = 'janitor') {
     if (!extractBtn || !progressEl) return;
 
     extractBtn.disabled = true;
-    extractBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Submitting...';
+    extractBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.submitting-4e78055d", []) + "");
     progressEl.classList.remove('hidden');
     progressEl.innerHTML = `
         <div class="datacat-extract-status">
             <i class="fa-solid fa-spinner fa-spin"></i>
-            <span>Submitting extraction request...</span>
+            <span data-cl-i18n-text="ui.submitting-extraction-request-d9e18e8b">Submitting extraction request...</span>
         </div>
     `;
 
@@ -1503,26 +1506,26 @@ async function startExtraction(janitorUrl, janitorId, source = 'janitor') {
         const result = await submitExtraction(janitorUrl, { publicFeed: getSetting('datacatPublicFeed') === true });
 
         if (result.queued || result.started) {
-            extractBtn.innerHTML = '<i class="fa-solid fa-hourglass-half"></i> Extracting...';
+            extractBtn.innerHTML = ("<i class=\"fa-solid fa-hourglass-half\"></i>" + " " + clLocaleMarkup("ui.extracting-f065fc61", []) + "");
             const position = result.queued ? ` (queue position: ${result.queuePosition || 1})` : '';
             updateExtractionProgress('pending', result.queued ? `Queued for extraction${position}` : 'Extraction started, waiting for completion...');
             startExtractionPolling(janitorId, source);
         } else if (result.requiresLogin) {
             extractBtn.disabled = false;
-            extractBtn.innerHTML = '<i class="fa-solid fa-cloud-arrow-down"></i> Extract Character';
+            extractBtn.innerHTML = ("<i class=\"fa-solid fa-cloud-arrow-down\"></i>" + " " + clLocaleMarkup("ui.extract-character", []) + "");
             updateExtractionProgress('error', 'DataCat has no valid session. The extraction service may be temporarily unavailable.');
         } else if (result.error || result.errorCode) {
             extractBtn.disabled = false;
-            extractBtn.innerHTML = '<i class="fa-solid fa-cloud-arrow-down"></i> Retry';
+            extractBtn.innerHTML = ("<i class=\"fa-solid fa-cloud-arrow-down\"></i>" + " " + clLocaleMarkup("ui.retry", []) + "");
             updateExtractionProgress('error', result.message || result.error || 'Extraction failed');
         } else {
             extractBtn.disabled = false;
-            extractBtn.innerHTML = '<i class="fa-solid fa-cloud-arrow-down"></i> Retry';
+            extractBtn.innerHTML = ("<i class=\"fa-solid fa-cloud-arrow-down\"></i>" + " " + clLocaleMarkup("ui.retry", []) + "");
             updateExtractionProgress('error', 'Unexpected response from DataCat');
         }
     } catch (e) {
         extractBtn.disabled = false;
-        extractBtn.innerHTML = '<i class="fa-solid fa-cloud-arrow-down"></i> Retry';
+        extractBtn.innerHTML = ("<i class=\"fa-solid fa-cloud-arrow-down\"></i>" + " " + clLocaleMarkup("ui.retry", []) + "");
         updateExtractionProgress('error', `Failed to submit: ${e.message}`);
     }
 }
@@ -1558,7 +1561,7 @@ function updateExtractionProgress(status, message) {
     }
 
     const elapsed = extractionStartTime ? Math.round((Date.now() - extractionStartTime) / 1000) : 0;
-    const elapsedText = elapsed > 0 && status === 'pending' ? ` <span class="datacat-extract-elapsed">(${elapsed}s)</span>` : '';
+    const elapsedText = elapsed > 0 && status === 'pending' ? ` <span class="datacat-extract-elapsed">${clLocaleMarkup("ui.s-355d0e59", [(elapsed)])}</span>` : '';
 
     progressEl.innerHTML = `
         <div class="datacat-extract-status ${colorClass}">
@@ -1577,7 +1580,7 @@ function startExtractionPolling(janitorId, source = 'janitor') {
         const statusEl = progressEl.querySelector('.datacat-extract-elapsed');
         if (statusEl) {
             const elapsed = Math.round((Date.now() - extractionStartTime) / 1000);
-            statusEl.textContent = `(${elapsed}s)`;
+            statusEl.textContent = clLocaleText("ui.s-355d0e59", { p0: (elapsed) });
         }
     }, 1000);
 
@@ -1605,7 +1608,7 @@ function startExtractionPolling(janitorId, source = 'janitor') {
                     const extractBtn = document.getElementById('datacatExtractBtn');
                     if (extractBtn) {
                         extractBtn.disabled = false;
-                        extractBtn.innerHTML = '<i class="fa-solid fa-cloud-arrow-down"></i> Retry';
+                        extractBtn.innerHTML = ("<i class=\"fa-solid fa-cloud-arrow-down\"></i>" + " " + clLocaleMarkup("ui.retry", []) + "");
                     }
                 }
                 return;
@@ -1686,29 +1689,29 @@ function updateInlineExtractionCTA(state, detail) {
     if (state === 'submitting') {
         cta.classList.add('extracting');
         if (iconWrap) iconWrap.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin datacat-modal-extract-icon"></i>';
-        if (message) message.textContent = 'Submitting extraction request...';
+        if (message) message.textContent = clLocaleText("ui.submitting-extraction-request-d9e18e8b");
         if (hint) hint.textContent = '';
         if (btn) btn.style.display = 'none';
     } else if (state === 'extracting') {
         cta.classList.add('extracting');
         if (iconWrap) iconWrap.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin datacat-modal-extract-icon"></i>';
-        if (message) message.textContent = 'Extraction in progress';
+        if (message) message.textContent = clLocaleText("ui.extraction-in-progress-c15b5fd8");
         if (hint) hint.textContent = detail || '';
         if (btn) btn.style.display = 'none';
     } else if (state === 'progress') {
-        if (message) message.textContent = detail || 'Extracting...';
+        if (message) message.textContent = detail || clLocaleText("ui.extracting-f065fc61");
     } else if (state === 'done') {
         cta.classList.add('success');
         if (iconWrap) iconWrap.innerHTML = '<i class="fa-solid fa-circle-check datacat-modal-extract-icon"></i>';
-        if (message) message.textContent = 'Extraction complete!';
-        if (hint) hint.textContent = 'Loading character...';
+        if (message) message.textContent = clLocaleText("ui.extraction-complete-be12bab5");
+        if (hint) hint.textContent = clLocaleText("ui.loading-character-04962981");
         if (btn) btn.style.display = 'none';
     } else if (state === 'error') {
         cta.classList.add('error');
         if (iconWrap) iconWrap.innerHTML = '<i class="fa-solid fa-triangle-exclamation datacat-modal-extract-icon"></i>';
-        if (message) message.textContent = detail || 'Extraction failed';
-        if (hint) hint.textContent = 'Try again or check back later.';
-        if (btn) { btn.disabled = false; btn.style.display = ''; btn.innerHTML = '<i class="fa-solid fa-cloud-arrow-down"></i> Retry'; }
+        if (message) message.textContent = detail || clLocaleText("ui.extraction-failed-eac14eb0");
+        if (hint) hint.textContent = clLocaleText("ui.try-again-or-check-back-later-37f31c9b");
+        if (btn) { btn.disabled = false; btn.style.display = ''; btn.innerHTML = ("<i class=\"fa-solid fa-cloud-arrow-down\"></i>" + " " + clLocaleMarkup("ui.retry", []) + ""); }
     }
 }
 
@@ -1720,7 +1723,7 @@ async function startModalExtraction(charId, source = 'janitor') {
     const sourceUrl = `${cfg.urlBase}${charId}`;
 
     importBtn.disabled = true;
-    importBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Submitting...';
+    importBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.submitting-4e78055d", []) + "");
     updateInlineExtractionCTA('submitting');
 
     extractionTargetUrl = sourceUrl;
@@ -1731,26 +1734,26 @@ async function startModalExtraction(charId, source = 'janitor') {
         const result = await submitExtraction(sourceUrl, { publicFeed: getSetting('datacatPublicFeed') === true });
 
         if (result.queued || result.started) {
-            importBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Extracting...';
+            importBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.extracting-f065fc61", []) + "");
             const position = result.queued ? ` (${result.queuePosition || 1})` : '';
             updateInlineExtractionCTA('extracting', position.trim() ? `Queue position${position}` : '');
             startModalExtractionPolling(charId, source);
         } else if (result.requiresLogin) {
             importBtn.disabled = false;
-            importBtn.innerHTML = '<i class="fa-solid fa-cloud-arrow-down"></i> Extract';
+            importBtn.innerHTML = ("<i class=\"fa-solid fa-cloud-arrow-down\"></i>" + " " + clLocaleMarkup("ui.extract-7c8c252c", []) + "");
             updateInlineExtractionCTA('error', 'Session unavailable');
-            showToast('DataCat has no valid session. The extraction service may be temporarily unavailable.', 'error');
+            showToast(clLocaleText("ui.datacat-has-no-valid-session-the-06bef724"), 'error');
         } else {
             importBtn.disabled = false;
-            importBtn.innerHTML = '<i class="fa-solid fa-cloud-arrow-down"></i> Retry';
+            importBtn.innerHTML = ("<i class=\"fa-solid fa-cloud-arrow-down\"></i>" + " " + clLocaleMarkup("ui.retry", []) + "");
             updateInlineExtractionCTA('error', result.message || result.error || 'Extraction failed');
-            showToast(result.message || result.error || 'Extraction failed', 'error');
+            showToast(result.message || result.error || clLocaleText("ui.extraction-failed-eac14eb0"), 'error');
         }
     } catch (e) {
         importBtn.disabled = false;
-        importBtn.innerHTML = '<i class="fa-solid fa-cloud-arrow-down"></i> Retry';
+        importBtn.innerHTML = ("<i class=\"fa-solid fa-cloud-arrow-down\"></i>" + " " + clLocaleMarkup("ui.retry", []) + "");
         updateInlineExtractionCTA('error', e.message);
-        showToast(`Failed to submit extraction: ${e.message}`, 'error');
+        showToast(clLocaleText("ui.failed-to-submit-extraction-506d7e6d", { p0: (e.message) }), 'error');
     }
 }
 
@@ -1784,9 +1787,9 @@ function startModalExtractionPolling(charId, source = 'janitor') {
                 clearExtractionState();
 
                 if (completedEntry.success !== false && completedEntry.status !== 'error') {
-                    if (importBtn) importBtn.innerHTML = '<i class="fa-solid fa-check-circle"></i> Done! Loading...';
+                    if (importBtn) importBtn.innerHTML = ("<i class=\"fa-solid fa-check-circle\"></i>" + " " + clLocaleMarkup("ui.done-loading-17644244", []) + "");
                     updateInlineExtractionCTA('done');
-                    showToast('Extraction complete! Loading character...', 'success');
+                    showToast(clLocaleText("ui.extraction-complete-loading-character-64d8d8a6"), 'success');
                     await new Promise(r => setTimeout(r, 1000));
                     try {
                         const character = await fetchDatacatCharacter(charId, source);
@@ -1802,13 +1805,13 @@ function startModalExtractionPolling(charId, source = 'janitor') {
                             openPreviewModal(retry);
                             return;
                         }
-                        showToast('Character extracted but not yet available. Try searching again.', 'warning');
+                        showToast(clLocaleText("ui.character-extracted-but-not-yet-available-106dab37"), 'warning');
                     } catch (e) {
-                        showToast(`Extracted but failed to load: ${e.message}`, 'error');
+                        showToast(clLocaleText("ui.extracted-but-failed-to-load-491ae525", { p0: (e.message) }), 'error');
                     }
                     if (importBtn) {
                         importBtn.disabled = false;
-                        importBtn.innerHTML = '<i class="fa-solid fa-cloud-arrow-down"></i> Retry';
+                        importBtn.innerHTML = ("<i class=\"fa-solid fa-cloud-arrow-down\"></i>" + " " + clLocaleMarkup("ui.retry", []) + "");
                     }
                     updateInlineExtractionCTA('error', 'Extracted but failed to load');
                 } else {
@@ -1816,7 +1819,7 @@ function startModalExtractionPolling(charId, source = 'janitor') {
                     showToast(errMsg, 'error');
                     if (importBtn) {
                         importBtn.disabled = false;
-                        importBtn.innerHTML = '<i class="fa-solid fa-cloud-arrow-down"></i> Retry';
+                        importBtn.innerHTML = ("<i class=\"fa-solid fa-cloud-arrow-down\"></i>" + " " + clLocaleMarkup("ui.retry", []) + "");
                     }
                     updateInlineExtractionCTA('error', errMsg);
                 }
@@ -1868,7 +1871,7 @@ function followCreator(creatorId, creatorName, source = 'datacat') {
     datacatFollowedCreators.push({ id: creatorId, name: creatorName || creatorId, source });
     saveFollowedCreators();
     updateFollowButton(creatorId, source);
-    showToast(`Followed ${creatorName || 'creator'}`, 'success');
+    showToast(clLocaleText("ui.followed-94cdcc57", { p0: (creatorName || 'creator') }), 'success');
 }
 
 function unfollowCreator(creatorId, source = 'datacat') {
@@ -1878,7 +1881,7 @@ function unfollowCreator(creatorId, source = 'datacat') {
     datacatFollowedCreators.splice(idx, 1);
     saveFollowedCreators();
     updateFollowButton(creatorId, source);
-    showToast(`Unfollowed ${name || 'creator'}`, 'info');
+    showToast(clLocaleText("ui.unfollowed-c5acf82c", { p0: (name || 'creator') }), 'info');
 }
 
 function updateFollowButton(creatorId, source = datacatCreatorSource) {
@@ -1890,12 +1893,12 @@ function updateFollowButton(creatorId, source = datacatCreatorSource) {
 
     if (isCreatorFollowed(creatorId, source)) {
         btn.classList.add('active');
-        btn.innerHTML = '<i class="fa-solid fa-heart"></i> <span>Following</span>';
-        btn.title = 'Unfollow this creator';
+        btn.innerHTML = '<i class="fa-solid fa-heart"></i> <span data-cl-i18n-text="ui.following">Following</span>';
+        btn.title = clLocaleText("ui.unfollow-this-creator-c88cabaf");
     } else {
         btn.classList.remove('active');
-        btn.innerHTML = '<i class="fa-regular fa-heart"></i> <span>Follow</span>';
-        btn.title = 'Follow this creator';
+        btn.innerHTML = '<i class="fa-regular fa-heart"></i> <span data-cl-i18n-text="ui.follow">Follow</span>';
+        btn.title = clLocaleText("ui.follow-this-creator-2ab623c0");
     }
     btn.style.display = '';
 }
@@ -2050,7 +2053,7 @@ async function loadFollowingCharacters(forceRefresh = false) {
             renderBrowseError(grid, {
                 provider: 'datacat',
                 error: err,
-                title: 'Error loading timeline',
+                title: clLocaleText("ui.error-loading-timeline-4161029a"),
                 view: 'timeline',
                 flags: { nsfw: datacatNsfwEnabled },
                 retry: () => loadFollowingCharacters(true),
@@ -2069,16 +2072,16 @@ function renderFollowingEmpty(reason) {
         grid.innerHTML = `
             <div class="chub-timeline-empty">
                 <i class="fa-solid fa-user-plus"></i>
-                <h3>No Followed Creators</h3>
-                <p>Browse characters and follow creators from their banner to see their characters here.</p>
+                <h3 data-cl-i18n-text="ui.no-followed-creators-2">No Followed Creators</h3>
+                <p data-cl-i18n-text="ui.browse-characters-and-follow-creators-from-93c35e8d">Browse characters and follow creators from their banner to see their characters here.</p>
             </div>
         `;
     } else {
         grid.innerHTML = `
             <div class="chub-timeline-empty">
                 <i class="fa-solid fa-inbox"></i>
-                <h3>No Characters Yet</h3>
-                <p>Creators you follow haven't posted characters yet.</p>
+                <h3 data-cl-i18n-text="ui.no-characters-yet">No Characters Yet</h3>
+                <p data-cl-i18n-text="ui.creators-you-follow-haven-t-posted-18acf835">Creators you follow haven't posted characters yet.</p>
             </div>
         `;
     }
@@ -2175,8 +2178,8 @@ function renderFollowing(append = false) {
         grid.innerHTML = `
             <div class="chub-timeline-empty">
                 <i class="fa-solid fa-filter"></i>
-                <h3>No Matching Characters</h3>
-                <p>No characters match your current NSFW filter setting.</p>
+                <h3 data-cl-i18n-text="ui.no-matching-characters">No Matching Characters</h3>
+                <p data-cl-i18n-text="ui.no-characters-match-your-current-nsfw-e9ba3b64">No characters match your current NSFW filter setting.</p>
             </div>
         `;
         datacatBrowseView.updateLoadMoreVisibility('datacatFollowingLoadMore', false, false);
@@ -2252,10 +2255,10 @@ function openPreviewModal(hit) {
     if (openBtn) {
         if (getSourceKind(hit) === 'saucepan') {
             openBtn.href = `https://saucepan.ai/companion/${charId}`;
-            openBtn.title = 'Open on Saucepan';
+            openBtn.title = clLocaleText("ui.open-on-saucepan");
         } else {
             openBtn.href = `${DATACAT_API_BASE}/characters/${charId}`;
-            openBtn.title = 'Open on DataCat';
+            openBtn.title = clLocaleText("ui.open-on-datacat");
         }
     }
 
@@ -2329,12 +2332,12 @@ function openPreviewModal(hit) {
     delete importBtn.dataset.extractId;
     delete importBtn.dataset.extractPhase;
     if (inLibrary) {
-        importBtn.innerHTML = '<i class="fa-solid fa-check"></i> In Library';
+        importBtn.innerHTML = ("<i class=\"fa-solid fa-check\"></i>" + " " + clLocaleMarkup("ui.in-library-c6672811", []) + "");
         importBtn.classList.add('secondary');
         importBtn.classList.remove('primary', 'warning');
         importBtn.disabled = false;
     } else {
-        importBtn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> Loading...';
+        importBtn.innerHTML = ("<i class=\"fa-solid fa-circle-notch fa-spin\"></i>" + " " + clLocaleMarkup("ui.loading", []) + "");
         importBtn.classList.remove('primary', 'secondary', 'warning');
         importBtn.classList.add('secondary');
         importBtn.disabled = true;
@@ -2366,8 +2369,8 @@ async function fetchAndPopulateDetails(hit, token) {
             <div class="datacat-modal-locked-banner">
                 <i class="fa-solid fa-lock"></i>
                 <div>
-                    <strong>Locked Definition</strong>
-                    <p>This Saucepan companion's definition is not publicly available. Extraction may not retrieve the full character body.</p>
+                    <strong data-cl-i18n-text="ui.locked-definition-d8566613">Locked Definition</strong>
+                    <p data-cl-i18n-text="ui.this-saucepan-companion-s-definition-is-6864d11f">This Saucepan companion's definition is not publicly available. Extraction may not retrieve the full character body.</p>
                 </div>
             </div>
         `;
@@ -2418,7 +2421,7 @@ async function fetchAndPopulateDetails(hit, token) {
         const importBtn = document.getElementById('datacatImportBtn');
         if (importBtn) {
             importBtn.disabled = false;
-            importBtn.innerHTML = '<i class="fa-solid fa-cloud-arrow-down"></i> Extract';
+            importBtn.innerHTML = ("<i class=\"fa-solid fa-cloud-arrow-down\"></i>" + " " + clLocaleMarkup("ui.extract-7c8c252c", []) + "");
             importBtn.classList.remove('primary', 'secondary', 'warning');
             importBtn.classList.add('primary');
             importBtn.dataset.extractId = charId;
@@ -2611,18 +2614,18 @@ async function fetchAndPopulateDetails(hit, token) {
         if (importBtn && !importBtn.dataset.extractId) {
             const inLibrary = isCharInLocalLibrary(hit);
             if (inLibrary) {
-                importBtn.innerHTML = '<i class="fa-solid fa-check"></i> In Library';
+                importBtn.innerHTML = ("<i class=\"fa-solid fa-check\"></i>" + " " + clLocaleMarkup("ui.in-library-c6672811", []) + "");
                 importBtn.classList.add('secondary');
                 importBtn.classList.remove('primary', 'warning');
             } else {
                 const creatorName = character.creator_name || character.creatorName || hit.creator_name || '';
                 const possibleMatch = view.isCharPossibleMatch(name, creatorName);
                 if (possibleMatch) {
-                    importBtn.innerHTML = '<i class="fa-solid fa-download"></i> Import (Possible Match)';
+                    importBtn.innerHTML = ("<i class=\"fa-solid fa-download\"></i>" + " " + clLocaleMarkup("ui.import-possible-match-6c8c9a87", []) + "");
                     importBtn.classList.add('warning');
                     importBtn.classList.remove('primary', 'secondary');
                 } else {
-                    importBtn.innerHTML = '<i class="fa-solid fa-download"></i> Import';
+                    importBtn.innerHTML = ("<i class=\"fa-solid fa-download\"></i>" + " " + clLocaleMarkup("ui.import", []) + "");
                     importBtn.classList.add('primary');
                     importBtn.classList.remove('secondary', 'warning');
                 }
@@ -2739,7 +2742,7 @@ function renderDatacatLorebooks(scripts) {
         stat.style.display = 'flex';
         const label = lorebooks.length === 1 ? 'lorebook' : 'lorebooks';
         stat.innerHTML = `<i class="fa-solid fa-book"></i> <span id="datacatCharLorebookCount">${lorebooks.length}</span> ${label}`;
-        stat.title = noneDownloadable || `Public lorebooks are downloaded as embedded character_book.`;
+        stat.title = noneDownloadable || clLocaleText("ui.public-lorebooks-are-downloaded-as-f553fb7a");
     }
     if (countEl) countEl.textContent = `(${lorebooks.length})`;
 
@@ -2757,13 +2760,13 @@ function renderDatacatLorebooks(scripts) {
     section.style.display = 'block';
     listEl.innerHTML = lorebooks.map(s => {
         const title = escapeHtml(s.title || 'Untitled lorebook');
-        const author = s.user_name ? `<span class="datacat-lorebook-author">by @${escapeHtml(s.user_name)}</span>` : '';
+        const author = s.user_name ? `<span class="datacat-lorebook-author">${clLocaleMarkup("ui.by-7e9c3142", [(escapeHtml(s.user_name))])}</span>` : '';
         const desc = (s.description || '').trim();
         const descHtml = desc ? `<div class="datacat-lorebook-desc">${escapeHtml(desc)}</div>` : '';
         const visibility = s.is_public === false
-            ? '<span class="datacat-lorebook-meta-item datacat-lorebook-private" title="Not publicly browsable on DataCat"><i class="fa-solid fa-lock"></i> Private</span>'
+            ? "<span data-cl-i18n-text=\"ui.private-04d9f223\" data-cl-i18n-title=\"ui.not-publicly-browsable-on-datacat\" class=\"datacat-lorebook-meta-item datacat-lorebook-private\" title=\"Not publicly browsable on DataCat\"><i class=\"fa-solid fa-lock\"></i> Private</span>"
             : (s.is_code_public === false
-                ? '<span class="datacat-lorebook-meta-item datacat-lorebook-private" title="Entries are hidden by the creator; the lorebook cannot be downloaded"><i class="fa-solid fa-lock"></i> Content locked</span>'
+                ? "<span data-cl-i18n-title=\"ui.entries-are-hidden-by-the-creator-a1bc76c4\" data-cl-i18n-text=\"ui.content-locked-1e28611e\" class=\"datacat-lorebook-meta-item datacat-lorebook-private\" title=\"Entries are hidden by the creator; the lorebook cannot be downloaded\"><i class=\"fa-solid fa-lock\"></i> Content locked</span>"
                 : '');
         const meta = visibility ? `<div class="datacat-lorebook-meta">${visibility}</div>` : '';
         return `
@@ -2884,7 +2887,7 @@ async function importCharacter(charData) {
     const importBtn = document.getElementById('datacatImportBtn');
     if (importBtn) {
         importBtn.disabled = true;
-        importBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Checking...';
+        importBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.checking", []) + "");
     }
 
     try {
@@ -2897,10 +2900,10 @@ async function importCharacter(charData) {
 
         const character = charData._fullCharacter;
         if (!character) {
-            showToast('Character definition not available. Try extracting first.', 'warning');
+            showToast(clLocaleText("ui.character-definition-not-available-try-extracting-696a8527"), 'warning');
             if (importBtn) {
                 importBtn.disabled = false;
-                importBtn.innerHTML = '<i class="fa-solid fa-download"></i> Import';
+                importBtn.innerHTML = ("<i class=\"fa-solid fa-download\"></i>" + " " + clLocaleMarkup("ui.import", []) + "");
             }
             return;
         }
@@ -2909,7 +2912,7 @@ async function importCharacter(charData) {
 
         if (!await reviewOnlineImport(onlineCard('datacat', charId, { name:charName, creator:charCreator }, { avatarUrl:resolveDatacatAvatarUrl(character) || resolveDatacatAvatarUrl(charData), metadata:{ sourceKind:character.sourceKind || character.source_kind } }))) return;
 
-        if (importBtn) importBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Importing...';
+        if (importBtn) importBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.importing-89a91ff8", []) + "");
 
         const result = await provider.importCharacter(charId, character);
         if (!result.success) throw new Error(result.error || 'Import failed');
@@ -2955,10 +2958,10 @@ async function importCharacter(charData) {
 
     } catch (err) {
         console.error('[DatacatBrowse] Import failed:', err);
-        showToast(`Import failed: ${err.message}`, 'error');
+        showToast(clLocaleText("ui.import-failed-6b6cfa63", { p0: (err.message) }), 'error');
         if (importBtn) {
             importBtn.disabled = false;
-            importBtn.innerHTML = '<i class="fa-solid fa-download"></i> Import';
+            importBtn.innerHTML = ("<i class=\"fa-solid fa-download\"></i>" + " " + clLocaleMarkup("ui.import", []) + "");
         }
     }
 }
@@ -2984,7 +2987,7 @@ function markCardAsImported(charId) {
         if (badgesEl) {
             badgesEl.querySelector('.possible-library')?.remove();
             if (!badgesEl.querySelector('.in-library')) {
-                badgesEl.insertAdjacentHTML('afterbegin', '<span class="browse-feature-badge in-library" title="In Your Library"><i class="fa-solid fa-check"></i></span>');
+                badgesEl.insertAdjacentHTML('afterbegin', '<span data-cl-i18n-title="ui.in-your-library" class="browse-feature-badge in-library" title="In Your Library"><i class="fa-solid fa-check"></i></span>');
             }
         }
     }
@@ -3000,12 +3003,12 @@ function updateNsfwToggle() {
 
     if (datacatNsfwEnabled) {
         btn.classList.add('active');
-        btn.innerHTML = '<i class="fa-solid fa-fire"></i> <span>NSFW On</span>';
-        btn.title = 'NSFW content enabled. Click to show SFW only';
+        btn.innerHTML = '<i class="fa-solid fa-fire"></i> <span data-cl-i18n-text="ui.nsfw-on">NSFW On</span>';
+        btn.title = clLocaleText("ui.nsfw-content-enabled-click-to-show-e8d381c8");
     } else {
         btn.classList.remove('active');
-        btn.innerHTML = '<i class="fa-solid fa-shield-halved"></i> <span>SFW Only</span>';
-        btn.title = 'Showing SFW only. Click to include NSFW';
+        btn.innerHTML = '<i class="fa-solid fa-shield-halved"></i> <span data-cl-i18n-text="ui.sfw-only">SFW Only</span>';
+        btn.title = clLocaleText("ui.showing-sfw-only-click-to-include-4510c1e0");
     }
 }
 
@@ -3015,8 +3018,8 @@ function updateDatacatFiltersButtonState() {
     const count = [datacatFilterHideOwned, datacatFilterHidePossible, datacatFilterHideJanitor, datacatFilterHideSaucepan].filter(Boolean).length;
     btn.classList.toggle('has-filters', count > 0);
     btn.innerHTML = count > 0
-        ? `<i class="fa-solid fa-sliders"></i> Features (${count})`
-        : '<i class="fa-solid fa-sliders"></i> <span>Features</span>';
+        ? `<i class="fa-solid fa-sliders"></i> ${clLocaleMarkup("ui.features-a644e97c", [(count)])}`
+        : '<i class="fa-solid fa-sliders"></i> <span data-cl-i18n-text="ui.features">Features</span>';
 }
 
 // ========================================
@@ -3454,8 +3457,8 @@ const datacatBrowseView = new (class DatacatBrowseView extends BrowseView {
         // DataCat-tracked creators are JanitorAI creators (DataCat indexes JanitorAI),
         // so display them with the Janitor badge for consistency with the timeline.
         const badge = source === 'saucepan'
-            ? '<span class="browse-feature-badge source-saucepan" title="Source: Saucepan">S</span>'
-            : '<span class="browse-feature-badge source-janitor" title="Source: JanitorAI">J</span>';
+            ? '<span data-cl-i18n-title="ui.source-saucepan" class="browse-feature-badge source-saucepan" title="Source: Saucepan">S</span>'
+            : '<span data-cl-i18n-title="ui.source-janitorai" class="browse-feature-badge source-janitor" title="Source: JanitorAI">J</span>';
         // Inject the source badge inside the meta line, before the existing meta children.
         return html.replace(
             '<div class="follow-mgr-card-meta">',
@@ -3479,23 +3482,23 @@ const datacatBrowseView = new (class DatacatBrowseView extends BrowseView {
                 const data = await fetchSaucepanCompanionsOfUser(handle);
                 const list = data?.characters || [];
                 if (list.length === 0) {
-                    showToast(`Saucepan creator "${handle}" not found or has no characters`, 'warning');
+                    showToast(clLocaleText("ui.saucepan-creator-not-found-or-has-bd9da013", { p0: (handle) }), 'warning');
                     return null;
                 }
                 const authorId = list[0]?.creator_id;
                 if (!authorId) {
-                    showToast('Could not resolve Saucepan creator id', 'warning');
+                    showToast(clLocaleText("ui.could-not-resolve-saucepan-creator-id-ae293af6"), 'warning');
                     return null;
                 }
                 if (isCreatorFollowed(authorId, 'saucepan')) {
-                    showToast('Already following this creator', 'info');
+                    showToast(clLocaleText("ui.already-following-this-creator-8a28b2c8"), 'info');
                     return null;
                 }
                 followCreator(authorId, handle, 'saucepan');
                 return { id: authorId, name: handle };
             } catch (e) {
                 debugLog('[DatacatFollowing] Saucepan follow lookup failed:', e.message);
-                showToast('Failed to look up Saucepan creator', 'error');
+                showToast(clLocaleText("ui.failed-to-look-up-saucepan-creator-2ee1bdc9"), 'error');
                 return null;
             }
         }
@@ -3507,7 +3510,7 @@ const datacatBrowseView = new (class DatacatBrowseView extends BrowseView {
         if (urlMatch) creatorId = urlMatch[1];
 
         if (isCreatorFollowed(creatorId, 'datacat')) {
-            showToast('Already following this creator', 'info');
+            showToast(clLocaleText("ui.already-following-this-creator-8a28b2c8"), 'info');
             return null;
         }
 
@@ -3544,7 +3547,7 @@ const datacatBrowseView = new (class DatacatBrowseView extends BrowseView {
                 const name = getCreatorName(feedHit);
                 const source = getSourceKind(feedHit) === 'saucepan' ? 'saucepan' : 'datacat';
                 if (isCreatorFollowed(id, source)) {
-                    showToast('Already following this creator', 'info');
+                    showToast(clLocaleText("ui.already-following-this-creator-8a28b2c8"), 'info');
                     return null;
                 }
                 followCreator(id, name, source);
@@ -3552,7 +3555,7 @@ const datacatBrowseView = new (class DatacatBrowseView extends BrowseView {
             }
         }
 
-        showToast('Creator not found. Try pasting a DataCat or Saucepan creator URL.', 'warning');
+        showToast(clLocaleText("ui.creator-not-found-try-pasting-a-476f680f"), 'warning');
         return null;
     }
 
@@ -3575,9 +3578,9 @@ const datacatBrowseView = new (class DatacatBrowseView extends BrowseView {
 
     getFollowingManagerSortOptions() {
         return [
-            { value: 'name_asc', label: 'Name A-Z' },
-            { value: 'name_desc', label: 'Name Z-A' },
-            { value: 'recent', label: 'Recently Added' },
+            { value: 'name_asc', get label() { return clLocaleLabel("ui.name-a-z-aa3c75d2"); } },
+            { value: 'name_desc', get label() { return clLocaleLabel("ui.name-z-a-058e9db5"); } },
+            { value: 'recent', get label() { return clLocaleLabel("ui.recently-added-2a4fab7e"); } },
         ];
     }
 
@@ -3586,28 +3589,28 @@ const datacatBrowseView = new (class DatacatBrowseView extends BrowseView {
     getSettingsConfig() {
         return {
             browseSortOptions: [
-                { value: 'recent', label: 'Recent' },
-                { value: 'fresh_24h', label: 'Freshest (24h)' },
-                { value: 'score_24h', label: 'Score (24h)' },
-                { value: 'chat_count_24h', label: 'Chat Count (24h)' },
-                { value: 'messages_per_chat_24h', label: 'MSG/Chat (24h)' },
-                { value: 'first_published_24h', label: 'First Published (24h)' },
-                { value: 'fresh_week', label: 'Freshest (Week)' },
-                { value: 'score_week', label: 'Score (Week)' },
-                { value: 'chat_count_week', label: 'Chat Count (Week)' },
-                { value: 'messages_per_chat_week', label: 'MSG/Chat (Week)' },
-                { value: 'first_published_week', label: 'First Published (Week)' },
+                { value: 'recent', get label() { return clLocaleLabel("ui.recent-d42602ad"); } },
+                { value: 'fresh_24h', get label() { return clLocaleLabel("ui.freshest-24h-e61d8c65"); } },
+                { value: 'score_24h', get label() { return clLocaleLabel("ui.score-24h-ecd76fbf"); } },
+                { value: 'chat_count_24h', get label() { return clLocaleLabel("ui.chat-count-24h-af19fa5b"); } },
+                { value: 'messages_per_chat_24h', get label() { return clLocaleLabel("ui.msg-chat-24h-ba306acb"); } },
+                { value: 'first_published_24h', get label() { return clLocaleLabel("ui.first-published-24h-c921659f"); } },
+                { value: 'fresh_week', get label() { return clLocaleLabel("ui.freshest-week-5d41ea35"); } },
+                { value: 'score_week', get label() { return clLocaleLabel("ui.score-week-76d4a0b4"); } },
+                { value: 'chat_count_week', get label() { return clLocaleLabel("ui.chat-count-week-1a0e9b67"); } },
+                { value: 'messages_per_chat_week', get label() { return clLocaleLabel("ui.msg-chat-week-8cb0ead6"); } },
+                { value: 'first_published_week', get label() { return clLocaleLabel("ui.first-published-week-e2435fb8"); } },
             ],
             followingSortOptions: [
-                { value: 'newest', label: 'Newest Created' },
-                { value: 'oldest', label: 'Oldest First' },
-                { value: 'name_asc', label: 'Name A-Z' },
-                { value: 'name_desc', label: 'Name Z-A' },
-                { value: 'chat_count', label: 'Most Messages' },
+                { value: 'newest', get label() { return clLocaleLabel("ui.newest-created-99410245"); } },
+                { value: 'oldest', get label() { return clLocaleLabel("ui.oldest-first"); } },
+                { value: 'name_asc', get label() { return clLocaleLabel("ui.name-a-z-aa3c75d2"); } },
+                { value: 'name_desc', get label() { return clLocaleLabel("ui.name-z-a-058e9db5"); } },
+                { value: 'chat_count', get label() { return clLocaleLabel("ui.most-messages-59d6fce9"); } },
             ],
             viewModes: [
-                { value: 'browse', label: 'Browse' },
-                { value: 'following', label: 'Following' },
+                { value: 'browse', get label() { return clLocaleLabel("ui.browse-d64fe04c"); } },
+                { value: 'following', get label() { return clLocaleLabel("ui.following"); } },
             ],
         };
     }
@@ -3641,7 +3644,7 @@ const datacatBrowseView = new (class DatacatBrowseView extends BrowseView {
                     <i class="fa-solid fa-compass"></i> <span>Browse</span>
                 </button>
                 <button class="datacat-view-btn" data-datacat-view="following" title="Characters from creators you follow">
-                    <i class="fa-solid fa-users"></i> <span>Following</span>
+                    <i class="fa-solid fa-users"></i> <span data-cl-i18n-text="ui.following">Following</span>
                 </button>
             </div>
 
@@ -3662,12 +3665,12 @@ const datacatBrowseView = new (class DatacatBrowseView extends BrowseView {
             <!-- Tags -->
             <div class="browse-tags-dropdown-container" style="position: relative;">
                 <button id="datacatTagsBtn" class="glass-btn" title="Tag filters">
-                    <i class="fa-solid fa-tags"></i> <span id="datacatTagsBtnLabel">Tags</span>
+                    <i class="fa-solid fa-tags"></i> <span data-cl-i18n-text="ui.tags" id="datacatTagsBtnLabel">Tags</span>
                 </button>
                 <div id="datacatTagsDropdown" class="dropdown-menu browse-tags-dropdown hidden">
                     <div class="browse-tags-search-row">
                         <input type="search" id="datacatTagsSearchInput" placeholder="Search tags..." autocomplete="one-time-code">
-                        <button id="datacatTagsClearBtn" class="glass-btn icon-only" title="Clear all tag filters">
+                        <button data-cl-i18n-title="ui.clear-all-tag-filters" id="datacatTagsClearBtn" class="glass-btn icon-only" title="Clear all tag filters">
                             <i class="fa-solid fa-rotate-left"></i>
                         </button>
                     </div>
@@ -3678,7 +3681,7 @@ const datacatBrowseView = new (class DatacatBrowseView extends BrowseView {
             <!-- Filters -->
             <div class="browse-more-filters" style="position: relative;">
                 <button id="datacatFiltersBtn" class="glass-btn" title="Filter by character features">
-                    <i class="fa-solid fa-sliders"></i> <span>Features</span>
+                    <i class="fa-solid fa-sliders"></i> <span data-cl-i18n-text="ui.features">Features</span>
                 </button>
                 <div id="datacatFiltersDropdown" class="dropdown-menu browse-features-dropdown hidden" style="width: 240px;">
                     <div class="dropdown-section-title">Library:</div>
@@ -3694,11 +3697,11 @@ const datacatBrowseView = new (class DatacatBrowseView extends BrowseView {
 
             <!-- NSFW toggle -->
             <button id="datacatNsfwToggle" class="glass-btn nsfw-toggle" title="Toggle NSFW content">
-                <i class="fa-solid fa-shield-halved"></i> <span>SFW Only</span>
+                <i class="fa-solid fa-shield-halved"></i> <span data-cl-i18n-text="ui.sfw-only">SFW Only</span>
             </button>
 
             <!-- Refresh -->
-            <button id="datacatRefreshBtn" class="glass-btn icon-only" title="Refresh">
+            <button data-cl-i18n-title="ui.refresh" id="datacatRefreshBtn" class="glass-btn icon-only" title="Refresh">
                 <i class="fa-solid fa-sync"></i>
             </button>
         `;
@@ -3714,7 +3717,7 @@ const datacatBrowseView = new (class DatacatBrowseView extends BrowseView {
                     <div class="browse-search-input-wrapper">
                         <i class="fa-solid fa-search"></i>
                         <input type="search" id="datacatSearchInput" placeholder="Paste a DataCat or JanitorAI character URL..." autocomplete="one-time-code">
-                        <button id="datacatClearSearchBtn" class="browse-search-clear hidden" title="Clear search">
+                        <button data-cl-i18n-title="ui.clear-search" id="datacatClearSearchBtn" class="browse-search-clear hidden" title="Clear search">
                             <i class="fa-solid fa-xmark"></i>
                         </button>
                         <button id="datacatSearchBtn" class="browse-search-submit">
@@ -3736,16 +3739,16 @@ const datacatBrowseView = new (class DatacatBrowseView extends BrowseView {
                 <div id="datacatCreatorBanner" class="browse-author-banner hidden">
                     <div class="browse-author-banner-content">
                         <i class="fa-solid fa-cat"></i>
-                        <span>Browsing characters by <strong id="datacatCreatorBannerName">Creator</strong></span>
+                        <span>Browsing characters by <strong data-cl-i18n-text="ui.creator" id="datacatCreatorBannerName">Creator</strong></span>
                     </div>
                     <div class="browse-author-banner-actions">
-                        <select id="datacatCreatorSortSelect" class="glass-select" title="Sort creator's characters">
+                        <select data-cl-i18n-title="ui.sort-creator-s-characters" id="datacatCreatorSortSelect" class="glass-select" title="Sort creator's characters">
                             ${CREATOR_SORT_OPTIONS.map(o => `<option value="${o.value}">${o.label}</option>`).join('')}
                         </select>
                         <button id="datacatFollowCreatorBtn" class="glass-btn" title="Follow this creator" style="display: none;">
-                            <i class="fa-regular fa-heart"></i> <span>Follow</span>
+                            <i class="fa-regular fa-heart"></i> <span data-cl-i18n-text="ui.follow">Follow</span>
                         </button>
-                        <button id="datacatClearCreatorBtn" class="glass-btn icon-only" title="Clear creator filter">
+                        <button data-cl-i18n-title="ui.clear-creator-filter" id="datacatClearCreatorBtn" class="glass-btn icon-only" title="Clear creator filter">
                             <i class="fa-solid fa-times"></i>
                         </button>
                     </div>
@@ -3756,7 +3759,7 @@ const datacatBrowseView = new (class DatacatBrowseView extends BrowseView {
 
                 <!-- Load More -->
                 <div class="browse-load-more" id="datacatLoadMore" style="display: none;">
-                    <button id="datacatLoadMoreBtn" class="glass-btn">
+                    <button data-cl-i18n-text="ui.load-more" id="datacatLoadMoreBtn" class="glass-btn">
                         <i class="fa-solid fa-plus"></i> Load More
                     </button>
                 </div>
@@ -3766,11 +3769,11 @@ const datacatBrowseView = new (class DatacatBrowseView extends BrowseView {
             <div id="datacatFollowingSection" class="browse-section hidden">
                 <div class="chub-timeline-header">
                     <div class="chub-timeline-header-left">
-                        <h3><i class="fa-solid fa-clock"></i> Timeline</h3>
+                        <h3 data-cl-i18n-text="ui.timeline"><i class="fa-solid fa-clock"></i> Timeline</h3>
                         <p>New characters from creators you follow</p>
                     </div>
                     <div class="chub-timeline-header-right">
-                        <button class="follow-mgr-toggle-btn glass-btn" id="datacatFollowMgrToggle"
+                        <button data-cl-i18n-title="ui.manage-followed-creators" data-cl-i18n-text="ui.manage" class="follow-mgr-toggle-btn glass-btn" id="datacatFollowMgrToggle"
                                 title="Manage followed creators">
                             <i class="fa-solid fa-users-gear"></i> Manage
                         </button>
@@ -3779,7 +3782,7 @@ const datacatBrowseView = new (class DatacatBrowseView extends BrowseView {
                 ${this.renderFollowingManagerPanel()}
                 <div id="datacatFollowingGrid" class="browse-grid"></div>
                 <div class="browse-load-more" id="datacatFollowingLoadMore" style="display: none;">
-                    <button id="datacatFollowingLoadMoreBtn" class="glass-btn">
+                    <button data-cl-i18n-text="ui.load-more" id="datacatFollowingLoadMoreBtn" class="glass-btn">
                         <i class="fa-solid fa-plus"></i> Load More
                     </button>
                 </div>
@@ -3797,17 +3800,17 @@ const datacatBrowseView = new (class DatacatBrowseView extends BrowseView {
                 <div class="browse-char-header-info">
                     <img id="datacatCharAvatar" src="/img/ai4.png" alt="" class="browse-char-avatar" decoding="async">
                     <div>
-                        <h2 id="datacatCharName">Character Name</h2>
-                        <p class="browse-char-meta">
-                            by <a id="datacatCharCreator" href="#" class="creator-link browse-meta-identity" title="Click to browse this creator's characters">Creator</a>
+                        <h2 data-cl-i18n-text="ui.character-name" id="datacatCharName">Character Name</h2>
+                        <p data-cl-i18n-text="ui.by-0d5228c8" class="browse-char-meta">
+                            by <a data-cl-i18n-title="ui.click-to-browse-this-creator-s-characters" data-cl-i18n-text="ui.creator" id="datacatCharCreator" href="#" class="creator-link browse-meta-identity" title="Click to browse this creator's characters">Creator</a>
                         </p>
                     </div>
                 </div>
                 <div class="modal-controls">
-                    <a id="datacatOpenInBrowserBtn" href="#" target="_blank" class="action-btn secondary" title="Open on DataCat">
+                    <a data-cl-i18n-title="ui.open-on-datacat" data-cl-i18n-text="ui.open" id="datacatOpenInBrowserBtn" href="#" target="_blank" class="action-btn secondary" title="Open on DataCat">
                         <i class="fa-solid fa-external-link"></i> Open
                     </a>
-                    <button id="datacatImportBtn" class="action-btn primary" title="Download to SillyTavern">
+                    <button data-cl-i18n-title="ui.download-to-sillytavern" data-cl-i18n-text="ui.import" id="datacatImportBtn" class="action-btn primary" title="Download to SillyTavern">
                         <i class="fa-solid fa-download"></i> Import
                     </button>
                     <button class="close-btn" id="datacatCharClose">&times;</button>
@@ -3816,29 +3819,29 @@ const datacatBrowseView = new (class DatacatBrowseView extends BrowseView {
             <div class="browse-char-body">
                 <div class="browse-char-meta-grid">
                     <div class="browse-char-stats">
-                        <div class="browse-stat">
+                        <div data-cl-i18n-text="ui.chats-7827098c" class="browse-stat">
                             <i class="fa-solid fa-comments"></i>
                             <span id="datacatCharChats">0</span> chats
                         </div>
-                        <div class="browse-stat">
+                        <div data-cl-i18n-text="ui.messages-462bbae6" class="browse-stat">
                             <i class="fa-solid fa-envelope"></i>
                             <span id="datacatCharMessages">0</span> messages
                         </div>
-                        <div class="browse-stat">
+                        <div data-cl-i18n-text="ui.tokens-77a66397" class="browse-stat">
                             <i class="fa-solid fa-text-width"></i>
                             <span id="datacatCharTokens">0</span> tokens
                         </div>
-                        <div class="browse-stat" id="datacatCharGreetingsStat" style="display: none;">
+                        <div data-cl-i18n-text="ui.greetings-a3661db7" class="browse-stat" id="datacatCharGreetingsStat" style="display: none;">
                             <i class="fa-solid fa-comment-dots"></i>
                             <span id="datacatCharGreetingsCount">0</span> greetings
                         </div>
-                        <div class="browse-stat" id="datacatCharLorebookStat" style="display: none;">
+                        <div data-cl-i18n-text="ui.lorebook-2" class="browse-stat" id="datacatCharLorebookStat" style="display: none;">
                             <i class="fa-solid fa-book"></i>
                             <span id="datacatCharLorebookCount">0</span> lorebook
                         </div>
                         <div class="browse-stat">
                             <i class="fa-solid fa-calendar"></i>
-                            <span id="datacatCharDate">Unknown</span>
+                            <span data-cl-i18n-text="ui.unknown" id="datacatCharDate">Unknown</span>
                         </div>
                     </div>
                     <div class="browse-char-tags" id="datacatCharTags"></div>
@@ -3846,7 +3849,7 @@ const datacatBrowseView = new (class DatacatBrowseView extends BrowseView {
 
                 <!-- Creator's Notes -->
                 <div class="browse-char-section" id="datacatCharCreatorNotesSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="datacatCharCreatorNotes" data-label="Creator's Notes" data-icon="fa-solid fa-feather-pointed" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="ui.creator-s-notes" class="browse-section-title" data-section="datacatCharCreatorNotes" data-label="Creator's Notes" data-icon="fa-solid fa-feather-pointed" title="Click to expand">
                         <i class="fa-solid fa-feather-pointed"></i> Creator's Notes
                     </h3>
                     <div id="datacatCharCreatorNotes" class="scrolling-text"></div>
@@ -3854,12 +3857,12 @@ const datacatBrowseView = new (class DatacatBrowseView extends BrowseView {
 
                 <!-- Definition loading indicator -->
                 <div id="datacatCharDefinitionLoading" class="browse-char-section" style="display: none;">
-                    <div style="color: var(--text-secondary, #888); padding: 8px 0;"><i class="fa-solid fa-spinner fa-spin"></i> Loading character definition...</div>
+                    <div data-cl-i18n-text="ui.loading-character-definition" style="color: var(--text-secondary, #888); padding: 8px 0;"><i class="fa-solid fa-spinner fa-spin"></i> Loading character definition...</div>
                 </div>
 
                 <!-- Description (personality field) -->
                 <div class="browse-char-section" id="datacatCharDescriptionSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="datacatCharDescription" data-label="Description" data-icon="fa-solid fa-scroll" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="smart.field.description" class="browse-section-title" data-section="datacatCharDescription" data-label="Description" data-icon="fa-solid fa-scroll" title="Click to expand">
                         <i class="fa-solid fa-scroll"></i> Description
                     </h3>
                     <div id="datacatCharDescription" class="scrolling-text"></div>
@@ -3867,7 +3870,7 @@ const datacatBrowseView = new (class DatacatBrowseView extends BrowseView {
 
                 <!-- Scenario -->
                 <div class="browse-char-section" id="datacatCharScenarioSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="datacatCharScenario" data-label="Scenario" data-icon="fa-solid fa-theater-masks" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="smart.field.scenario" class="browse-section-title" data-section="datacatCharScenario" data-label="Scenario" data-icon="fa-solid fa-theater-masks" title="Click to expand">
                         <i class="fa-solid fa-theater-masks"></i> Scenario
                     </h3>
                     <div id="datacatCharScenario" class="scrolling-text"></div>
@@ -3875,16 +3878,16 @@ const datacatBrowseView = new (class DatacatBrowseView extends BrowseView {
 
                 <!-- Example Messages -->
                 <div class="browse-char-section browse-section-collapsed" id="datacatCharMesExampleSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="datacatCharMesExample" data-label="Example Messages" data-icon="fa-solid fa-comments" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="ui.example-messages" class="browse-section-title" data-section="datacatCharMesExample" data-label="Example Messages" data-icon="fa-solid fa-comments" title="Click to expand">
                         <i class="fa-solid fa-comments"></i> Example Messages
-                        <span class="browse-section-inline-toggle" title="Toggle inline"><i class="fa-solid fa-chevron-down"></i></span>
+                        <span data-cl-i18n-title="ui.toggle-inline" class="browse-section-inline-toggle" title="Toggle inline"><i class="fa-solid fa-chevron-down"></i></span>
                     </h3>
                     <div id="datacatCharMesExample" class="scrolling-text"></div>
                 </div>
 
                 <!-- First Message -->
                 <div class="browse-char-section" id="datacatCharFirstMsgSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="datacatCharFirstMsg" data-label="First Message" data-icon="fa-solid fa-message" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="ui.first-message" class="browse-section-title" data-section="datacatCharFirstMsg" data-label="First Message" data-icon="fa-solid fa-message" title="Click to expand">
                         <i class="fa-solid fa-message"></i> First Message
                     </h3>
                     <div id="datacatCharFirstMsg" class="scrolling-text first-message-preview"></div>
@@ -3892,7 +3895,7 @@ const datacatBrowseView = new (class DatacatBrowseView extends BrowseView {
 
                 <!-- Alternate Greetings -->
                 <div class="browse-char-section" id="datacatCharAltGreetingsSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="browseAltGreetings" data-label="Alternate Greetings" data-icon="fa-solid fa-comments" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="ui.alternate-greetings" class="browse-section-title" data-section="browseAltGreetings" data-label="Alternate Greetings" data-icon="fa-solid fa-comments" title="Click to expand">
                         <i class="fa-solid fa-comments"></i> Alternate Greetings <span class="browse-section-count" id="datacatCharAltGreetingsCount"></span>
                     </h3>
                     <div id="datacatCharAltGreetings" class="browse-alt-greetings-list"></div>
@@ -3900,7 +3903,7 @@ const datacatBrowseView = new (class DatacatBrowseView extends BrowseView {
 
                 <!-- Linked Lorebooks (public lorebooks are imported as character_book; private ones are metadata only) -->
                 <div class="browse-char-section" id="datacatCharLorebooksSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="datacatCharLorebooks" data-label="Linked Lorebooks" data-icon="fa-solid fa-book" title="Click to expand">
+                    <h3 data-cl-i18n-text="ui.linked-lorebooks-fa17b3c7" data-cl-i18n-title="ui.click-to-expand" class="browse-section-title" data-section="datacatCharLorebooks" data-label="Linked Lorebooks" data-icon="fa-solid fa-book" title="Click to expand">
                         <i class="fa-solid fa-book"></i> Linked Lorebooks <span class="browse-section-count" id="datacatCharLorebooksCount"></span>
                     </h3>
                     <div id="datacatCharLorebooks">
@@ -3914,7 +3917,7 @@ const datacatBrowseView = new (class DatacatBrowseView extends BrowseView {
 
                 <!-- Gallery (Saucepan portraits) -->
                 <div class="browse-char-section" id="datacatCharGallerySection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="datacatCharGalleryGrid" data-label="Gallery" data-icon="fa-solid fa-images" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="ui.gallery" class="browse-section-title" data-section="datacatCharGalleryGrid" data-label="Gallery" data-icon="fa-solid fa-images" title="Click to expand">
                         <i class="fa-solid fa-images"></i> Gallery <span class="browse-section-count" id="datacatCharGalleryLabel"></span>
                     </h3>
                     <div id="datacatCharGalleryGrid" class="browse-gallery-grid"></div>
@@ -3966,9 +3969,9 @@ const datacatBrowseView = new (class DatacatBrowseView extends BrowseView {
                 if (g) g.innerHTML = `
                     <div style="grid-column: 1 / -1; padding: 40px; text-align: center; color: var(--text-muted);">
                         <i class="fa-solid fa-plug-circle-xmark" style="font-size: 2rem; color: var(--cl-warning-bright-darker);"></i>
-                        <p style="margin-top: 12px;">The <strong>cl-helper</strong> server plugin is required for DataCat browsing.</p>
-                        <p style="margin-top: 8px; font-size: 0.85em;">Copy the <code>extras/cl-helper</code> folder into your SillyTavern <code>plugins/</code> directory and restart ST.</p>
-                        <p style="margin-top: 8px;"><a href="https://github.com/Sillyanonymous/SillyTavern-CharacterLibrary#cl-helper-plugin-not-detected" target="_blank" style="color: var(--accent);">Setup instructions</a></p>
+                        <p data-cl-i18n-text="ui.server-plugin-is-required-for-datacat-2afbb135 ui.the-section" style="margin-top: 12px;">The <strong>cl-helper</strong> server plugin is required for DataCat browsing.</p>
+                        <p data-cl-i18n-text="ui.copy-the-a1ae8629 ui.folder-into-your-sillytavern-73372c47 ui.directory-and-restart-st-186a648b" style="margin-top: 8px; font-size: 0.85em;">Copy the <code>extras/cl-helper</code> folder into your SillyTavern <code>plugins/</code> directory and restart ST.</p>
+                        <p style="margin-top: 8px;"><a data-cl-i18n-text="ui.setup-instructions-e28a4d9b" href="https://github.com/Sillyanonymous/SillyTavern-CharacterLibrary#cl-helper-plugin-not-detected" target="_blank" style="color: var(--accent);">Setup instructions</a></p>
                     </div>
                 `;
                 return;
@@ -3986,7 +3989,7 @@ const datacatBrowseView = new (class DatacatBrowseView extends BrowseView {
                     renderBrowseError(document.getElementById('datacatGrid'), {
                         provider: 'datacat',
                         error: new Error('Failed to initialize a DataCat session (cl-helper /dc-init returned no token)'),
-                        message: 'Failed to initialize a DataCat session. DataCat may be temporarily unavailable.',
+                        message: clLocaleText("ui.failed-to-initialize-a-datacat-session-3a5fd1a3"),
                         retry: bootstrapDcSession,
                     });
                 }

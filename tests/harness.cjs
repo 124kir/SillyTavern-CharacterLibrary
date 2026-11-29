@@ -16,7 +16,7 @@ function fixture({ real = [], stubs = {}, globals = {} } = {}) {
     function link(specifier, parent) {
         const file = path.posix.normalize(path.posix.join(path.posix.dirname(parent.identifier), specifier));
         if (modules.has(file)) return modules.get(file);
-        if (real.includes(file)) return actual(file);
+        if (real.includes(file) || /^modules\/(?:i18n\.js|locales\/[a-z]+\.js)$/.test(file)) return actual(file);
         const declaration = source(parent.identifier).split('\n')
             .find(line => line.startsWith('import ') && line.includes("'" + specifier + "'"));
         const names = declaration?.match(/\{([^}]+)\}/)?.[1].split(',').map(entry => entry.trim().split(' ')[0]) || [];

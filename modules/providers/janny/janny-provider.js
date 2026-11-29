@@ -1,3 +1,4 @@
+import { t as clLocaleLabel } from '../../i18n.js';
 // JannyAI Provider - implementation for JanitorAI/JannyAI character source
 //
 // Uses MeiliSearch API for character search and HTML scraping for full details.
@@ -402,7 +403,7 @@ class JannyProvider extends ProviderBase {
         return {
             stat1: null,
             stat2: null,
-            stat3: { icon: 'fa-solid fa-coins', label: 'Tokens' },
+            stat3: { icon: 'fa-solid fa-coins', get label() { return clLocaleLabel("ui.tokens-726934ea"); } },
         };
     }
 
@@ -539,7 +540,7 @@ class JannyProvider extends ProviderBase {
         return [
             {
                 path: 'extensions.jannyai.tagline',
-                label: 'Tagline',
+                get label() { return clLocaleLabel("ui.tagline"); },
                 icon: 'fa-solid fa-quote-left',
                 optional: true,
                 group: 'tagline',

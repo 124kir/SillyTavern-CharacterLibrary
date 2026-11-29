@@ -33,18 +33,18 @@ function reviewDialog() {
     dialog.setAttribute('aria-labelledby', 'recommenderReviewTitle');
     dialog.innerHTML = `
         <form method="dialog">
-            <h2 id="recommenderReviewTitle" data-review="title" tabindex="-1">Review AI request</h2>
-            <dl><dt>Connection</dt><dd data-review="connection"></dd>
-                <dt>Model</dt><dd data-review="model"></dd>
-                <dt>Recipient</dt><dd data-review="recipient"></dd>
-                <dt>Search request</dt><dd data-review="request"></dd>
-                <dt>Cards</dt><dd data-review="count"></dd>
-                <dt>Data categories</dt><dd data-review="fields"></dd>
-                <dt>Estimated input</dt><dd data-review="tokens"></dd></dl>
+            <h2 data-cl-i18n-text="ui.review-ai-request" id="recommenderReviewTitle" data-review="title" tabindex="-1">Review AI request</h2>
+            <dl><dt data-cl-i18n-text="ui.connection">Connection</dt><dd data-review="connection"></dd>
+                <dt data-cl-i18n-text="ui.model">Model</dt><dd data-review="model"></dd>
+                <dt data-cl-i18n-text="ui.recipient">Recipient</dt><dd data-review="recipient"></dd>
+                <dt data-cl-i18n-text="ui.search-request">Search request</dt><dd data-review="request"></dd>
+                <dt data-cl-i18n-text="ui.cards">Cards</dt><dd data-review="count"></dd>
+                <dt data-cl-i18n-text="ui.data-categories">Data categories</dt><dd data-review="fields"></dd>
+                <dt data-cl-i18n-text="ui.estimated-input">Estimated input</dt><dd data-review="tokens"></dd></dl>
             <p data-review="note"></p>
-            <details><summary data-review="summary">View prompt and card data</summary><pre data-review="payload" tabindex="0"></pre></details>
-            <div><button class="action-btn secondary" value="cancel" autofocus>Cancel</button>
-            <button class="action-btn primary" value="send">Send AI request</button></div>
+            <details><summary data-cl-i18n-text="ui.view-prompt-and-card-data" data-review="summary">View prompt and card data</summary><pre data-review="payload" tabindex="0"></pre></details>
+            <div><button data-cl-i18n-text="ui.cancel" class="action-btn secondary" value="cancel" autofocus>Cancel</button>
+            <button data-cl-i18n-text="ui.send-ai-request" class="action-btn primary" value="send">Send AI request</button></div>
         </form>`;
     document.body.append(dialog);
     window.registerOverlay?.({ id: dialog.id, tier: 0, close: () => dialog.close('cancel'), visible: element => element.open });

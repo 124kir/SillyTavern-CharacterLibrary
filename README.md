@@ -6,6 +6,8 @@ This independently maintained fork adds local discovery, public catalog compatib
 
 ## English
 
+Set the Character Library interface language under **More Options → Settings → General → Interface language**. Choose Auto, English or Русский. Your selection is saved in the current browser for the active SillyTavern profile. [Localization report (Russian)](LOCALIZATION_REPORT.ru.md)
+
 - **Duplicate Manager.** Open **More Options → Duplicate Manager**. Review exact groups and optional text suggestions, compare fields and local token counts, and save batch decisions. Duplicate Quarantine appears as a playlist. [Workflow and limits](SMART_DEDUPLICATION_REPORT.en.md)
 - **AI Character Finder.** Open **Online → Universal Discovery → AI Character Finder**. Describe a character in Russian or English, choose a model and search depth, and review the data-sharing request. Edit the plan before sending queries to SpicyChat, CharacterTavern and Botbooru. Results include public evidence and library actions. Finder supports direct OpenAI/OpenRouter profiles and the existing Card Recommender Custom API. [Acceptance and limits](AI_CHARACTER_FINDER_REPORT.en.md)
 - **Discover for You.** Open it from More Options or My Library. Find local cards by query, tag, author or example. Edit recommendations and feedback in the current browser and optionally use favorites.
@@ -21,6 +23,8 @@ Use the **bundled cl-helper 1.12.8** for profile-scoped duplicate review, quaran
 Testing used synthetic data and catalog fixtures. Physical devices, other host versions and live catalog APIs remain outside the synthetic result. [Test matrix](TEST_MATRIX.md)
 
 ## Русский
+
+Язык библиотеки выбирается в **Дополнительные действия → Настройки → Общие → Язык интерфейса**. Доступны Auto, English и Русский. Выбор сохраняется для текущего профиля SillyTavern в этом браузере. [Отчёт о локализации](LOCALIZATION_REPORT.ru.md)
 
 - **Duplicate Manager.** Откройте **More Options → Duplicate Manager**. Проверяйте точные группы и подсказки по тексту, сравнивайте поля и токены, сохраняйте решения пакетами. Duplicate Quarantine открывается как плейлист. [Сценарий и ограничения](SMART_DEDUPLICATION_REPORT.ru.md)
 - **AI Character Finder.** Откройте **Online → Universal Discovery → AI Character Finder**. Опишите персонажа по-русски или по-английски, выберите модель и глубину и проверьте условия передачи данных. Перед запросом в SpicyChat, CharacterTavern и Botbooru можно изменить план. Выдача показывает публичные подтверждения и действия с карточками. Доступны прямые профили OpenAI/OpenRouter и существующий Custom API Card Recommender. [Приёмка и ограничения](AI_CHARACTER_FINDER_REPORT.ru.md)

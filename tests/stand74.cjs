@@ -85,7 +85,7 @@ function readablePng(avatar) {
 }
 
 async function context(browser, mobile = false) {
-    const c = await browser.newContext(mobile ? { viewport:{width:typeof mobile==='number'?mobile:390,height:844}, isMobile:true, deviceScaleFactor:1, hasTouch:true } : {viewport:{width:1440,height:960}});
+    const c = await browser.newContext(mobile ? { viewport:{width:typeof mobile==='number'?mobile:390,height:844}, isMobile:true, deviceScaleFactor:1, hasTouch:true, locale:'en-US' } : {viewport:{width:1440,height:960}, locale:'en-US'});
     const requests = [];
     await c.route('**/*', async route => {
         const url = new URL(route.request().url());

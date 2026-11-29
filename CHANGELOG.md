@@ -1,5 +1,11 @@
 # Changelog
 
+## 7.10.0 — Internationalization and Russian localization
+
+- Added independent Auto, English and Russian interface language settings scoped to the active SillyTavern profile in the current browser.
+- Localized legacy tools, all catalogs, library management, editor and lorebooks, dynamic statuses, confirmations and error messages.
+- Added translation coverage and Chromium regression checks. The Windows package retains cl-helper 1.12.8. [Обзор локализации](LOCALIZATION_REPORT.ru.md)
+
 ## 7.9.1 — Live catalog audit and Botbooru repair
 
 - Route anonymous Botbooru lists, details and tags through the existing bounded helper relay when cl-helper 1.12.5 or newer is available.

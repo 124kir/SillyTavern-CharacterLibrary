@@ -220,6 +220,8 @@ test('Botbooru stops before download when duplicate review resolves the item', a
             return { success:false, error:'Synthetic failure' };
         } }) },
     } });
+    const { t, markupText } = await f.load('modules/i18n.js');
+    Object.assign(f.context, { clLocaleText:t, clLocaleMarkup:markupText });
     f.functions('modules/providers/botbooru/botbooru-browse.js', 'downloadBotbooruCharacter');
     await f.context.downloadBotbooruCharacter();
     assert.deepEqual(events, ['123']);

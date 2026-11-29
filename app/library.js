@@ -227,7 +227,8 @@ function initCustomSelect(select) {
             iconHtml = `<i class="${iconClass} item-icon"></i>`;
         }
 
-        item.innerHTML = `${iconHtml}<span>${option.textContent}</span>${providerStatusBadgeHtml(option.dataset)}`;
+        item.innerHTML = `${iconHtml}<span></span>${providerStatusBadgeHtml(option.dataset)}`;
+        item.querySelector('span').textContent = option.textContent;
 
         item.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -700,6 +701,65 @@ function getHostWindow() {
     } catch { /* cross-origin */ }
     return null;
 }
+
+let interfaceLocalization;
+
+async function initializeLanguage() {
+    const i18n = interfaceLocalization = await import('../modules/i18n.js');
+    globalThis.clTranslateUi = i18n.t;
+    globalThis.clTranslateMarkup = i18n.markupText;
+    const select = document.getElementById('settingsLanguage');
+    const status = document.getElementById('settingsLanguageStatus');
+    const currentHostLanguage = () => i18n.hostLanguage(window.localStorage, navigator.language || navigator.userLanguage);
+    const apply = choice => {
+        select.value = choice;
+        i18n.setLocale(document, choice, currentHostLanguage());
+    };
+    i18n.observeLocalization(document);
+    apply('auto');
+
+    let preference;
+    try {
+        const response = await apiRequest('/users/me', 'GET', null, { cache:'no-store', redirect:'error' });
+        if (!response.ok) throw new Error('Profile unavailable');
+        preference = i18n.createLanguagePreference(await response.json(), window.localStorage);
+        apply(preference.read());
+    } catch {
+        i18n.bindText(status, 'settings.language.profileUnavailable');
+        return;
+    }
+
+    select.disabled = false;
+    let savedChoice = select.value;
+    select.addEventListener('change', () => {
+        try {
+            preference.write(select.value);
+            savedChoice = select.value;
+        } catch {
+            select.value = savedChoice;
+            i18n.bindText(status, 'settings.language.saveFailed');
+            return;
+        }
+        i18n.clearTextBinding(status);
+        status.textContent = '';
+        apply(savedChoice);
+    });
+    window.addEventListener('storage', event => {
+        if (event.key === preference.key || event.key === null) {
+            savedChoice = i18n.normalizeLanguage(event.newValue);
+            apply(savedChoice);
+        } else if (event.key === 'language' && savedChoice === 'auto') {
+            apply(savedChoice);
+        }
+    });
+}
+
+document.addEventListener('cl:languagechange', () => {
+    document.querySelectorAll('select').forEach(select => {
+        select._customSelect?.refresh();
+        if (select.title && select._customSelect) select._customSelect.trigger.title = select.title;
+    });
+});
 
 function getSTContext() {
     try {
@@ -1541,7 +1601,7 @@ function syncXlModalSizeAvailability() {
     if (!sel || !xlOption) return;
     const allow = (parseInt(getSetting('uiScale')) || 3) === 1;
     xlOption.disabled = !allow;
-    xlOption.title = allow ? '' : 'Available only at the smallest UI Scale (80%)';
+    xlOption.title = allow ? '' : (globalThis.clTranslateUi?.("ui.available-only-at-the-smallest-ui-9a9fcb92") ?? 'Available only at the smallest UI Scale (80%)');
     if (!allow && sel.value === '4') {
         sel.value = '2';
         setSetting('modalSize', 2);
@@ -1671,13 +1731,13 @@ async function ensureFeatureClHelper(providerId, featureKey) {
     const feature = check.label || 'This feature';
     const who = provider?.name || providerId;
     const goToSettings = await showConfirm({
-        title: `${feature} needs the cl-helper plugin`,
+        title: (globalThis.clTranslateUi?.("ui.needs-the-cl-helper-plugin-9cdecaff", { p0: (feature) }) ?? `${feature} needs the cl-helper plugin`),
         message: check.tooOld
-            ? `${feature} on ${who} needs cl-helper ${check.need} or newer and this server is running ${check.have}. Update it under Settings > Info. The rest of ${who} keeps working without it.`
-            : `${feature} on ${who} needs the cl-helper plugin, which is not installed on this server. Settings > Info has the install steps. The rest of ${who} keeps working without it.`,
+            ? (globalThis.clTranslateUi?.("ui.on-needs-cl-helper-or-newer-f95538b7", { p0: (feature), p1: (who), p2: (check.need), p3: (check.have), p4: (who) }) ?? `${feature} on ${who} needs cl-helper ${check.need} or newer and this server is running ${check.have}. Update it under Settings > Info. The rest of ${who} keeps working without it.`)
+            : (globalThis.clTranslateUi?.("ui.on-needs-the-cl-helper-plugin-cc13d5f2", { p0: (feature), p1: (who), p2: (who) }) ?? `${feature} on ${who} needs the cl-helper plugin, which is not installed on this server. Settings > Info has the install steps. The rest of ${who} keeps working without it.`),
         icon: 'fa-solid fa-plug-circle-exclamation',
-        confirmLabel: 'Open Settings',
-        cancelLabel: 'Not now',
+        confirmLabel: (globalThis.clTranslateUi?.("ui.open-settings-a1189330") ?? 'Open Settings'),
+        cancelLabel: (globalThis.clTranslateUi?.("ui.not-now-808f5247") ?? 'Not now'),
     });
     if (goToSettings === true) openSettingsToSection('info');
     return false;
@@ -1780,14 +1840,14 @@ async function refreshClHelperUpdateBanner(available, runningVersion, linkedInst
     const titleEl = document.getElementById('clHelperUpdateTitle');
     const bodyEl = document.getElementById('clHelperUpdateBody');
     const actionsEl = document.getElementById('clHelperUpdateActions');
-    if (titleEl) titleEl.textContent = `cl-helper update available (running ${runningVersion}, bundled ${bundled})`;
+    if (titleEl) titleEl.textContent = (globalThis.clTranslateUi?.("ui.cl-helper-update-available-running-bundled-76a637d4", { p0: (runningVersion), p1: (bundled) }) ?? `cl-helper update available (running ${runningVersion}, bundled ${bundled})`);
     if (bodyEl) {
         if (linkedInstall) {
-            bodyEl.textContent = 'Symlinked to the extension. Restart SillyTavern to load.';
+            bodyEl.textContent = (globalThis.clTranslateUi?.("ui.symlinked-to-the-extension-restart-sillytavern-to") ?? 'Symlinked to the extension. Restart SillyTavern to load.');
         } else if (!isAdmin) {
-            bodyEl.textContent = 'Ask your SillyTavern administrator to update the cl-helper plugin.';
+            bodyEl.textContent = (globalThis.clTranslateUi?.("ui.ask-your-sillytavern-administrator-to-update-aa048a6d") ?? 'Ask your SillyTavern administrator to update the cl-helper plugin.');
         } else {
-            bodyEl.textContent = 'Update the plugin files, then restart SillyTavern.';
+            bodyEl.textContent = (globalThis.clTranslateUi?.("ui.update-the-plugin-files-then-restart-sillytavern") ?? 'Update the plugin files, then restart SillyTavern.');
         }
     }
     if (actionsEl) actionsEl.classList.toggle('cl-hidden', linkedInstall || !isAdmin);
@@ -1798,7 +1858,7 @@ async function performClHelperSelfUpdate(btn) {
     if (!btn) return;
     const origHtml = btn.innerHTML;
     btn.disabled = true;
-    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Preparing...';
+    btn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.preparing", []) ?? "Preparing...") + "");
     let files;
     let installPath = 'SillyTavern/plugins/cl-helper/';
     let runningVersion = 'unknown';
@@ -1821,7 +1881,7 @@ async function performClHelperSelfUpdate(btn) {
     } catch (e) {
         btn.disabled = false;
         btn.innerHTML = origHtml;
-        showToast(`Update preflight failed: ${e.message}`, 'error', 6000);
+        showToast((globalThis.clTranslateUi?.("ui.update-preflight-failed-a7549de8", { p0: (e.message) }) ?? `Update preflight failed: ${e.message}`), 'error', 6000);
         return;
     }
     btn.disabled = false;
@@ -1832,10 +1892,10 @@ async function performClHelperSelfUpdate(btn) {
         return bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`;
     };
     const confirmed = await showConfirm({
-        title: 'Update cl-helper plugin?',
+        title: (globalThis.clTranslateUi?.("ui.update-cl-helper-plugin-0686190c") ?? 'Update cl-helper plugin?'),
         icon: 'fa-solid fa-arrows-rotate',
-        confirmLabel: 'Update plugin files',
-        cancelLabel: 'Cancel',
+        confirmLabel: (globalThis.clTranslateUi?.("ui.update-plugin-files") ?? 'Update plugin files'),
+        cancelLabel: (globalThis.clTranslateUi?.("ui.cancel") ?? 'Cancel'),
         content: [
             { type: 'kv', items: [
                 { key: 'Source:', value: `extras/cl-helper/ (v${bundledVersion})`, mono: true },
@@ -1851,7 +1911,7 @@ async function performClHelperSelfUpdate(btn) {
     if (!confirmed) return;
 
     btn.disabled = true;
-    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Updating...';
+    btn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.updating-86aaf946", []) ?? "Updating...") + "");
     try {
         const resp = await apiRequest('/plugins/cl-helper/self-update', 'POST', { files });
         const data = await resp.json().catch(() => null);
@@ -1859,15 +1919,15 @@ async function performClHelperSelfUpdate(btn) {
             throw new Error(data?.error || `HTTP ${resp.status}`);
         }
         const installedVersion = data?.version || bundledVersion;
-        showToast(`cl-helper updated to v${installedVersion}. Restart SillyTavern to load it.`, 'success', 8000);
+        showToast((globalThis.clTranslateUi?.("ui.cl-helper-updated-to-v-restart-3523b250", { p0: (installedVersion) }) ?? `cl-helper updated to v${installedVersion}. Restart SillyTavern to load it.`), 'success', 8000);
         const titleEl = document.getElementById('clHelperUpdateTitle');
         const bodyEl = document.getElementById('clHelperUpdateBody');
         const actionsEl = document.getElementById('clHelperUpdateActions');
-        if (titleEl) titleEl.textContent = 'cl-helper update installed';
-        if (bodyEl) bodyEl.textContent = `Restart SillyTavern to load v${installedVersion}.`;
+        if (titleEl) titleEl.textContent = (globalThis.clTranslateUi?.("ui.cl-helper-update-installed-e06ca9e3") ?? 'cl-helper update installed');
+        if (bodyEl) bodyEl.textContent = (globalThis.clTranslateUi?.("ui.restart-sillytavern-to-load-v-bab7e3cb", { p0: (installedVersion) }) ?? `Restart SillyTavern to load v${installedVersion}.`);
         if (actionsEl) actionsEl.classList.add('cl-hidden');
     } catch (e) {
-        showToast(`Update failed: ${e.message}. Copy extras/cl-helper/ over SillyTavern/plugins/cl-helper/ manually instead.`, 'error', 8000);
+        showToast((globalThis.clTranslateUi?.("ui.update-failed-copy-extras-cl-helper-af5e779d", { p0: (e.message) }) ?? `Update failed: ${e.message}. Copy extras/cl-helper/ over SillyTavern/plugins/cl-helper/ manually instead.`), 'error', 8000);
         btn.disabled = false;
         btn.innerHTML = origHtml;
     }
@@ -1899,8 +1959,8 @@ function openSettingsToSection(section, afterNav) {
  * @returns {string} badge HTML, empty when the provider has no status
  */
 function providerStatusBadgeHtml(status) {
-    if (status?.deprecated) return '<span class="provider-deprecated-badge">Deprecated</span>';
-    if (status?.beta) return '<span class="provider-beta-badge">Beta</span>';
+    if (status?.deprecated) return "<span data-cl-i18n-text=\"ui.deprecated\" class=\"provider-deprecated-badge\">Deprecated</span>";
+    if (status?.beta) return "<span data-cl-i18n-text=\"ui.beta\" class=\"provider-beta-badge\">Beta</span>";
     return '';
 }
 
@@ -2050,7 +2110,7 @@ function setupSettingsModal() {
         btn.classList.toggle('disabled', isNowDisabled);
         const icon = btn.querySelector('i');
         if (icon) icon.className = isNowDisabled ? 'fa-solid fa-eye-slash' : 'fa-solid fa-eye';
-        btn.title = `${isNowDisabled ? 'Enable' : 'Disable'} in Online tab`;
+        btn.title = (globalThis.clTranslateUi?.("ui.in-online-tab-78a7807d", { p0: (isNowDisabled ? 'Enable' : 'Disable') }) ?? `${isNowDisabled ? 'Enable' : 'Disable'} in Online tab`);
         const orderItem = btn.closest('.provider-order-item');
         if (orderItem) orderItem.classList.toggle('provider-disabled', isNowDisabled);
     }
@@ -2065,12 +2125,12 @@ function setupSettingsModal() {
         if (st.ok) return true;
 
         return showConfirm({
-            title: `${prov.name} needs the cl-helper plugin`,
+            title: (globalThis.clTranslateUi?.("ui.needs-the-cl-helper-plugin-9cdecaff", { p0: (prov.name) }) ?? `${prov.name} needs the cl-helper plugin`),
             message: st.tooOld
-                ? `${prov.name} needs cl-helper ${need} or newer, and this server is running ${st.have}. Until it is updated, its features will fail. You can update it under Settings > Info, which also explains how.`
-                : `${prov.name} needs the cl-helper plugin, which is not installed on this server. Without it, its features will fail. Settings > Info has the install steps.`,
+                ? (globalThis.clTranslateUi?.("ui.needs-cl-helper-or-newer-and-45517477", { p0: (prov.name), p1: (need), p2: (st.have) }) ?? `${prov.name} needs cl-helper ${need} or newer, and this server is running ${st.have}. Until it is updated, its features will fail. You can update it under Settings > Info, which also explains how.`)
+                : (globalThis.clTranslateUi?.("ui.needs-the-cl-helper-plugin-which-99ac1dde", { p0: (prov.name) }) ?? `${prov.name} needs the cl-helper plugin, which is not installed on this server. Without it, its features will fail. Settings > Info has the install steps.`),
             icon: 'fa-solid fa-plug-circle-exclamation',
-            confirmLabel: 'Enable anyway',
+            confirmLabel: (globalThis.clTranslateUi?.("ui.enable-anyway-1b0c871a") ?? 'Enable anyway'),
         });
     }
 
@@ -2085,10 +2145,10 @@ function setupSettingsModal() {
                 // also nag about a cl-helper version or call itself merely experimental.
                 if (isCurrentlyDisabled && prov?.deprecated) {
                     showConfirm({
-                        title: `${prov.name} is no longer maintained`,
-                        message: `Work on ${prov.name} has been paused. Changes on the provider's own site broke how Character Library talks to it. Browsing and importing will most likely fail, and there is currently no ETA for a fix. You can still enable it, but do not expect it to work.`,
+                        title: (globalThis.clTranslateUi?.("ui.is-no-longer-maintained-c433f363", { p0: (prov.name) }) ?? `${prov.name} is no longer maintained`),
+                        message: (globalThis.clTranslateUi?.("ui.work-on-has-been-paused-changes-f16d67f7", { p0: (prov.name) }) ?? `Work on ${prov.name} has been paused. Changes on the provider's own site broke how Character Library talks to it. Browsing and importing will most likely fail, and there is currently no ETA for a fix. You can still enable it, but do not expect it to work.`),
                         icon: 'fa-solid fa-circle-exclamation',
-                        confirmLabel: 'Enable anyway',
+                        confirmLabel: (globalThis.clTranslateUi?.("ui.enable-anyway-1b0c871a") ?? 'Enable anyway'),
                     }).then(ok => { if (ok) applyProviderToggle(btn, false); });
                     return;
                 }
@@ -2100,10 +2160,10 @@ function setupSettingsModal() {
                     // Canonical confirm: stacks above the settings cl-modal (a raw .confirm-modal sits
                     // below it) and gets Escape / Android back handling from the overlay registry.
                     showConfirm({
-                        title: `Enable ${prov.name}?`,
+                        title: (globalThis.clTranslateUi?.("ui.enable-43058672", { p0: (prov.name) }) ?? `Enable ${prov.name}?`),
                         message: prov.enableWarning,
                         icon: 'fa-solid fa-triangle-exclamation',
-                        confirmLabel: 'Enable',
+                        confirmLabel: (globalThis.clTranslateUi?.("ui.enable") ?? 'Enable'),
                     }).then(ok => { if (ok) applyProviderToggle(btn, false); });
                     return;
                 }
@@ -2122,7 +2182,7 @@ function setupSettingsModal() {
 
         const viewProviders = registry.getAllProviders().filter(p => p.hasView);
         if (viewProviders.length === 0) {
-            container.innerHTML = '<p class="settings-hint" style="text-align:center; padding:8px;">No providers available</p>';
+            container.innerHTML = "<p data-cl-i18n-text=\"ui.no-providers-available-853c1df2\" class=\"settings-hint\" style=\"text-align:center; padding:8px;\">No providers available</p>";
             return;
         }
 
@@ -2156,8 +2216,8 @@ function setupSettingsModal() {
                 const viewOpts = config.viewModes.map(m =>
                     `<option value="${m.value}"${defaults.view === m.value ? ' selected' : ''}>${m.label}</option>`
                 ).join('');
-                viewSelect = `<select class="provider-default-view" data-provider="${provider.id}" title="Default view mode">
-                    <option value="">View: Auto</option>${viewOpts}
+                viewSelect = `<select data-cl-i18n-title="ui.default-view-mode-d47c4bd0" class="provider-default-view" data-provider="${provider.id}" title="Default view mode">
+                    <option data-cl-i18n-text="ui.view-auto-5629e678" value="">View: Auto</option>${viewOpts}
                 </select>`;
             }
 
@@ -2175,8 +2235,8 @@ function setupSettingsModal() {
             }
             let sortSelect = '';
             if (sortOpts) {
-                sortSelect = `<select class="provider-default-sort" data-provider="${provider.id}" title="Default sort order">
-                    <option value="">Sort: Auto</option>${sortOpts}
+                sortSelect = `<select data-cl-i18n-title="ui.default-sort-order-010afceb" class="provider-default-sort" data-provider="${provider.id}" title="Default sort order">
+                    <option data-cl-i18n-text="ui.sort-auto-80d58f61" value="">Sort: Auto</option>${sortOpts}
                 </select>`;
             }
 
@@ -2184,18 +2244,18 @@ function setupSettingsModal() {
             if (isDisabled) item.classList.add('provider-disabled');
 
             const hideToggles = `
-                <label class="provider-default-hide" title="Hide cards already in your library by default"><input type="checkbox" class="provider-default-hide-owned"${defaults.hideOwned ? ' checked' : ''}>Hide Owned</label>
-                <label class="provider-default-hide" title="Hide possible-match cards by default"><input type="checkbox" class="provider-default-hide-possible"${defaults.hidePossible ? ' checked' : ''}>Hide Possible</label>`;
+                <label data-cl-i18n-title="ui.hide-cards-already-in-your-library-b53e8f5e" data-cl-i18n-text="ui.hide-owned-510b7c2c" class="provider-default-hide" title="Hide cards already in your library by default"><input type="checkbox" class="provider-default-hide-owned"${defaults.hideOwned ? ' checked' : ''}>Hide Owned</label>
+                <label data-cl-i18n-title="ui.hide-possible-match-cards-by-default-79ce4cd3" data-cl-i18n-text="ui.hide-possible-764aea86" class="provider-default-hide" title="Hide possible-match cards by default"><input type="checkbox" class="provider-default-hide-possible"${defaults.hidePossible ? ' checked' : ''}>Hide Possible</label>`;
 
             item.innerHTML = `
                 <i class="fa-solid fa-grip-vertical drag-handle"></i>
-                <button type="button" class="provider-toggle-btn${isDisabled ? ' disabled' : ''}" data-provider="${provider.id}" title="${isDisabled ? 'Enable' : 'Disable'} in Online tab">
+                <button type="button" class="provider-toggle-btn${isDisabled ? ' disabled' : ''}" data-provider="${provider.id}" title="${(globalThis.clTranslateMarkup?.("ui.in-online-tab-78a7807d", [(isDisabled ? 'Enable' : 'Disable')]) ?? `${isDisabled ? 'Enable' : 'Disable'} in Online tab`)}">
                     <i class="fa-solid ${isDisabled ? 'fa-eye-slash' : 'fa-eye'}"></i>
                 </button>
                 <i class="fa-solid ${provider.icon || 'fa-globe'} provider-order-icon"></i>
                 <span class="provider-order-name">${provider.name}</span>
                 ${providerStatusBadgeHtml(provider)}
-                <span class="provider-order-badge">Default</span>
+                <span data-cl-i18n-text="ui.default-ba567463" class="provider-order-badge">Default</span>
                 <div class="provider-order-defaults">
                     ${viewSelect}${sortSelect}${hideToggles}
                 </div>
@@ -2217,7 +2277,7 @@ function setupSettingsModal() {
                 const isFollow = viewSel.value === 'following' || viewSel.value === 'timeline';
                 const list = (isFollow && cfg.followingSortOptions?.length > 0) ? cfg.followingSortOptions : (cfg.browseSortOptions || []);
                 const prevVal = sortSel.value;
-                sortSel.innerHTML = '<option value="">Sort: Auto</option>' + list.map(s =>
+                sortSel.innerHTML = "<option data-cl-i18n-text=\"ui.sort-auto-80d58f61\" value=\"\">Sort: Auto</option>" + list.map(s =>
                     `<option value="${s.value}">${s.label}</option>`
                 ).join('');
                 // Restore previous value if still valid
@@ -2360,8 +2420,8 @@ function setupSettingsModal() {
                 const viewOpts = config.viewModes.map(m =>
                     `<option value="${m.value}">${m.label}</option>`
                 ).join('');
-                viewSelect = `<select class="provider-default-view" data-provider="${provider.id}" title="Default view mode">
-                    <option value="" selected>View: Auto</option>${viewOpts}
+                viewSelect = `<select data-cl-i18n-title="ui.default-view-mode-d47c4bd0" class="provider-default-view" data-provider="${provider.id}" title="Default view mode">
+                    <option data-cl-i18n-text="ui.view-auto-5629e678" value="" selected>View: Auto</option>${viewOpts}
                 </select>`;
             }
 
@@ -2371,8 +2431,8 @@ function setupSettingsModal() {
                 const sortOpts = browseSorts.map(s =>
                     `<option value="${s.value}">${s.label}</option>`
                 ).join('');
-                sortSelect = `<select class="provider-default-sort" data-provider="${provider.id}" title="Default sort order">
-                    <option value="" selected>Sort: Auto</option>${sortOpts}
+                sortSelect = `<select data-cl-i18n-title="ui.default-sort-order-010afceb" class="provider-default-sort" data-provider="${provider.id}" title="Default sort order">
+                    <option data-cl-i18n-text="ui.sort-auto-80d58f61" value="" selected>Sort: Auto</option>${sortOpts}
                 </select>`;
             }
 
@@ -2381,17 +2441,17 @@ function setupSettingsModal() {
 
             item.innerHTML = `
                 <i class="fa-solid fa-grip-vertical drag-handle"></i>
-                <button type="button" class="provider-toggle-btn${isDisabled ? ' disabled' : ''}" data-provider="${provider.id}" title="${isDisabled ? 'Enable' : 'Disable'} in Online tab">
+                <button type="button" class="provider-toggle-btn${isDisabled ? ' disabled' : ''}" data-provider="${provider.id}" title="${(globalThis.clTranslateMarkup?.("ui.in-online-tab-78a7807d", [(isDisabled ? 'Enable' : 'Disable')]) ?? `${isDisabled ? 'Enable' : 'Disable'} in Online tab`)}">
                     <i class="fa-solid ${isDisabled ? 'fa-eye-slash' : 'fa-eye'}"></i>
                 </button>
                 <i class="fa-solid ${provider.icon || 'fa-globe'} provider-order-icon"></i>
                 <span class="provider-order-name">${provider.name}</span>
                 ${providerStatusBadgeHtml(provider)}
-                <span class="provider-order-badge">Default</span>
+                <span data-cl-i18n-text="ui.default-ba567463" class="provider-order-badge">Default</span>
                 <div class="provider-order-defaults">
                     ${viewSelect}${sortSelect}
-                    <label class="provider-default-hide" title="Hide cards already in your library by default"><input type="checkbox" class="provider-default-hide-owned">Hide Owned</label>
-                    <label class="provider-default-hide" title="Hide possible-match cards by default"><input type="checkbox" class="provider-default-hide-possible">Hide Possible</label>
+                    <label data-cl-i18n-title="ui.hide-cards-already-in-your-library-b53e8f5e" data-cl-i18n-text="ui.hide-owned-510b7c2c" class="provider-default-hide" title="Hide cards already in your library by default"><input type="checkbox" class="provider-default-hide-owned">Hide Owned</label>
+                    <label data-cl-i18n-title="ui.hide-possible-match-cards-by-default-79ce4cd3" data-cl-i18n-text="ui.hide-possible-764aea86" class="provider-default-hide" title="Hide possible-match cards by default"><input type="checkbox" class="provider-default-hide-possible">Hide Possible</label>
                 </div>
             `;
             container.appendChild(item);
@@ -2411,7 +2471,7 @@ function setupSettingsModal() {
                 if (!sortSel) return;
                 const isFollow = viewSel.value === 'following' || viewSel.value === 'timeline';
                 const list = (isFollow && cfg.followingSortOptions?.length > 0) ? cfg.followingSortOptions : (cfg.browseSortOptions || []);
-                sortSel.innerHTML = '<option value="">Sort: Auto</option>' + list.map(s =>
+                sortSel.innerHTML = "<option data-cl-i18n-text=\"ui.sort-auto-80d58f61\" value=\"\">Sort: Auto</option>" + list.map(s =>
                     `<option value="${s.value}">${s.label}</option>`
                 ).join('');
                 sortSel.value = '';
@@ -2430,7 +2490,7 @@ function setupSettingsModal() {
 
         const viewProviders = registry.getOnlineViews();
         if (viewProviders.length === 0) {
-            container.innerHTML = '<p class="settings-hint" style="text-align:center; padding:8px;">No providers available</p>';
+            container.innerHTML = "<p data-cl-i18n-text=\"ui.no-providers-available-853c1df2\" class=\"settings-hint\" style=\"text-align:center; padding:8px;\">No providers available</p>";
             return;
         }
 
@@ -2477,7 +2537,7 @@ function setupSettingsModal() {
         if (!container) return;
         const tags = getProviderExcludeTags(providerId);
         container.innerHTML = tags.map(tag =>
-            `<span class="provider-exclude-tag-pill" data-tag="${tag.replace(/"/g, '&quot;')}">${escapeHtml(tag)}<button class="provider-exclude-tag-remove" title="Remove">&times;</button></span>`
+            `<span class="provider-exclude-tag-pill" data-tag="${tag.replace(/"/g, '&quot;')}">${escapeHtml(tag)}<button data-cl-i18n-title="ui.remove" class="provider-exclude-tag-remove" title="Remove">&times;</button></span>`
         ).join('');
     }
 
@@ -2568,8 +2628,8 @@ function setupSettingsModal() {
         const refreshBotbooruLoginState = () => {
             if (!botbooruLoginState) return;
             botbooruLoginState.innerHTML = getSetting('botbooruToken')
-                ? '<i class="fa-solid fa-circle-check" style="color: var(--cl-success-bright);"></i> Logged in, token stored'
-                : '<i class="fa-solid fa-circle-xmark" style="color: var(--text-faint);"></i> Not logged in';
+                ? ("<i class=\"fa-solid fa-circle-check\" style=\"color: var(--cl-success-bright);\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.logged-in-token-stored-56a1aa38", []) ?? "Logged in, token stored") + "")
+                : ("<i class=\"fa-solid fa-circle-xmark\" style=\"color: var(--text-faint);\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.not-logged-in", []) ?? "Not logged in") + "");
         };
         refreshBotbooruLoginState();
         const toggleBotbooruPasswordBtn = document.getElementById('toggleBotbooruPasswordVisibility');
@@ -2587,7 +2647,7 @@ function setupSettingsModal() {
                 const username = botbooruUsernameInput.value.trim();
                 const password = botbooruPasswordInput.value;
                 if (!username || !password) {
-                    showToast('Enter Botbooru username and password', 'warning');
+                    showToast((globalThis.clTranslateUi?.("ui.enter-botbooru-username-and-password-2ede21a4") ?? 'Enter Botbooru username and password'), 'warning');
                     return;
                 }
                 const originalHtml = validateBotbooruBtn.innerHTML;
@@ -2608,17 +2668,17 @@ function setupSettingsModal() {
                         refreshBotbooruLoginState();
                         window.renderBotbooruFavTagPills?.();
                         validateBotbooruBtn.classList.add('success');
-                        showToast('Logged in to Botbooru, token stored', 'success');
+                        showToast((globalThis.clTranslateUi?.("ui.logged-in-to-botbooru-token-stored") ?? 'Logged in to Botbooru, token stored'), 'success');
                     } else {
                         validateBotbooruBtn.classList.add('error');
                         const detail = typeof data.detail === 'string' ? data.detail : data.error;
                         showToast(resp.status === 404
-                            ? 'cl-helper plugin not found (install it and restart SillyTavern)'
-                            : (detail || `Botbooru login failed (${resp.status})`), 'error');
+                            ? (globalThis.clTranslateUi?.("ui.cl-helper-plugin-not-found-install-38f68b9e") ?? 'cl-helper plugin not found (install it and restart SillyTavern)')
+                            : (detail || (globalThis.clTranslateUi?.("ui.botbooru-login-failed-e06c6e28", { p0: (resp.status) }) ?? `Botbooru login failed (${resp.status})`)), 'error');
                     }
                 } catch (err) {
                     validateBotbooruBtn.classList.add('error');
-                    showToast(`Botbooru login failed: ${err.message}`, 'error');
+                    showToast((globalThis.clTranslateUi?.("ui.botbooru-login-failed-505d129d", { p0: (err.message) }) ?? `Botbooru login failed: ${err.message}`), 'error');
                 } finally {
                     validateBotbooruBtn.disabled = false;
                     const ok = validateBotbooruBtn.classList.contains('success');
@@ -2658,12 +2718,12 @@ function setupSettingsModal() {
             botbooruFavTagsPills.innerHTML = '<span class="settings-hint"><i class="fa-solid fa-spinner fa-spin"></i></span>';
             const entries = await prov.listFollowedTags();
             if (!entries) {
-                botbooruFavTagsPills.innerHTML = '<span class="settings-hint">Could not load favorite tags</span>';
+                botbooruFavTagsPills.innerHTML = "<span data-cl-i18n-text=\"ui.could-not-load-favorite-tags-cd0de285\" class=\"settings-hint\">Could not load favorite tags</span>";
                 return;
             }
             // An empty list renders as an empty (collapsed) container, no placeholder
             botbooruFavTagsPills.innerHTML = entries.map(en =>
-                `<span class="provider-exclude-tag-pill" data-entry-id="${en.id}">${escapeHtml(en.tag_name)}<button class="provider-exclude-tag-remove" title="Remove">&times;</button></span>`
+                `<span class="provider-exclude-tag-pill" data-entry-id="${en.id}">${escapeHtml(en.tag_name)}<button data-cl-i18n-title="ui.remove" class="provider-exclude-tag-remove" title="Remove">&times;</button></span>`
             ).join('');
         };
         if (botbooruFavTagsPills) {
@@ -2674,7 +2734,7 @@ function setupSettingsModal() {
                 const prov = window.ProviderRegistry?.getProvider('botbooru');
                 if (!pill || !prov?.unfollowTag) return;
                 const ok = await prov.unfollowTag(pill.dataset.entryId);
-                if (!ok) { showToast('Failed to remove favorite tag', 'error'); return; }
+                if (!ok) { showToast((globalThis.clTranslateUi?.("ui.failed-to-remove-favorite-tag") ?? 'Failed to remove favorite tag'), 'error'); return; }
                 prov.browseView?.invalidateFollowedTags?.();
                 window.renderBotbooruFavTagPills();
             });
@@ -2698,7 +2758,7 @@ function setupSettingsModal() {
                 list.innerHTML = items.map((t, i) => `
                     <button type="button" class="dropdown-item botbooru-tag-suggest-item${i === active ? ' active' : ''}" data-idx="${i}">
                         <span class="bts-name">${escapeHtml(t.name)}</span>
-                        <span class="bts-meta">${escapeHtml(t.category || 'General')} · ${(t.count || 0).toLocaleString()}</span>
+                        <span class="bts-meta">${escapeHtml(t.category || (globalThis.clTranslateUi?.("ui.general") ?? 'General'))} · ${(t.count || 0).toLocaleString()}</span>
                     </button>`).join('');
                 list.classList.remove('hidden');
             };
@@ -2747,15 +2807,15 @@ function setupSettingsModal() {
 
         async function addBotbooruFavTag(value) {
             const prov = window.ProviderRegistry?.getProvider('botbooru');
-            if (!getSetting('botbooruToken')) { showToast('Login to Botbooru first', 'warning'); return; }
+            if (!getSetting('botbooruToken')) { showToast((globalThis.clTranslateUi?.("ui.login-to-botbooru-first") ?? 'Login to Botbooru first'), 'warning'); return; }
             // followTag resolves the required category from the tag DB; the first
             // call downloads it (seconds on mobile), so show a busy state
             const prevPlaceholder = botbooruFavTagsInput.placeholder;
             botbooruFavTagsInput.disabled = true;
-            botbooruFavTagsInput.placeholder = 'Adding...';
+            botbooruFavTagsInput.placeholder = (globalThis.clTranslateUi?.("ui.adding") ?? 'Adding...');
             try {
                 const entry = await prov?.followTag?.(value, pickedCategoryFor(botbooruFavTagsInput, value));
-                if (!entry) { showToast(`Tag "${value}" not found on Botbooru (or the request failed)`, 'error'); return; }
+                if (!entry) { showToast((globalThis.clTranslateUi?.("ui.tag-not-found-on-botbooru-or-9e3fecdc", { p0: (value) }) ?? `Tag "${value}" not found on Botbooru (or the request failed)`), 'error'); return; }
                 botbooruFavTagsInput.value = '';
                 prov.browseView?.invalidateFollowedTags?.();
                 window.renderBotbooruFavTagPills();
@@ -2790,14 +2850,14 @@ function setupSettingsModal() {
             bbWeightEntriesById = {};
             for (const en of entries) bbWeightEntriesById[en.id] = en;
             botbooruTagWeightsList.innerHTML = entries.length === 0
-                ? '<span class="settings-hint">No weighted tags yet</span>'
+                ? "<span data-cl-i18n-text=\"ui.no-weighted-tags-yet-80af0981\" class=\"settings-hint\">No weighted tags yet</span>"
                 : entries.map(en => `
                     <div class="botbooru-weight-row" data-entry-id="${en.id}">
                         <span class="bw-name" title="${escapeHtml(en.category || '')}">${escapeHtml(en.tag_name)}</span>
-                        <input type="number" class="glass-input bw-weight" min="-1000" max="1000" step="10" value="${Number(en.weight) || 0}" title="Weight">
-                        <button class="glass-btn icon-only bw-flag${en.always_follow ? ' active' : ''}" data-flag="always_follow" title="Always follow"><i class="fa-solid fa-star"></i></button>
-                        <button class="glass-btn icon-only bw-flag${en.always_block ? ' active' : ''}" data-flag="always_block" title="Always block"><i class="fa-solid fa-ban"></i></button>
-                        <button class="glass-btn icon-only bw-remove" title="Remove"><i class="fa-solid fa-xmark"></i></button>
+                        <input data-cl-i18n-title="ui.weight-4192ba5f" type="number" class="glass-input bw-weight" min="-1000" max="1000" step="10" value="${Number(en.weight) || 0}" title="Weight">
+                        <button data-cl-i18n-title="ui.always-follow-43cb9c96" class="glass-btn icon-only bw-flag${en.always_follow ? ' active' : ''}" data-flag="always_follow" title="Always follow"><i class="fa-solid fa-star"></i></button>
+                        <button data-cl-i18n-title="ui.always-block-9bd4b5af" class="glass-btn icon-only bw-flag${en.always_block ? ' active' : ''}" data-flag="always_block" title="Always block"><i class="fa-solid fa-ban"></i></button>
+                        <button data-cl-i18n-title="ui.remove" class="glass-btn icon-only bw-remove" title="Remove"><i class="fa-solid fa-xmark"></i></button>
                     </div>`).join('');
         }
 
@@ -2807,7 +2867,7 @@ function setupSettingsModal() {
             botbooruTagWeightsList.innerHTML = '<span class="settings-hint"><i class="fa-solid fa-spinner fa-spin"></i></span>';
             const entries = await prov?.listTagWeights?.();
             if (!entries) {
-                botbooruTagWeightsList.innerHTML = '<span class="settings-hint">Could not load tag weights</span>';
+                botbooruTagWeightsList.innerHTML = "<span data-cl-i18n-text=\"ui.could-not-load-tag-weights-3abadb24\" class=\"settings-hint\">Could not load tag weights</span>";
                 return;
             }
             renderBotbooruWeightRows(entries);
@@ -2837,7 +2897,7 @@ function setupSettingsModal() {
             const favAddBtn = document.getElementById('botbooruFavTagsAddBtn');
             if (favInput) {
                 favInput.disabled = on;
-                favInput.placeholder = on ? 'Weighted tag mode is on' : 'Type a tag';
+                favInput.placeholder = on ? (globalThis.clTranslateUi?.("ui.weighted-tag-mode-is-on-6009e96e") ?? 'Weighted tag mode is on') : (globalThis.clTranslateUi?.("ui.type-a-tag") ?? 'Type a tag');
             }
             if (favAddBtn) favAddBtn.disabled = on;
             prov?.browseView?.refreshCuratedSortVisibility?.();
@@ -2853,7 +2913,7 @@ function setupSettingsModal() {
                 botbooruWeightedModeCheckbox.disabled = false;
                 if (result == null) {
                     botbooruWeightedModeCheckbox.checked = !wanted;
-                    showToast('Could not update weighted tag mode', 'error');
+                    showToast((globalThis.clTranslateUi?.("ui.could-not-update-weighted-tag-mode-42bca4fe") ?? 'Could not update weighted tag mode'), 'error');
                     return;
                 }
                 window.renderBotbooruWeightedTagsUI();
@@ -2871,7 +2931,7 @@ function setupSettingsModal() {
                 const updated = await prov?.updateTagWeightEntry?.(entry, { weight: input.value });
                 if (!updated) {
                     input.value = Number(entry.weight) || 0;
-                    showToast('Failed to update tag weight', 'error');
+                    showToast((globalThis.clTranslateUi?.("ui.failed-to-update-tag-weight") ?? 'Failed to update tag weight'), 'error');
                     return;
                 }
                 bbWeightEntriesById[updated.id] = updated;
@@ -2888,7 +2948,7 @@ function setupSettingsModal() {
                 if (flagBtn) {
                     const flag = flagBtn.dataset.flag;
                     const updated = await prov?.updateTagWeightEntry?.(entry, { [flag]: !entry[flag] });
-                    if (!updated) { showToast('Failed to update tag weight', 'error'); return; }
+                    if (!updated) { showToast((globalThis.clTranslateUi?.("ui.failed-to-update-tag-weight") ?? 'Failed to update tag weight'), 'error'); return; }
                     bbWeightEntriesById[updated.id] = updated;
                     flagBtn.classList.toggle('active', !!updated[flag]);
                     prov?.browseView?.invalidateFollowedTags?.();
@@ -2896,7 +2956,7 @@ function setupSettingsModal() {
                 }
                 if (e.target.closest('.bw-remove')) {
                     const ok = await prov?.removeTagWeight?.(entry.id);
-                    if (!ok) { showToast('Failed to remove tag weight', 'error'); return; }
+                    if (!ok) { showToast((globalThis.clTranslateUi?.("ui.failed-to-remove-tag-weight") ?? 'Failed to remove tag weight'), 'error'); return; }
                     delete bbWeightEntriesById[entry.id];
                     row.remove();
                     if (Object.keys(bbWeightEntriesById).length === 0) renderBotbooruWeightRows([]);
@@ -2914,10 +2974,10 @@ function setupSettingsModal() {
             const prov = window.ProviderRegistry?.getProvider('botbooru');
             const prevPlaceholder = nameInput.placeholder;
             nameInput.disabled = true;
-            nameInput.placeholder = 'Adding...';
+            nameInput.placeholder = (globalThis.clTranslateUi?.("ui.adding") ?? 'Adding...');
             try {
                 const entry = await prov?.setTagWeight?.(value, { weight: 100, category: pickedCategoryFor(nameInput, value) });
-                if (!entry) { showToast(`Tag "${value}" not found on Botbooru (or the request failed)`, 'error'); return; }
+                if (!entry) { showToast((globalThis.clTranslateUi?.("ui.tag-not-found-on-botbooru-or-9e3fecdc", { p0: (value) }) ?? `Tag "${value}" not found on Botbooru (or the request failed)`), 'error'); return; }
                 nameInput.value = '';
                 prov?.browseView?.invalidateFollowedTags?.();
                 loadBotbooruWeightRows();
@@ -2970,10 +3030,10 @@ function setupSettingsModal() {
             if (datacatSessionStatus) {
                 if (!available) {
                     datacatSessionStatus.className = 'settings-status-badge inactive';
-                    datacatSessionStatus.innerHTML = '<i class="fa-solid fa-circle"></i> Plugin missing';
+                    datacatSessionStatus.innerHTML = ("<i class=\"fa-solid fa-circle\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.plugin-missing-6fcc8103", []) ?? "Plugin missing") + "");
                 } else {
                     datacatSessionStatus.className = 'settings-status-badge inactive';
-                    datacatSessionStatus.innerHTML = '<i class="fa-solid fa-circle"></i> Checking...';
+                    datacatSessionStatus.innerHTML = ("<i class=\"fa-solid fa-circle\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.checking", []) ?? "Checking...") + "");
                     updateDatacatSessionStatus();
                 }
             }
@@ -2981,7 +3041,7 @@ function setupSettingsModal() {
         
         const minScore = getSetting('duplicateMinScore') || 35;
         minScoreSlider.value = minScore;
-        minScoreValue.textContent = parseInt(minScore) >= 120 ? 'Exact' : minScore;
+        minScoreValue.textContent = parseInt(minScore) >= 120 ? (globalThis.clTranslateUi?.("ui.exact-fde01c48") ?? 'Exact') : minScore;
 
         if (possibleMatchScoreSlider) {
             const pmScore = Number(getSetting('possibleMatchMinScore'));
@@ -3434,12 +3494,12 @@ function setupSettingsModal() {
         if (!gridThumbCacheStats) return;
         try {
             const r = await fetch('/api/plugins/cl-helper/avatar-thumb-stats');
-            if (!r.ok) { gridThumbCacheStats.textContent = 'cl-helper unavailable'; return; }
+            if (!r.ok) { gridThumbCacheStats.textContent = (globalThis.clTranslateUi?.("ui.cl-helper-unavailable") ?? 'cl-helper unavailable'); return; }
             const d = await r.json();
-            if (!d.available) { gridThumbCacheStats.textContent = 'cl-helper unavailable'; return; }
-            gridThumbCacheStats.textContent = `${d.count} file(s), ${formatBytes(d.bytes)}`;
+            if (!d.available) { gridThumbCacheStats.textContent = (globalThis.clTranslateUi?.("ui.cl-helper-unavailable") ?? 'cl-helper unavailable'); return; }
+            gridThumbCacheStats.textContent = (globalThis.clTranslateUi?.("ui.file-s-1778e990", { p0: (d.count), p1: (formatBytes(d.bytes)) }) ?? `${d.count} file(s), ${formatBytes(d.bytes)}`);
         } catch {
-            gridThumbCacheStats.textContent = 'cl-helper unreachable';
+            gridThumbCacheStats.textContent = (globalThis.clTranslateUi?.("ui.cl-helper-unreachable-27c0c182") ?? 'cl-helper unreachable');
         }
     }
     let _populatePollTimer = null;
@@ -3449,7 +3509,7 @@ function setupSettingsModal() {
     function paintPopulateButton(job) {
         if (!gridThumbPopulateBtn) return;
         if (!job || !job.running) {
-            gridThumbPopulateBtn.innerHTML = '<i class="fa-solid fa-download"></i> Populate at current size';
+            gridThumbPopulateBtn.innerHTML = ("<i class=\"fa-solid fa-download\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.populate-at-current-size", []) ?? "Populate at current size") + "");
             applyGridThumbsDisabledStates();
             return;
         }
@@ -3465,7 +3525,7 @@ function setupSettingsModal() {
             refreshGridThumbCacheStats();
             if (job && !job.running && job.finishedAt) {
                 stopPopulatePolling();
-                showToast?.(`Populate done: ${job.generated} new, ${job.skipped} cached, ${job.failed} failed`, job.failed ? 'warning' : 'success');
+                showToast?.((globalThis.clTranslateUi?.("ui.populate-done-new-cached-failed-d0c73e98", { p0: (job.generated), p1: (job.skipped), p2: (job.failed) }) ?? `Populate done: ${job.generated} new, ${job.skipped} cached, ${job.failed} failed`), job.failed ? 'warning' : 'success');
             }
         } catch { /* keep polling until next tick */ }
     }
@@ -3482,37 +3542,37 @@ function setupSettingsModal() {
                 const r = await apiRequest(`/plugins/cl-helper/avatar-thumb-populate?s=${size}`, 'POST');
                 if (r.ok) {
                     const d = await r.json();
-                    showToast?.(`Populating ${d.total} characters in the background...`, 'info');
+                    showToast?.((globalThis.clTranslateUi?.("ui.populating-characters-in-the-background-c92b7a86", { p0: (d.total) }) ?? `Populating ${d.total} characters in the background...`), 'info');
                     startPopulatePolling();
                 } else if (r.status === 409) {
-                    showToast?.('Populate already running, attaching to existing job', 'info');
+                    showToast?.((globalThis.clTranslateUi?.("ui.populate-already-running-attaching-to-existing-d4f9e1a6") ?? 'Populate already running, attaching to existing job'), 'info');
                     startPopulatePolling();
                 } else {
-                    showToast?.(`Populate failed to start (HTTP ${r.status})`, 'error');
+                    showToast?.((globalThis.clTranslateUi?.("ui.populate-failed-to-start-http-819864dd", { p0: (r.status) }) ?? `Populate failed to start (HTTP ${r.status})`), 'error');
                     applyGridThumbsDisabledStates();
                 }
             } catch (e) {
-                showToast?.(`Populate failed: ${e.message}`, 'error');
+                showToast?.((globalThis.clTranslateUi?.("ui.populate-failed-a411b74c", { p0: (e.message) }) ?? `Populate failed: ${e.message}`), 'error');
                 applyGridThumbsDisabledStates();
             }
         });
     }
     if (gridThumbPurgeBtn) {
         gridThumbPurgeBtn.addEventListener('click', async () => {
-            if (!confirm('Purge all cached avatar thumbnails? They will be regenerated on next scroll.')) return;
+            if (!confirm((globalThis.clTranslateUi?.("ui.purge-all-cached-avatar-thumbnails-they-b06de98d") ?? 'Purge all cached avatar thumbnails? They will be regenerated on next scroll.'))) return;
             const original = gridThumbPurgeBtn.innerHTML;
             gridThumbPurgeBtn.disabled = true;
-            gridThumbPurgeBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Purging...';
+            gridThumbPurgeBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.purging-9f0f8696", []) ?? "Purging...") + "");
             try {
                 const r = await apiRequest('/plugins/cl-helper/avatar-thumb-cleanup', 'POST');
                 if (r.ok) {
                     const d = await r.json();
-                    showToast?.(`Purged ${d.deleted} cached thumbnail(s)`, 'success');
+                    showToast?.((globalThis.clTranslateUi?.("ui.purged-cached-thumbnail-s-655f1308", { p0: (d.deleted) }) ?? `Purged ${d.deleted} cached thumbnail(s)`), 'success');
                 } else {
-                    showToast?.(`Purge failed (HTTP ${r.status})`, 'error');
+                    showToast?.((globalThis.clTranslateUi?.("ui.purge-failed-http-fd8ec1c7", { p0: (r.status) }) ?? `Purge failed (HTTP ${r.status})`), 'error');
                 }
             } catch (e) {
-                showToast?.(`Purge failed: ${e.message}`, 'error');
+                showToast?.((globalThis.clTranslateUi?.("ui.purge-failed-b9293d3c", { p0: (e.message) }) ?? `Purge failed: ${e.message}`), 'error');
             } finally {
                 gridThumbPurgeBtn.innerHTML = original;
                 applyGridThumbsDisabledStates();
@@ -3536,7 +3596,7 @@ function setupSettingsModal() {
             if (typeof window.openCustomCssModal === 'function') {
                 window.openCustomCssModal();
             } else {
-                showToast('Custom CSS module not loaded yet, try again in a moment', 'warning');
+                showToast((globalThis.clTranslateUi?.("ui.custom-css-module-not-loaded-yet-be705a86") ?? 'Custom CSS module not loaded yet, try again in a moment'), 'warning');
             }
         });
     }
@@ -3664,7 +3724,7 @@ function setupSettingsModal() {
         if (searchTagline && searchTaglineCheckbox) searchTagline.checked = searchTaglineCheckbox.checked;
         if (sortSelect) sortSelect.value = defaultSortSelect.value;
         
-        showToast('Settings saved', 'success');
+        showToast((globalThis.clTranslateUi?.("ui.settings-saved") ?? 'Settings saved'), 'success');
         closeModal();
         
         performSearch();
@@ -3705,7 +3765,7 @@ function setupSettingsModal() {
                 (movedImages) => {
                     // User confirmed - save settings
                     if (movedImages) {
-                        showToast('Images moved to default folders', 'success');
+                        showToast((globalThis.clTranslateUi?.("ui.images-moved-to-default-folders-dde05860") ?? 'Images moved to default folders'), 'success');
                     }
                     doSaveSettings();
                 },
@@ -3884,7 +3944,7 @@ function setupSettingsModal() {
         if (searchTagline) searchTagline.checked = DEFAULT_SETTINGS.searchInTagline;
         if (sortSelect) sortSelect.value = DEFAULT_SETTINGS.defaultSort;
         
-        showToast('Settings restored to defaults', 'success');
+        showToast((globalThis.clTranslateUi?.("ui.settings-restored-to-defaults") ?? 'Settings restored to defaults'), 'success');
     };
 
     // Session Validation - CharacterTavern
@@ -3909,19 +3969,19 @@ function setupSettingsModal() {
         if (!info?.active) { el.style.display = 'none'; return; }
         el.style.display = '';
         if (!info.expires) {
-            el.innerHTML = '<i class="fa-solid fa-circle-check" style="color:var(--cl-success-bright);"></i> Session active - expiry known after the first request';
+            el.innerHTML = ("<i class=\"fa-solid fa-circle-check\" style=\"color:var(--cl-success-bright);\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.session-active-expiry-known-after-the-094cd2de", []) ?? "Session active - expiry known after the first request") + "");
             return;
         }
         const msLeft = info.expires - Date.now();
         if (msLeft <= 0) {
-            el.innerHTML = '<i class="fa-solid fa-triangle-exclamation" style="color:var(--cl-error-bright);"></i> Session expired - open CharacterTavern or re-paste your cookie';
+            el.innerHTML = ("<i class=\"fa-solid fa-triangle-exclamation\" style=\"color:var(--cl-error-bright);\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.session-expired-open-charactertavern-or-re-b0216eb0", []) ?? "Session expired - open CharacterTavern or re-paste your cookie") + "");
             return;
         }
         const days = Math.floor(msLeft / 86400000);
         const hours = Math.floor((msLeft % 86400000) / 3600000);
         const left = days >= 1 ? `${days}d ${hours}h` : `${hours}h`;
         const date = new Date(info.expires).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-        el.innerHTML = `<i class="fa-solid fa-circle-check" style="color:var(--cl-success-bright);"></i> Session active - expires ${date} (${left} left)`;
+        el.innerHTML = `<i class="fa-solid fa-circle-check" style="color:var(--cl-success-bright);"></i> ${(globalThis.clTranslateMarkup?.("ui.session-active-expires-left-747b3989", [(date), (left)]) ?? `Session active - expires ${date} (${left} left)`)}`;
     }
 
     const validateCtCookieBtn = document.getElementById('validateCtCookieBtn');
@@ -3935,7 +3995,7 @@ function setupSettingsModal() {
 
             try {
                 if (!window.ctValidateSession) {
-                    showToast('Validation module not ready', 'error');
+                    showToast((globalThis.clTranslateUi?.("ui.validation-module-not-ready") ?? 'Validation module not ready'), 'error');
                     throw new Error('Module not ready');
                 }
                 const result = await window.ctValidateSession(ctCookieInput.value || null);
@@ -3945,22 +4005,22 @@ function setupSettingsModal() {
 
                 if (result.valid) {
                     if (result.hasNsfw) {
-                        showToast('Session Valid! NSFW Access Confirmed.', 'success');
+                        showToast((globalThis.clTranslateUi?.("ui.session-valid-nsfw-access-confirmed") ?? 'Session Valid! NSFW Access Confirmed.'), 'success');
                         validateCtCookieBtn.classList.add('success');
                         validateCtCookieBtn.innerHTML = '<i class="fa-solid fa-check-double"></i>';
                     } else {
-                        showToast('Warning: Session accepted, but NO NSFW access detected.', 'warning');
+                        showToast((globalThis.clTranslateUi?.("ui.warning-session-accepted-but-no-nsfw-access") ?? 'Warning: Session accepted, but NO NSFW access detected.'), 'warning');
                         validateCtCookieBtn.classList.add('error');
                         validateCtCookieBtn.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i>';
                     }
                 } else {
-                    showToast(`Session invalid: ${result.reason || 'Unknown error'}`, 'error');
+                    showToast((globalThis.clTranslateUi?.("ui.session-invalid-6b8c44b4", { p0: (result.reason || 'Unknown error') }) ?? `Session invalid: ${result.reason || 'Unknown error'}`), 'error');
                     validateCtCookieBtn.classList.add('error');
                     validateCtCookieBtn.innerHTML = '<i class="fa-solid fa-times"></i>';
                 }
             } catch (err) {
                 if (!validateCtCookieBtn.classList.contains('error')) {
-                    showToast(`Validation error: ${err.message}`, 'error');
+                    showToast((globalThis.clTranslateUi?.("ui.validation-error-6f490c3d", { p0: (err.message) }) ?? `Validation error: ${err.message}`), 'error');
                     validateCtCookieBtn.classList.add('error');
                     validateCtCookieBtn.innerHTML = '<i class="fa-solid fa-exclamation"></i>';
                 }
@@ -3989,30 +4049,30 @@ function setupSettingsModal() {
 
             try {
                 if (!window.pygmalionLoginCheck) {
-                    showToast('Login module not ready', 'error');
+                    showToast((globalThis.clTranslateUi?.("ui.login-module-not-ready") ?? 'Login module not ready'), 'error');
                     throw new Error('Module not ready');
                 }
                 
                 const email = pygmalionEmailInput.value;
                 const password = pygmalionPasswordInput.value;
                 if (!email || !password) {
-                    showToast('Email and password required', 'warning');
+                    showToast((globalThis.clTranslateUi?.("ui.email-and-password-required") ?? 'Email and password required'), 'warning');
                     validatePygmalionBtn.classList.add('error');
                     return;
                 }
 
                 const result = await window.pygmalionLoginCheck(email, password);
                 if (result.ok) {
-                    showToast('Pygmalion login successful!', 'success');
+                    showToast((globalThis.clTranslateUi?.("ui.pygmalion-login-successful-136d1030") ?? 'Pygmalion login successful!'), 'success');
                     validatePygmalionBtn.classList.add('success');
                 } else {
-                    showToast(`Login failed: ${result.error}`, 'error');
+                    showToast((globalThis.clTranslateUi?.("ui.login-failed-da7ee0a4", { p0: (result.error) }) ?? `Login failed: ${result.error}`), 'error');
                     validatePygmalionBtn.classList.add('error');
                     validatePygmalionBtn.innerHTML = '<i class="fa-solid fa-times"></i>';
                 }
             } catch (err) {
                 if (!validatePygmalionBtn.classList.contains('error')) {
-                    showToast(`Login error: ${err.message}`, 'error');
+                    showToast((globalThis.clTranslateUi?.("ui.login-error-0a8a2ad4", { p0: (err.message) }) ?? `Login error: ${err.message}`), 'error');
                     validatePygmalionBtn.classList.add('error');
                     validatePygmalionBtn.innerHTML = '<i class="fa-solid fa-exclamation"></i>';
                 }
@@ -4041,30 +4101,30 @@ function setupSettingsModal() {
 
             try {
                 if (!window.wyvernLoginCheck) {
-                    showToast('Login module not ready', 'error');
+                    showToast((globalThis.clTranslateUi?.("ui.login-module-not-ready") ?? 'Login module not ready'), 'error');
                     throw new Error('Module not ready');
                 }
                 
                 const email = wyvernEmailInput.value;
                 const password = wyvernPasswordInput.value;
                 if (!email || !password) {
-                    showToast('Email and password required', 'warning');
+                    showToast((globalThis.clTranslateUi?.("ui.email-and-password-required") ?? 'Email and password required'), 'warning');
                     validateWyvernBtn.classList.add('error');
                     return;
                 }
 
                 const result = await window.wyvernLoginCheck(email, password);
                 if (result.ok) {
-                    showToast('Wyvern login successful!', 'success');
+                    showToast((globalThis.clTranslateUi?.("ui.wyvern-login-successful-74e315c4") ?? 'Wyvern login successful!'), 'success');
                     validateWyvernBtn.classList.add('success');
                 } else {
-                    showToast(`Login failed: ${result.error}`, 'error');
+                    showToast((globalThis.clTranslateUi?.("ui.login-failed-da7ee0a4", { p0: (result.error) }) ?? `Login failed: ${result.error}`), 'error');
                     validateWyvernBtn.classList.add('error');
                     validateWyvernBtn.innerHTML = '<i class="fa-solid fa-times"></i>';
                 }
             } catch (err) {
                 if (!validateWyvernBtn.classList.contains('error')) {
-                    showToast(`Login error: ${err.message}`, 'error');
+                    showToast((globalThis.clTranslateUi?.("ui.login-error-0a8a2ad4", { p0: (err.message) }) ?? `Login error: ${err.message}`), 'error');
                     validateWyvernBtn.classList.add('error');
                     validateWyvernBtn.innerHTML = '<i class="fa-solid fa-exclamation"></i>';
                 }
@@ -4086,16 +4146,16 @@ function setupSettingsModal() {
         if (!datacatSessionStatus) return;
         if (!window.datacatValidateSession) {
             datacatSessionStatus.className = 'settings-status-badge inactive';
-            datacatSessionStatus.innerHTML = '<i class="fa-solid fa-circle"></i> Module not loaded';
+            datacatSessionStatus.innerHTML = ("<i class=\"fa-solid fa-circle\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.module-not-loaded-984adfc7", []) ?? "Module not loaded") + "");
             return;
         }
         window.datacatValidateSession().then(result => {
             if (result.valid) {
                 datacatSessionStatus.className = 'settings-status-badge active';
-                datacatSessionStatus.innerHTML = '<i class="fa-solid fa-circle"></i> Active';
+                datacatSessionStatus.innerHTML = ("<i class=\"fa-solid fa-circle\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.active-e6d7938b", []) ?? "Active") + "");
             } else {
                 datacatSessionStatus.className = 'settings-status-badge inactive';
-                datacatSessionStatus.innerHTML = `<i class="fa-solid fa-circle"></i> Inactive`;
+                datacatSessionStatus.innerHTML = `<i class="fa-solid fa-circle"></i> ${(globalThis.clTranslateMarkup?.("ui.inactive-8c236ee9", []) ?? `Inactive`)}`;
             }
         });
     }
@@ -4113,7 +4173,7 @@ function setupSettingsModal() {
     document.getElementById('datacatRestoreAvatarsBtn')?.addEventListener('click', () => {
         // Closes settings first: the restore modal opens its own review surface on top.
         if (!window.datacatRestoreAvatars) {
-            showToast('DataCat module not ready', 'error');
+            showToast((globalThis.clTranslateUi?.("ui.datacat-module-not-ready") ?? 'DataCat module not ready'), 'error');
             return;
         }
         document.getElementById('gallerySettingsModal')?.classList.remove('visible');
@@ -4131,23 +4191,23 @@ function setupSettingsModal() {
 
             try {
                 if (!window.datacatValidateSession) {
-                    showToast('DataCat module not ready', 'error');
+                    showToast((globalThis.clTranslateUi?.("ui.datacat-module-not-ready") ?? 'DataCat module not ready'), 'error');
                     throw new Error('Module not ready');
                 }
                 const result = await window.datacatValidateSession();
                 if (result.valid) {
-                    showToast('DataCat session is valid!', 'success');
+                    showToast((globalThis.clTranslateUi?.("ui.datacat-session-is-valid-83297e99") ?? 'DataCat session is valid!'), 'success');
                     validateDatacatBtn.classList.add('success');
                     updateDatacatSessionStatus();
                 } else {
-                    showToast(`Session invalid: ${result.reason || 'Unknown'}`, 'error');
+                    showToast((globalThis.clTranslateUi?.("ui.session-invalid-6b8c44b4", { p0: (result.reason || 'Unknown') }) ?? `Session invalid: ${result.reason || 'Unknown'}`), 'error');
                     validateDatacatBtn.classList.add('error');
                     validateDatacatBtn.innerHTML = '<i class="fa-solid fa-times"></i>';
                     updateDatacatSessionStatus();
                 }
             } catch (err) {
                 if (!validateDatacatBtn.classList.contains('error')) {
-                    showToast(`Validation error: ${err.message}`, 'error');
+                    showToast((globalThis.clTranslateUi?.("ui.validation-error-6f490c3d", { p0: (err.message) }) ?? `Validation error: ${err.message}`), 'error');
                     validateDatacatBtn.classList.add('error');
                     validateDatacatBtn.innerHTML = '<i class="fa-solid fa-exclamation"></i>';
                 }
@@ -4168,26 +4228,26 @@ function setupSettingsModal() {
     if (datacatRefreshTokenBtn) {
         datacatRefreshTokenBtn.onclick = async () => {
             datacatRefreshTokenBtn.disabled = true;
-            datacatRefreshTokenBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Requesting...';
+            datacatRefreshTokenBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.requesting-ec5983a4", []) ?? "Requesting...") + "");
             try {
                 if (!window.datacatRefreshToken) {
-                    showToast('DataCat module not ready', 'error');
+                    showToast((globalThis.clTranslateUi?.("ui.datacat-module-not-ready") ?? 'DataCat module not ready'), 'error');
                     return;
                 }
                 const newToken = await window.datacatRefreshToken();
                 if (newToken) {
                     setSetting('datacatToken', newToken);
                     if (datacatTokenInput) datacatTokenInput.value = newToken;
-                    showToast('New DataCat token obtained!', 'success');
+                    showToast((globalThis.clTranslateUi?.("ui.new-datacat-token-obtained") ?? 'New DataCat token obtained!'), 'success');
                     updateDatacatSessionStatus();
                 } else {
-                    showToast('Failed to obtain new token', 'error');
+                    showToast((globalThis.clTranslateUi?.("ui.failed-to-obtain-new-token-f880b9b3") ?? 'Failed to obtain new token'), 'error');
                 }
             } catch (err) {
-                showToast(`Refresh error: ${err.message}`, 'error');
+                showToast((globalThis.clTranslateUi?.("ui.refresh-error-121e45c0", { p0: (err.message) }) ?? `Refresh error: ${err.message}`), 'error');
             } finally {
                 datacatRefreshTokenBtn.disabled = false;
-                datacatRefreshTokenBtn.innerHTML = '<i class="fa-solid fa-rotate"></i> New Token';
+                datacatRefreshTokenBtn.innerHTML = ("<i class=\"fa-solid fa-rotate\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.new-token", []) ?? "New Token") + "");
             }
         };
     }
@@ -4199,10 +4259,10 @@ function setupSettingsModal() {
                 if (window.datacatClearSession) await window.datacatClearSession();
                 setSetting('datacatToken', null);
                 if (datacatTokenInput) datacatTokenInput.value = '';
-                showToast('DataCat session cleared', 'info');
+                showToast((globalThis.clTranslateUi?.("ui.datacat-session-cleared-62fef44a") ?? 'DataCat session cleared'), 'info');
                 updateDatacatSessionStatus();
             } catch (err) {
-                showToast(`Clear error: ${err.message}`, 'error');
+                showToast((globalThis.clTranslateUi?.("ui.clear-error-b0b9f1f7", { p0: (err.message) }) ?? `Clear error: ${err.message}`), 'error');
             }
         };
     }
@@ -4234,11 +4294,11 @@ function setupSettingsModal() {
             const handle = (saucepanHandleInput?.value || '').trim();
             const password = saucepanPasswordInput?.value || '';
             if (!handle || !password) {
-                showToast('Enter your Saucepan handle and password', 'warning');
+                showToast((globalThis.clTranslateUi?.("ui.enter-your-saucepan-handle-and-password-6e0089cd") ?? 'Enter your Saucepan handle and password'), 'warning');
                 return;
             }
             if (!window.saucepanLogin) {
-                showToast('Saucepan module not ready', 'error');
+                showToast((globalThis.clTranslateUi?.("ui.saucepan-module-not-ready") ?? 'Saucepan module not ready'), 'error');
                 return;
             }
             const originalHtml = saucepanLoginBtn.innerHTML;
@@ -4249,12 +4309,12 @@ function setupSettingsModal() {
                 if (result?.ok && result.token) {
                     if (saucepanTokenInput) saucepanTokenInput.value = result.token;
                     if (saucepanPasswordInput) saucepanPasswordInput.value = '';
-                    showToast('Saucepan login successful!', 'success');
+                    showToast((globalThis.clTranslateUi?.("ui.saucepan-login-successful") ?? 'Saucepan login successful!'), 'success');
                 } else {
-                    showToast(`Saucepan login failed: ${result?.error || 'unknown error'}`, 'error');
+                    showToast((globalThis.clTranslateUi?.("ui.saucepan-login-failed-02eb4d0d", { p0: (result?.error || 'unknown error') }) ?? `Saucepan login failed: ${result?.error || 'unknown error'}`), 'error');
                 }
             } catch (err) {
-                showToast(`Saucepan login error: ${err.message}`, 'error');
+                showToast((globalThis.clTranslateUi?.("ui.saucepan-login-error-5dad4334", { p0: (err.message) }) ?? `Saucepan login error: ${err.message}`), 'error');
             } finally {
                 saucepanLoginBtn.disabled = false;
                 saucepanLoginBtn.innerHTML = originalHtml;
@@ -4267,25 +4327,25 @@ function setupSettingsModal() {
         saveSaucepanTokenBtn.onclick = async () => {
             const pasted = (saucepanTokenInput?.value || '').trim();
             if (!pasted) {
-                showToast('Paste a Saucepan token first', 'warning');
+                showToast((globalThis.clTranslateUi?.("ui.paste-a-saucepan-token-first") ?? 'Paste a Saucepan token first'), 'warning');
                 return;
             }
             if (!window.saucepanSetToken) {
-                showToast('Saucepan module not ready', 'error');
+                showToast((globalThis.clTranslateUi?.("ui.saucepan-module-not-ready") ?? 'Saucepan module not ready'), 'error');
                 return;
             }
             const original = saveSaucepanTokenBtn.innerHTML;
             saveSaucepanTokenBtn.disabled = true;
-            saveSaucepanTokenBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Saving...';
+            saveSaucepanTokenBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.saving-1d1b513a", []) ?? "Saving...") + "");
             try {
                 const result = await window.saucepanSetToken(pasted);
                 if (result?.ok) {
-                    showToast('Saucepan token saved', 'success');
+                    showToast((globalThis.clTranslateUi?.("ui.saucepan-token-saved") ?? 'Saucepan token saved'), 'success');
                 } else {
-                    showToast(result?.error || 'Failed to save token', 'warning');
+                    showToast(result?.error || (globalThis.clTranslateUi?.("ui.failed-to-save-token-167553a6") ?? 'Failed to save token'), 'warning');
                 }
             } catch (err) {
-                showToast(`Save error: ${err.message}`, 'error');
+                showToast((globalThis.clTranslateUi?.("ui.save-error-b4bf6bca", { p0: (err.message) }) ?? `Save error: ${err.message}`), 'error');
             } finally {
                 saveSaucepanTokenBtn.disabled = false;
                 saveSaucepanTokenBtn.innerHTML = original;
@@ -4298,7 +4358,7 @@ function setupSettingsModal() {
         validateSaucepanBtn.onclick = async (e) => {
             e.preventDefault();
             if (!window.saucepanValidateSession) {
-                showToast('Saucepan module not ready', 'error');
+                showToast((globalThis.clTranslateUi?.("ui.saucepan-module-not-ready") ?? 'Saucepan module not ready'), 'error');
                 return;
             }
             const originalHtml = validateSaucepanBtn.innerHTML;
@@ -4310,16 +4370,16 @@ function setupSettingsModal() {
                 if (result?.valid) {
                     validateSaucepanBtn.classList.add('success');
                     validateSaucepanBtn.innerHTML = '<i class="fa-solid fa-check"></i>';
-                    showToast('Saucepan token is valid!', 'success');
+                    showToast((globalThis.clTranslateUi?.("ui.saucepan-token-is-valid") ?? 'Saucepan token is valid!'), 'success');
                 } else {
                     validateSaucepanBtn.classList.add('error');
                     validateSaucepanBtn.innerHTML = '<i class="fa-solid fa-times"></i>';
-                    showToast(`Saucepan token invalid: ${result?.reason || 'unknown'}`, 'error');
+                    showToast((globalThis.clTranslateUi?.("ui.saucepan-token-invalid-221b0761", { p0: (result?.reason || 'unknown') }) ?? `Saucepan token invalid: ${result?.reason || 'unknown'}`), 'error');
                 }
             } catch (err) {
                 validateSaucepanBtn.classList.add('error');
                 validateSaucepanBtn.innerHTML = '<i class="fa-solid fa-exclamation"></i>';
-                showToast(`Validation error: ${err.message}`, 'error');
+                showToast((globalThis.clTranslateUi?.("ui.validation-error-6f490c3d", { p0: (err.message) }) ?? `Validation error: ${err.message}`), 'error');
             } finally {
                 validateSaucepanBtn.disabled = false;
                 setTimeout(() => {
@@ -4337,9 +4397,9 @@ function setupSettingsModal() {
                 if (window.saucepanClearSession) await window.saucepanClearSession();
                 else setSetting('saucepanToken', null);
                 if (saucepanTokenInput) saucepanTokenInput.value = '';
-                showToast('Saucepan token cleared', 'info');
+                showToast((globalThis.clTranslateUi?.("ui.saucepan-token-cleared") ?? 'Saucepan token cleared'), 'info');
             } catch (err) {
-                showToast(`Clear error: ${err.message}`, 'error');
+                showToast((globalThis.clTranslateUi?.("ui.clear-error-b0b9f1f7", { p0: (err.message) }) ?? `Clear error: ${err.message}`), 'error');
             }
         };
     }
@@ -4363,7 +4423,7 @@ function setupSettingsModal() {
         saveCivitaiKeyBtn.onclick = async () => {
             const key = (civitaiApiKeyInputEl.value || '').trim();
             if (!key) {
-                showToast('Enter a key first', 'warning');
+                showToast((globalThis.clTranslateUi?.("ui.enter-a-key-first-917e3a00") ?? 'Enter a key first'), 'warning');
                 return;
             }
             setSetting('civitaiApiKey', key);
@@ -4371,12 +4431,12 @@ function setupSettingsModal() {
                 const resp = await apiRequest('/plugins/cl-helper/civitai-set-key', 'POST', { key });
                 if (resp?.ok) {
                     window.invalidateCivitaiAuthCache?.();
-                    showToast('Civitai key saved', 'success');
+                    showToast((globalThis.clTranslateUi?.("ui.civitai-key-saved-2796af76") ?? 'Civitai key saved'), 'success');
                 } else {
-                    showToast('Saved locally, cl-helper unavailable', 'warning');
+                    showToast((globalThis.clTranslateUi?.("ui.saved-locally-cl-helper-unavailable") ?? 'Saved locally, cl-helper unavailable'), 'warning');
                 }
             } catch {
-                showToast('Saved locally, cl-helper unreachable', 'warning');
+                showToast((globalThis.clTranslateUi?.("ui.saved-locally-cl-helper-unreachable") ?? 'Saved locally, cl-helper unreachable'), 'warning');
             }
         };
     }
@@ -4389,7 +4449,7 @@ function setupSettingsModal() {
                 await apiRequest('/plugins/cl-helper/civitai-clear-key', 'POST', {});
             } catch {}
             window.invalidateCivitaiAuthCache?.();
-            showToast('Civitai key cleared', 'info');
+            showToast((globalThis.clTranslateUi?.("ui.civitai-key-cleared-ce24da8d") ?? 'Civitai key cleared'), 'info');
         };
     }
 
@@ -4418,16 +4478,16 @@ function setupSettingsModal() {
                     if (key) setSetting('civitaiApiKey', key);
                     validateCivitaiKeyBtn.classList.add('success');
                     validateCivitaiKeyBtn.innerHTML = '<i class="fa-solid fa-check"></i>';
-                    showToast('Civitai key is valid and saved', 'success');
+                    showToast((globalThis.clTranslateUi?.("ui.civitai-key-is-valid-and-saved-1abd4747") ?? 'Civitai key is valid and saved'), 'success');
                 } else {
                     validateCivitaiKeyBtn.classList.add('error');
                     validateCivitaiKeyBtn.innerHTML = '<i class="fa-solid fa-times"></i>';
-                    showToast(data?.error || `Key invalid (status ${data?.status ?? '?'})`, 'error');
+                    showToast(data?.error || (globalThis.clTranslateUi?.("ui.key-invalid-status-8bde2462", { p0: (data?.status ?? '?') }) ?? `Key invalid (status ${data?.status ?? '?'})`), 'error');
                 }
             } catch (err) {
                 validateCivitaiKeyBtn.classList.add('error');
                 validateCivitaiKeyBtn.innerHTML = '<i class="fa-solid fa-exclamation"></i>';
-                showToast(`Validation error: ${err.message}`, 'error');
+                showToast((globalThis.clTranslateUi?.("ui.validation-error-6f490c3d", { p0: (err.message) }) ?? `Validation error: ${err.message}`), 'error');
             } finally {
                 validateCivitaiKeyBtn.disabled = false;
                 setTimeout(() => {
@@ -4457,7 +4517,7 @@ function setupSettingsModal() {
         savePixivCookieBtn.onclick = async () => {
             const cookie = (pixivCookieInputEl.value || '').trim();
             if (!cookie) {
-                showToast('Paste your PHPSESSID first', 'warning');
+                showToast((globalThis.clTranslateUi?.("ui.paste-your-phpsessid-first") ?? 'Paste your PHPSESSID first'), 'warning');
                 return;
             }
             setSetting('pixivCookie', cookie);
@@ -4465,12 +4525,12 @@ function setupSettingsModal() {
                 const resp = await apiRequest('/plugins/cl-helper/pixiv-set-cookie', 'POST', { cookie });
                 if (resp?.ok) {
                     window.invalidatePixivAuthCache?.();
-                    showToast('Pixiv login saved', 'success');
+                    showToast((globalThis.clTranslateUi?.("ui.pixiv-login-saved") ?? 'Pixiv login saved'), 'success');
                 } else {
-                    showToast('Saved locally, cl-helper unavailable', 'warning');
+                    showToast((globalThis.clTranslateUi?.("ui.saved-locally-cl-helper-unavailable") ?? 'Saved locally, cl-helper unavailable'), 'warning');
                 }
             } catch {
-                showToast('Saved locally, cl-helper unreachable', 'warning');
+                showToast((globalThis.clTranslateUi?.("ui.saved-locally-cl-helper-unreachable") ?? 'Saved locally, cl-helper unreachable'), 'warning');
             }
         };
     }
@@ -4483,7 +4543,7 @@ function setupSettingsModal() {
                 await apiRequest('/plugins/cl-helper/pixiv-logout', 'POST', {});
             } catch {}
             window.invalidatePixivAuthCache?.();
-            showToast('Pixiv login cleared', 'info');
+            showToast((globalThis.clTranslateUi?.("ui.pixiv-login-cleared") ?? 'Pixiv login cleared'), 'info');
         };
     }
 
@@ -4511,16 +4571,16 @@ function setupSettingsModal() {
                     if (cookie) setSetting('pixivCookie', cookie);
                     validatePixivCookieBtn.classList.add('success');
                     validatePixivCookieBtn.innerHTML = '<i class="fa-solid fa-check"></i>';
-                    showToast('Pixiv login is valid and saved (R-18 access confirmed)', 'success');
+                    showToast((globalThis.clTranslateUi?.("ui.pixiv-login-is-valid-and-saved-ad52dddb") ?? 'Pixiv login is valid and saved (R-18 access confirmed)'), 'success');
                 } else {
                     validatePixivCookieBtn.classList.add('error');
                     validatePixivCookieBtn.innerHTML = '<i class="fa-solid fa-times"></i>';
-                    showToast(data?.reason || 'Pixiv login invalid', 'error');
+                    showToast(data?.reason || (globalThis.clTranslateUi?.("ui.pixiv-login-invalid-f63fa373") ?? 'Pixiv login invalid'), 'error');
                 }
             } catch (err) {
                 validatePixivCookieBtn.classList.add('error');
                 validatePixivCookieBtn.innerHTML = '<i class="fa-solid fa-exclamation"></i>';
-                showToast(`Validation error: ${err.message}`, 'error');
+                showToast((globalThis.clTranslateUi?.("ui.validation-error-6f490c3d", { p0: (err.message) }) ?? `Validation error: ${err.message}`), 'error');
             } finally {
                 validatePixivCookieBtn.disabled = false;
                 setTimeout(() => {
@@ -4560,22 +4620,22 @@ function setupSettingsModal() {
     if (saveDatacatJanitoraiTokenBtn && datacatJanitoraiTokenInputEl) {
         saveDatacatJanitoraiTokenBtn.onclick = async () => {
             const raw = (datacatJanitoraiTokenInputEl.value || '').trim();
-            if (!raw) { showToast('Paste your sb-...-auth-token cookie value first', 'warning'); return; }
+            if (!raw) { showToast((globalThis.clTranslateUi?.("ui.paste-your-sb-auth-token-cookie-5f58b823") ?? 'Paste your sb-...-auth-token cookie value first'), 'warning'); return; }
             const original = saveDatacatJanitoraiTokenBtn.innerHTML;
             saveDatacatJanitoraiTokenBtn.disabled = true;
-            saveDatacatJanitoraiTokenBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Saving...';
+            saveDatacatJanitoraiTokenBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.saving-1d1b513a", []) ?? "Saving...") + "");
             try {
                 const res = await window.datacatJanitoraiSetSession?.(raw);
                 if (res?.ok) {
                     datacatJanitoraiTokenInputEl.value = '';
                     updateDatacatJanitoraiStatus();
-                    if (res.hasRefresh) showToast(`DataCat is now signed in to JanitorAI${res.email ? ' as ' + res.email : ''}`, 'success');
-                    else showToast('Logged in, but no refresh token was in that value; this session expires in ~3h. Copy the whole sb-...-auth-token cookie for a lasting login.', 'warning', 9000);
+                    if (res.hasRefresh) showToast((globalThis.clTranslateUi?.("ui.datacat-is-now-signed-in-to-1a3304e9", { p0: (res.email ? ' as ' + res.email : '') }) ?? `DataCat is now signed in to JanitorAI${res.email ? ' as ' + res.email : ''}`), 'success');
+                    else showToast((globalThis.clTranslateUi?.("ui.logged-in-but-no-refresh-token-1a65154b") ?? 'Logged in, but no refresh token was in that value; this session expires in ~3h. Copy the whole sb-...-auth-token cookie for a lasting login.'), 'warning', 9000);
                 } else {
-                    showToast(res?.error || 'Could not save the session', 'error');
+                    showToast(res?.error || (globalThis.clTranslateUi?.("ui.could-not-save-the-session-cef27477") ?? 'Could not save the session'), 'error');
                 }
             } catch (err) {
-                showToast(`Login error: ${err.message}`, 'error');
+                showToast((globalThis.clTranslateUi?.("ui.login-error-0a8a2ad4", { p0: (err.message) }) ?? `Login error: ${err.message}`), 'error');
             } finally {
                 saveDatacatJanitoraiTokenBtn.disabled = false;
                 saveDatacatJanitoraiTokenBtn.innerHTML = original;
@@ -4587,7 +4647,7 @@ function setupSettingsModal() {
             window.datacatJanitoraiLogout?.();
             if (datacatJanitoraiTokenInputEl) datacatJanitoraiTokenInputEl.value = '';
             updateDatacatJanitoraiStatus();
-            showToast('DataCat signed out of JanitorAI', 'info');
+            showToast((globalThis.clTranslateUi?.("ui.datacat-signed-out-of-janitorai-1785eaae") ?? 'DataCat signed out of JanitorAI'), 'info');
         };
     }
 
@@ -4623,10 +4683,10 @@ function setupSettingsModal() {
     if (saveJanitoraiTokenBtn && janitoraiTokenInputEl) {
         saveJanitoraiTokenBtn.onclick = async () => {
             const raw = (janitoraiTokenInputEl.value || '').trim();
-            if (!raw) { showToast('Paste your sb-...-auth-token cookie value first', 'warning'); return; }
+            if (!raw) { showToast((globalThis.clTranslateUi?.("ui.paste-your-sb-auth-token-cookie-5f58b823") ?? 'Paste your sb-...-auth-token cookie value first'), 'warning'); return; }
             const original = saveJanitoraiTokenBtn.innerHTML;
             saveJanitoraiTokenBtn.disabled = true;
-            saveJanitoraiTokenBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Saving...';
+            saveJanitoraiTokenBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.saving-1d1b513a", []) ?? "Saving...") + "");
             try {
                 const res = await window.janitoraiSetSession?.(raw);
                 if (res?.ok) {
@@ -4642,14 +4702,14 @@ function setupSettingsModal() {
                         inBrowser = !!push?.ok;
                     } catch { /* reported through the toast below */ }
                     const who = res.email ? ' as ' + res.email : '';
-                    if (!res.hasRefresh) showToast('Logged in, but no refresh token was in that value; this session expires in ~3h. Copy the whole sb-...-auth-token cookie for a lasting login.', 'warning', 9000);
-                    else if (inBrowser) showToast(`Signed in to JanitorAI${who}; the browser is signed in too`, 'success');
-                    else showToast(`Signed in to JanitorAI${who}. Browsing works, but the browser could not be signed in, so character extraction may not. Check that the browser is running and cl-helper is up to date.`, 'warning', 12000);
+                    if (!res.hasRefresh) showToast((globalThis.clTranslateUi?.("ui.logged-in-but-no-refresh-token-1a65154b") ?? 'Logged in, but no refresh token was in that value; this session expires in ~3h. Copy the whole sb-...-auth-token cookie for a lasting login.'), 'warning', 9000);
+                    else if (inBrowser) showToast((globalThis.clTranslateUi?.("ui.signed-in-to-janitorai-the-browser-7bc48adb", { p0: (who) }) ?? `Signed in to JanitorAI${who}; the browser is signed in too`), 'success');
+                    else showToast((globalThis.clTranslateUi?.("ui.signed-in-to-janitorai-browsing-works-16e92f58", { p0: (who) }) ?? `Signed in to JanitorAI${who}. Browsing works, but the browser could not be signed in, so character extraction may not. Check that the browser is running and cl-helper is up to date.`), 'warning', 12000);
                 } else {
-                    showToast(res?.error || 'Could not save the session', 'error');
+                    showToast(res?.error || (globalThis.clTranslateUi?.("ui.could-not-save-the-session-cef27477") ?? 'Could not save the session'), 'error');
                 }
             } catch (err) {
-                showToast(`Login error: ${err.message}`, 'error');
+                showToast((globalThis.clTranslateUi?.("ui.login-error-0a8a2ad4", { p0: (err.message) }) ?? `Login error: ${err.message}`), 'error');
             } finally {
                 saveJanitoraiTokenBtn.disabled = false;
                 saveJanitoraiTokenBtn.innerHTML = original;
@@ -4674,7 +4734,7 @@ function setupSettingsModal() {
             // silently adopts the session the user just asked us to forget.
             const original = clearJanitoraiTokenBtn.innerHTML;
             clearJanitoraiTokenBtn.disabled = true;
-            clearJanitoraiTokenBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Logging out...';
+            clearJanitoraiTokenBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.logging-out-884c639a", []) ?? "Logging out...") + "");
             let browserCleared = false;
             try {
                 const managed = janitoraiBrowserMode() === 'managed';
@@ -4686,8 +4746,8 @@ function setupSettingsModal() {
             clearJanitoraiTokenBtn.innerHTML = original;
             updateJanitoraiStatus();
             showToast(browserCleared
-                ? 'Logged out of JanitorAI, and the browser session was cleared'
-                : 'Logged out of JanitorAI, but the browser session could not be cleared, so it may still hold the account. Check that the browser is running and cl-helper is up to date.', browserCleared ? 'info' : 'warning', browserCleared ? 5000 : 9000);
+                ? (globalThis.clTranslateUi?.("ui.logged-out-of-janitorai-and-the-browser") ?? 'Logged out of JanitorAI, and the browser session was cleared')
+                : (globalThis.clTranslateUi?.("ui.logged-out-of-janitorai-but-the-68b633ee") ?? 'Logged out of JanitorAI, but the browser session could not be cleared, so it may still hold the account. Check that the browser is running and cl-helper is up to date.'), browserCleared ? 'info' : 'warning', browserCleared ? 5000 : 9000);
         };
     }
 
@@ -4736,7 +4796,7 @@ function setupSettingsModal() {
             if (janitoraiManagedStopBtn) janitoraiManagedStopBtn.disabled = !running;
         } catch {
             janitoraiManagedStatusEl.className = 'settings-status-badge inactive';
-            janitoraiManagedStatusEl.innerHTML = '<i class="fa-solid fa-circle"></i> cl-helper did not answer';
+            janitoraiManagedStatusEl.innerHTML = ("<i class=\"fa-solid fa-circle\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.cl-helper-did-not-answer-8db3f80b", []) ?? "cl-helper did not answer") + "");
         }
     }
 
@@ -4801,14 +4861,14 @@ function setupSettingsModal() {
         janitoraiManagedStartBtn.onclick = async () => {
             const original = janitoraiManagedStartBtn.innerHTML;
             janitoraiManagedStartBtn.disabled = true;
-            janitoraiManagedStartBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Starting...';
+            janitoraiManagedStartBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.starting-f7bf4c1c", []) ?? "Starting...") + "");
             try {
                 const resp = await apiRequest('/plugins/cl-helper/janitorai-managed/start', 'POST', {});
                 const d = await resp.json().catch(() => null);
                 if (!resp.ok || !d?.ok) throw new Error(d?.error || `HTTP ${resp.status}`);
-                showToast('Browser started', 'success');
+                showToast((globalThis.clTranslateUi?.("ui.browser-started-4de17f9f") ?? 'Browser started'), 'success');
             } catch (err) {
-                showToast(err.message || 'Could not start a browser', 'error');
+                showToast(err.message || (globalThis.clTranslateUi?.("ui.could-not-start-a-browser-e6f9f853") ?? 'Could not start a browser'), 'error');
             } finally {
                 janitoraiManagedStartBtn.disabled = false;
                 janitoraiManagedStartBtn.innerHTML = original;
@@ -4888,7 +4948,7 @@ function setupSettingsModal() {
         testJanitoraiBrowserBtn.onclick = async () => {
             const managed = janitoraiBrowserMode() === 'managed';
             const endpoint = (janitoraiEndpointInput?.value || '').trim();
-            if (!managed && !endpoint) { showToast('Enter a browser endpoint first', 'warning'); return; }
+            if (!managed && !endpoint) { showToast((globalThis.clTranslateUi?.("ui.enter-a-browser-endpoint-first-da2ade1b") ?? 'Enter a browser endpoint first'), 'warning'); return; }
             if (!managed) setSetting('janitoraiBrowserEndpoint', endpoint);
             const original = testJanitoraiBrowserBtn.innerHTML;
             testJanitoraiBrowserBtn.disabled = true;
@@ -4901,10 +4961,10 @@ function setupSettingsModal() {
                 renderJanitoraiChecks(data?.checks, data?.checks?.length ? null : (data?.error || 'cl-helper did not answer'));
                 if (data?.ok) {
                     setJanitoraiLoginEnabled(true, 'Browser ready.');
-                    showToast('Browser is ready', 'success');
+                    showToast((globalThis.clTranslateUi?.("ui.browser-is-ready-521b0d1d") ?? 'Browser is ready'), 'success');
                 } else {
                     setJanitoraiLoginEnabled(false, 'Fix the failing checks above.');
-                    showToast('Browser is not usable yet', 'warning');
+                    showToast((globalThis.clTranslateUi?.("ui.browser-is-not-usable-yet-39a70a5b") ?? 'Browser is not usable yet'), 'warning');
                 }
             } catch (err) {
                 renderJanitoraiChecks([], err.message);
@@ -4924,12 +4984,12 @@ function setupSettingsModal() {
             const email = (janitoraiEmailInput?.value || '').trim();
             const password = janitoraiPasswordInput?.value || '';
             if ((!managed && !endpoint) || !email || !password) {
-                showToast(managed ? 'Email and password are both required' : 'Endpoint, email and password are all required', 'warning');
+                showToast(managed ? (globalThis.clTranslateUi?.("ui.email-and-password-are-both-required-72718d53") ?? 'Email and password are both required') : (globalThis.clTranslateUi?.("ui.endpoint-email-and-password-are-all-39d72a8a") ?? 'Endpoint, email and password are all required'), 'warning');
                 return;
             }
             const original = janitoraiBrowserLoginBtn.innerHTML;
             janitoraiBrowserLoginBtn.disabled = true;
-            janitoraiBrowserLoginBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Signing in...';
+            janitoraiBrowserLoginBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.signing-in-c2da7b84", []) ?? "Signing in...") + "");
             try {
                 const data = await window.janitoraiBrowserLogin?.(email, password, managed ? '' : endpoint);
                 if (!data?.ok) throw new Error(data?.error || 'Sign-in failed');
@@ -4942,11 +5002,11 @@ function setupSettingsModal() {
                 setSettings({ janitoraiEmail: email, janitoraiPassword: password });
                 updateJanitoraiStatus();
                 showToast(res?.ok
-                    ? `Signed in${res.email ? ' as ' + res.email : ''}; session adopted for browsing too`
-                    : 'Browser signed in to JanitorAI', 'success');
+                    ? (globalThis.clTranslateUi?.("ui.signed-in-session-adopted-for-browsing-53ec08fc", { p0: (res.email ? ' as ' + res.email : '') }) ?? `Signed in${res.email ? ' as ' + res.email : ''}; session adopted for browsing too`)
+                    : (globalThis.clTranslateUi?.("ui.browser-signed-in-to-janitorai-dfc08b72") ?? 'Browser signed in to JanitorAI'), 'success');
             } catch (err) {
                 // Social-login accounts can never sign in here, so point at the token either way.
-                showToast(`Sign-in failed: ${err.message} If you use Google, Discord, X or Apple to sign in, or this keeps failing, paste a session token below instead.`, 'error', 14000);
+                showToast((globalThis.clTranslateUi?.("ui.sign-in-failed-if-you-use-94ef5e75", { p0: (err.message) }) ?? `Sign-in failed: ${err.message} If you use Google, Discord, X or Apple to sign in, or this keeps failing, paste a session token below instead.`), 'error', 14000);
             } finally {
                 janitoraiBrowserLoginBtn.disabled = false;
                 janitoraiBrowserLoginBtn.innerHTML = original;
@@ -5020,8 +5080,8 @@ function setupSettingsModal() {
         function updateDcSelCount() {
             const n = dcRelinkRows.filter(r => dcRowActionable(r, dcRemoveOldCb.checked)).length;
             const sel = document.getElementById('dcRelinkSelCount');
-            if (sel) sel.textContent = `${n} selected`;
-            dcRunBtn.innerHTML = `<i class="fa-solid fa-play"></i> Migrate Selected (${n})`;
+            if (sel) sel.textContent = (globalThis.clTranslateUi?.("ui.selected-c49ee8c3", { p0: (n) }) ?? `${n} selected`);
+            dcRunBtn.innerHTML = `<i class="fa-solid fa-play"></i> ${(globalThis.clTranslateMarkup?.("ui.migrate-selected-8aa557b1", [(n)]) ?? `Migrate Selected (${n})`)}`;
             dcRunBtn.disabled = n === 0 || dcRelinkRunning;
         }
 
@@ -5039,7 +5099,7 @@ function setupSettingsModal() {
             if (dcRelinkNotChecked) pills.push(pill(dcRelinkNotChecked, 'not checked', ''));
             dcSummaryEl.innerHTML = pills.length
                 ? pills.join('')
-                : '<span class="dc-relink-pill">No DataCat-linked characters found</span>';
+                : "<span data-cl-i18n-text=\"ui.no-datacat-linked-characters-found-b5a1984e\" class=\"dc-relink-pill\">No DataCat-linked characters found</span>";
 
             const order = { ready: 0, conflict: 1, already: 2, unresolvable: 3, saucepan: 4 };
             // Cleanup-only rows have nothing to offer while removal is off, so they hide with it.
@@ -5052,15 +5112,15 @@ function setupSettingsModal() {
                     ? `<input type="checkbox" class="dc-relink-cb" data-avatar="${escapeHtml(r.avatar)}"${r.selected === false ? '' : ' checked'}>`
                     : '<span class="dc-relink-cb-spacer"></span>';
                 const lock = r.locked
-                    ? '<i class="fa-solid fa-lock dc-relink-lock" title="Update-locked. The lock governs update checks; the link can still change."></i>'
+                    ? "<i data-cl-i18n-title=\"ui.update-locked-the-lock-governs-update-196e3e4c\" class=\"fa-solid fa-lock dc-relink-lock\" title=\"Update-locked. The lock governs update checks; the link can still change.\"></i>"
                     : '';
                 let badge;
                 if (r.bucket === 'ready') {
-                    badge = `<span class="dc-relink-badge ready" title="JanitorAI id resolved from ${escapeHtml(r.source)}">${escapeHtml(r.source)}</span>`;
+                    badge = `<span class="dc-relink-badge ready" title="${(globalThis.clTranslateMarkup?.("ui.janitorai-id-resolved-from-aeee77ed", [(escapeHtml(r.source))]) ?? `JanitorAI id resolved from ${escapeHtml(r.source)}`)}">${escapeHtml(r.source)}</span>`;
                 } else if (r.bucket === 'already') {
-                    badge = `<span class="dc-relink-badge" title="Already linked to JanitorAI. Running removes the leftover DataCat namespace; its display fields are kept when the JanitorAI side lacks them.">${escapeHtml(DC_BUCKET_LABELS.already)}</span>`;
+                    badge = `<span data-cl-i18n-title="ui.already-linked-to-janitorai-running-removes-c63b76fc" class="dc-relink-badge" title="Already linked to JanitorAI. Running removes the leftover DataCat namespace; its display fields are kept when the JanitorAI side lacks them.">${escapeHtml(DC_BUCKET_LABELS.already)}</span>`;
                 } else if (r.bucket === 'conflict') {
-                    badge = `<span class="dc-relink-badge conflict" title="Linked to ${escapeHtml(String(r.existing))} but resolved ${escapeHtml(String(r.resolved))}. This tool never touches conflicting cards.">${escapeHtml(DC_BUCKET_LABELS.conflict)}</span>`;
+                    badge = `<span class="dc-relink-badge conflict" title="${(globalThis.clTranslateMarkup?.("ui.linked-to-but-resolved-this-tool-efc5c5f4", [(escapeHtml(String(r.existing))), (escapeHtml(String(r.resolved)))]) ?? `Linked to ${escapeHtml(String(r.existing))} but resolved ${escapeHtml(String(r.resolved))}. This tool never touches conflicting cards.`)}">${escapeHtml(DC_BUCKET_LABELS.conflict)}</span>`;
                 } else {
                     badge = `<span class="dc-relink-badge">${escapeHtml(DC_BUCKET_LABELS[r.bucket] || r.bucket)}</span>`;
                 }
@@ -5086,7 +5146,7 @@ function setupSettingsModal() {
 
         function openDcRelinkModal() {
             if (window.extensionsRecoveryInProgress) {
-                showToast('Character data is still loading, please wait', 'warning');
+                showToast((globalThis.clTranslateUi?.("ui.character-data-is-still-loading-please-6c49866c") ?? 'Character data is still loading, please wait'), 'warning');
                 return;
             }
             const scan = scanDcRelink();
@@ -5107,7 +5167,7 @@ function setupSettingsModal() {
             const removeOld = dcRemoveOldCb.checked;
             const verify = dcVerifyCb.checked;
             const targets = dcRelinkRows.filter(r => dcRowActionable(r, removeOld));
-            if (targets.length === 0) { showToast('Nothing selected.', 'info'); return; }
+            if (targets.length === 0) { showToast((globalThis.clTranslateUi?.("ui.nothing-selected") ?? 'Nothing selected.'), 'info'); return; }
 
             dcRelinkRunning = true;
             dcRelinkAbort = false;
@@ -5183,7 +5243,7 @@ function setupSettingsModal() {
             if (skipped) bits.push(`${skipped} skipped`);
             if (failed) bits.push(`${failed} failed`);
             if (unverified) bits.push(`${unverified} unverified`);
-            dcProgressEl.textContent = (dcRelinkAbort ? 'Stopped. ' : 'Done. ') + bits.join(', ');
+            dcProgressEl.textContent = (dcRelinkAbort ? (globalThis.clTranslateUi ? globalThis.clTranslateUi?.("ui.stopped") + " " : ('Stopped. ')) : (globalThis.clTranslateUi ? globalThis.clTranslateUi?.("ui.done-4a972b30") + " " : ('Done. '))) + bits.join(', ');
 
             window.ProviderRegistry?.rebuildAllBrowseLookups?.();
             window.ProviderRegistry?.refreshActiveBrowseBadges?.();
@@ -5225,7 +5285,7 @@ function setupSettingsModal() {
 
         if (window.extensionsRecoveryInProgress) {
             galleryMigrationStatus.style.display = 'block';
-            galleryMigrationStatusText.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Recovering character data — gallery status will update when done.`;
+            galleryMigrationStatusText.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> ${(globalThis.clTranslateMarkup?.("ui.recovering-character-data-gallery-status-will-b7f85f41", []) ?? `Recovering character data — gallery status will update when done.`)}`;
             return;
         }
 
@@ -5242,11 +5302,11 @@ function setupSettingsModal() {
         galleryMigrationStatus.style.display = 'block';
 
         if (needsId === 0 && unknown === 0) {
-            galleryMigrationStatusText.innerHTML = `<i class="fa-solid fa-check-circle" style="color: var(--cl-success);"></i> All ${total} characters have gallery IDs.`;
+            galleryMigrationStatusText.innerHTML = `<i class="fa-solid fa-check-circle" style="color: var(--cl-success);"></i> ${(globalThis.clTranslateMarkup?.("ui.all-characters-have-gallery-ids-90489c48", [(total)]) ?? `All ${total} characters have gallery IDs.`)}`;
         } else if (needsId === 0) {
-            galleryMigrationStatusText.innerHTML = `<i class="fa-solid fa-info-circle"></i> ${hasId}/${total} characters have gallery IDs. ${unknown} could not be checked (character data unavailable).`;
+            galleryMigrationStatusText.innerHTML = `<i class="fa-solid fa-info-circle"></i> ${(globalThis.clTranslateMarkup?.("ui.characters-have-gallery-ids-could-not-09e0ef89", [(hasId), (total), (unknown)]) ?? `${hasId}/${total} characters have gallery IDs. ${unknown} could not be checked (character data unavailable).`)}`;
         } else {
-            galleryMigrationStatusText.innerHTML = `<i class="fa-solid fa-info-circle"></i> ${hasId}/${total} characters have gallery IDs. ${needsId} need assignment.${unknown > 0 ? ` ${unknown} could not be checked.` : ''}`;
+            galleryMigrationStatusText.innerHTML = `<i class="fa-solid fa-info-circle"></i> ${(globalThis.clTranslateMarkup?.("ui.characters-have-gallery-ids-need-assignment-d09a6a82", [(hasId), (total), (needsId), (unknown > 0 ? ` ${unknown} could not be checked.` : '')]) ?? `${hasId}/${total} characters have gallery IDs. ${needsId} need assignment.${unknown > 0 ? ` ${unknown} could not be checked.` : ''}`)}`;
         }
     }
     
@@ -5258,7 +5318,7 @@ function setupSettingsModal() {
                 settingsModal.classList.remove('visible');
                 window.checkAllCardUpdates();
             } else {
-                showToast('Card updates module not loaded', 'error');
+                showToast((globalThis.clTranslateUi?.("ui.card-updates-module-not-loaded-e21bbcf9") ?? 'Card updates module not loaded'), 'error');
             }
         };
     }
@@ -5266,17 +5326,17 @@ function setupSettingsModal() {
     if (migrateGalleryFoldersBtn) {
         migrateGalleryFoldersBtn.onclick = async () => {
             if (!getSetting('uniqueGalleryFolders')) {
-                showToast('Enable "Use unique gallery folder names" first!', 'error');
+                showToast((globalThis.clTranslateUi?.("ui.enable-use-unique-gallery-folder-names-7a3d9231") ?? 'Enable "Use unique gallery folder names" first!'), 'error');
                 return;
             }
             if (window.extensionsRecoveryInProgress) {
-                showToast('Character data is still loading — please wait', 'warning');
+                showToast((globalThis.clTranslateUi?.("ui.character-data-is-still-loading-please-wait") ?? 'Character data is still loading — please wait'), 'warning');
                 return;
             }
 
             const needsId = countCharactersNeedingGalleryId();
             if (needsId === 0) {
-                showToast('All characters already have gallery IDs.', 'info');
+                showToast((globalThis.clTranslateUi?.("ui.all-characters-already-have-gallery-ids-c47fe6d6") ?? 'All characters already have gallery IDs.'), 'info');
                 updateGalleryMigrationStatus();
                 return;
             }
@@ -5287,7 +5347,7 @@ function setupSettingsModal() {
             if (!confirm(confirmMsg)) return;
 
             const originalText = migrateGalleryFoldersBtn.innerHTML;
-            migrateGalleryFoldersBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Processing...';
+            migrateGalleryFoldersBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.processing-da2c4fcf", []) ?? "Processing...") + "");
             migrateGalleryFoldersBtn.disabled = true;
 
             let assigned = 0, errors = 0, processed = 0;
@@ -5298,7 +5358,7 @@ function setupSettingsModal() {
                 else { errors++; console.error(`Failed to assign gallery_id to ${char.name}:`, result.error); }
                 processed++;
                 if (galleryMigrationStatusText) {
-                    galleryMigrationStatusText.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Assigning IDs... ${processed}/${needsId}`;
+                    galleryMigrationStatusText.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> ${(globalThis.clTranslateMarkup?.("ui.assigning-ids-b7fd5651", [(processed), (needsId)]) ?? `Assigning IDs... ${processed}/${needsId}`)}`;
                 }
             }
 
@@ -5311,9 +5371,9 @@ function setupSettingsModal() {
             }
 
             if (errors === 0) {
-                showToast(`${assigned} gallery IDs assigned.`, 'success');
+                showToast((globalThis.clTranslateUi?.("ui.gallery-ids-assigned-70cc1fba", { p0: (assigned) }) ?? `${assigned} gallery IDs assigned.`), 'success');
             } else {
-                showToast(`${assigned} assigned, ${errors} failed. Check console.`, 'error');
+                showToast((globalThis.clTranslateUi?.("ui.assigned-failed-check-console-5e191a43", { p0: (assigned), p1: (errors) }) ?? `${assigned} assigned, ${errors} failed. Check console.`), 'error');
             }
         };
     }
@@ -5330,37 +5390,37 @@ function setupSettingsModal() {
         }
         
         imageRelocationStatus.style.display = 'block';
-        imageRelocationStatusText.innerHTML = `<i class="fa-solid fa-info-circle"></i> Found ${sharedNameGroups} shared name group(s) with ${charactersAffected} characters that may have mixed gallery images.`;
+        imageRelocationStatusText.innerHTML = `<i class="fa-solid fa-info-circle"></i> ${(globalThis.clTranslateMarkup?.("ui.found-shared-name-group-s-with-50a234c6", [(sharedNameGroups), (charactersAffected)]) ?? `Found ${sharedNameGroups} shared name group(s) with ${charactersAffected} characters that may have mixed gallery images.`)}`;
     }
     
     // Image relocation button handler
     if (relocateSharedImagesBtn) {
         relocateSharedImagesBtn.onclick = async () => {
             if (window.extensionsRecoveryInProgress) {
-                showToast('Character data is still loading — please wait', 'warning');
+                showToast((globalThis.clTranslateUi?.("ui.character-data-is-still-loading-please-wait") ?? 'Character data is still loading — please wait'), 'warning');
                 return;
             }
             const sharedNames = findCharactersWithSharedNames();
             
             if (sharedNames.size === 0) {
-                showToast('No characters share the same name - no relocation needed!', 'info');
+                showToast((globalThis.clTranslateUi?.("ui.no-characters-share-the-same-name-no") ?? 'No characters share the same name - no relocation needed!'), 'info');
                 return;
             }
             
             if (!getSetting('uniqueGalleryFolders')) {
-                showToast('Enable "Unique Gallery Folders" first before relocating images.', 'error');
+                showToast((globalThis.clTranslateUi?.("ui.enable-unique-gallery-folders-first-before-f85b3e5f") ?? 'Enable "Unique Gallery Folders" first before relocating images.'), 'error');
                 return;
             }
             
             // Check that all characters have gallery IDs
             const needsId = countCharactersNeedingGalleryId();
             if (needsId > 0) {
-                showToast(`Please assign gallery IDs first (${needsId} characters need IDs).`, 'error');
+                showToast((globalThis.clTranslateUi?.("ui.please-assign-gallery-ids-first-characters-0cacd225", { p0: (needsId) }) ?? `Please assign gallery IDs first (${needsId} characters need IDs).`), 'error');
                 return;
             }
             const unknownIds = allCharacters.filter(c => !extensionsReady(c)).length;
             if (unknownIds > 0) {
-                showToast(`Character data could not be loaded for ${unknownIds} character(s) - reload and try again before relocating.`, 'error');
+                showToast((globalThis.clTranslateUi?.("ui.character-data-could-not-be-loaded-b31967d0", { p0: (unknownIds) }) ?? `Character data could not be loaded for ${unknownIds} character(s) - reload and try again before relocating.`), 'error');
                 return;
             }
             
@@ -5372,23 +5432,23 @@ function setupSettingsModal() {
             }
             
             const confirmed = confirm(
-                `Smart Image Relocation\n\n` +
-                `This will analyze and move gallery images for characters sharing the same name:\n\n` +
+                (globalThis.clTranslateUi ? globalThis.clTranslateUi?.("ui.smart-image-relocation-a9570954") + "\n\n" : `Smart Image Relocation\n\n`) +
+                (globalThis.clTranslateUi ? globalThis.clTranslateUi?.("ui.this-will-analyze-and-move-gallery-1d27be2e") + "\n\n" : `This will analyze and move gallery images for characters sharing the same name:\n\n`) +
                 `${groupDescriptions.slice(0, 5).join('\n')}` +
                 `${groupDescriptions.length > 5 ? `\n...and ${groupDescriptions.length - 5} more groups` : ''}\n\n` +
-                `Process:\n` +
-                `1. Download provider gallery + embedded media to build ownership "fingerprints"\n` +
-                `2. Scan shared folders and match images by content hash\n` +
-                `3. Move matched images to unique folders\n\n` +
-                `⚠ Images that can't be matched will remain in the shared folder.\n` +
-                `⚠ This may take several minutes for many characters.\n\n` +
-                `Continue?`
+                (globalThis.clTranslateUi ? globalThis.clTranslateUi?.("ui.process-aeade5fb") + "\n" : `Process:\n`) +
+                (globalThis.clTranslateUi ? globalThis.clTranslateUi?.("ui.1-download-provider-gallery-embedded-media-84b56aee") + "\n" : `1. Download provider gallery + embedded media to build ownership "fingerprints"\n`) +
+                (globalThis.clTranslateUi ? globalThis.clTranslateUi?.("ui.2-scan-shared-folders-and-match-525b6991") + "\n" : `2. Scan shared folders and match images by content hash\n`) +
+                (globalThis.clTranslateUi ? globalThis.clTranslateUi?.("ui.3-move-matched-images-to-unique-e3427adc") + "\n\n" : `3. Move matched images to unique folders\n\n`) +
+                (globalThis.clTranslateUi ? globalThis.clTranslateUi?.("ui.images-that-can-t-be-matched-6cb04c0a") + "\n" : `⚠ Images that can't be matched will remain in the shared folder.\n`) +
+                (globalThis.clTranslateUi ? globalThis.clTranslateUi?.("ui.this-may-take-several-minutes-for-c9c0b355") + "\n\n" : `⚠ This may take several minutes for many characters.\n\n`) +
+                (globalThis.clTranslateUi?.("ui.continue-29019d10") ?? `Continue?`)
             );
             
             if (!confirmed) return;
             
             const originalText = relocateSharedImagesBtn.innerHTML;
-            relocateSharedImagesBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Processing...';
+            relocateSharedImagesBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.processing-da2c4fcf", []) ?? "Processing...") + "");
             relocateSharedImagesBtn.disabled = true;
             
             let totalMoved = 0;
@@ -5402,7 +5462,7 @@ function setupSettingsModal() {
             for (const [name, chars] of sharedNames) {
                 // Update status
                 if (imageRelocationStatusText) {
-                    imageRelocationStatusText.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Processing "${name}"... (${groupsProcessed + 1}/${sharedNames.size} groups)`;
+                    imageRelocationStatusText.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> ${(globalThis.clTranslateMarkup?.("ui.processing-groups-10984438", [(name), (groupsProcessed + 1), (sharedNames.size)]) ?? `Processing "${name}"... (${groupsProcessed + 1}/${sharedNames.size} groups)`)}`;
                 }
                 
                 const result = await relocateSharedFolderImages(chars, {
@@ -5434,7 +5494,7 @@ function setupSettingsModal() {
             // Show summary
             if (rateLimit.tripped) {
                 const who = rateLimit.providerName || 'The provider';
-                showToast(`${who} rate-limited your connection, so relocation stopped after ${groupsProcessed}/${sharedNames.size} group(s). Wait a few minutes, then run it again (images already moved are skipped).`, 'warning', 10000);
+                showToast((globalThis.clTranslateUi?.("ui.rate-limited-your-connection-so-relocation-9536c36c", { p0: (who), p1: (groupsProcessed), p2: (sharedNames.size) }) ?? `${who} rate-limited your connection, so relocation stopped after ${groupsProcessed}/${sharedNames.size} group(s). Wait a few minutes, then run it again (images already moved are skipped).`), 'warning', 10000);
             } else {
                 const message = `Relocation complete: ${totalMoved} images moved, ${totalUnmatched} unmatched, ${totalErrors} errors`;
                 showToast(message, totalErrors === 0 ? 'success' : 'error');
@@ -5452,7 +5512,7 @@ function setupSettingsModal() {
     if (migrateAllImagesBtn) {
         migrateAllImagesBtn.onclick = async () => {
             if (!getSetting('uniqueGalleryFolders')) {
-                showToast('Enable "Unique Gallery Folders" first before migrating images.', 'error');
+                showToast((globalThis.clTranslateUi?.("ui.enable-unique-gallery-folders-first-before-cd011ce8") ?? 'Enable "Unique Gallery Folders" first before migrating images.'), 'error');
                 return;
             }
             
@@ -5468,25 +5528,25 @@ function setupSettingsModal() {
             );
             
             if (uniqueNameChars.length === 0) {
-                showToast('No characters with unique names need migration.', 'info');
+                showToast((globalThis.clTranslateUi?.("ui.no-characters-with-unique-names-need-migration") ?? 'No characters with unique names need migration.'), 'info');
                 return;
             }
             
             const confirmed = confirm(
-                `Migrate All Images\n\n` +
-                `This will move ALL existing gallery images for ${uniqueNameChars.length} characters with unique names ` +
-                `from their old folder to their new unique folder.\n\n` +
-                `Example:\n` +
-                `• "Alice" folder → "Alice_abc123xyz" folder\n\n` +
-                `Note: Characters sharing the same name (${sharedNames.size} groups) are excluded - ` +
-                `use "Smart Relocate" for those.\n\n` +
-                `Continue?`
+                (globalThis.clTranslateUi ? globalThis.clTranslateUi?.("ui.migrate-all-images-a4f057db") + "\n\n" : `Migrate All Images\n\n`) +
+                (globalThis.clTranslateUi ? globalThis.clTranslateUi?.("ui.this-will-move-all-existing-gallery-f42d1f30", { p0: (uniqueNameChars.length) }) + " " : `This will move ALL existing gallery images for ${uniqueNameChars.length} characters with unique names `) +
+                (globalThis.clTranslateUi ? globalThis.clTranslateUi?.("ui.from-their-old-folder-to-their-940a6f51") + "\n\n" : `from their old folder to their new unique folder.\n\n`) +
+                (globalThis.clTranslateUi ? globalThis.clTranslateUi?.("ui.example-239212e8") + "\n" : `Example:\n`) +
+                (globalThis.clTranslateUi ? globalThis.clTranslateUi?.("ui.alice-folder-alice-abc123xyz-folder-53deca05") + "\n\n" : `• "Alice" folder → "Alice_abc123xyz" folder\n\n`) +
+                (globalThis.clTranslateUi ? globalThis.clTranslateUi?.("ui.note-characters-sharing-the-same-name-a168da33", { p0: (sharedNames.size) }) + " " : `Note: Characters sharing the same name (${sharedNames.size} groups) are excluded - `) +
+                (globalThis.clTranslateUi ? globalThis.clTranslateUi?.("ui.use-smart-relocate-for-those-f1aa3aaa") + "\n\n" : `use "Smart Relocate" for those.\n\n`) +
+                (globalThis.clTranslateUi?.("ui.continue-29019d10") ?? `Continue?`)
             );
             
             if (!confirmed) return;
             
             const originalText = migrateAllImagesBtn.innerHTML;
-            migrateAllImagesBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Migrating...';
+            migrateAllImagesBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.migrating-c3b8ebfb", []) ?? "Migrating...") + "");
             migrateAllImagesBtn.disabled = true;
             
             if (migrateAllStatus) migrateAllStatus.style.display = 'block';
@@ -5500,7 +5560,7 @@ function setupSettingsModal() {
                 charsProcessed++;
                 
                 if (migrateAllStatusText) {
-                    migrateAllStatusText.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Processing ${escapeHtml(char.name)}... (${charsProcessed}/${uniqueNameChars.length})`;
+                    migrateAllStatusText.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> ${(globalThis.clTranslateMarkup?.("ui.processing-037999ca", [(escapeHtml(char.name)), (charsProcessed), (uniqueNameChars.length)]) ?? `Processing ${escapeHtml(char.name)}... (${charsProcessed}/${uniqueNameChars.length})`)}`;
                 }
                 
                 const result = await migrateCharacterImagesToUniqueFolder(char);
@@ -5516,7 +5576,7 @@ function setupSettingsModal() {
             migrateAllImagesBtn.disabled = false;
             
             if (migrateAllStatusText) {
-                migrateAllStatusText.innerHTML = `<i class="fa-solid fa-check"></i> Migration complete: ${totalMoved} images moved for ${charsWithImages} characters`;
+                migrateAllStatusText.innerHTML = `<i class="fa-solid fa-check"></i> ${(globalThis.clTranslateMarkup?.("ui.migration-complete-images-moved-for-characters-525764c5", [(totalMoved), (charsWithImages)]) ?? `Migration complete: ${totalMoved} images moved for ${charsWithImages} characters`)}`;
             }
             
             // Show summary
@@ -5561,21 +5621,21 @@ function setupSettingsModal() {
                 `<div class="sync-detail-item"><span class="sync-detail-name">${escapeHtml(name)}</span><span class="sync-detail-avatar">${escapeHtml(avatar)}</span></div>`
             ).join('');
             const moreCount = audit.missingGalleryId.length - 20;
-            return `<div class="sync-details-content">${items}${moreCount > 0 ? `<div class="sync-detail-more">...and ${moreCount} more</div>` : ''}</div>`;
+            return `<div class="sync-details-content">${items}${moreCount > 0 ? `<div class="sync-detail-more">${(globalThis.clTranslateMarkup?.("ui.and-more-ec0adb86", [(moreCount)]) ?? `...and ${moreCount} more`)}</div>` : ''}</div>`;
         };
 
         gallerySyncStatus.innerHTML = `
             <div class="sync-result">
                 <div class="sync-result-header ${statusClass}">
                     <i class="fa-solid ${missingIds === 0 ? 'fa-circle-check' : 'fa-triangle-exclamation'}"></i>
-                    <span>${missingIds === 0 ? (unknownIds > 0 ? 'All checked characters have gallery IDs' : 'All characters have gallery IDs') : `${missingIds} character${missingIds !== 1 ? 's' : ''} missing gallery_id`}</span>
+                    <span>${missingIds === 0 ? (unknownIds > 0 ? (globalThis.clTranslateMarkup?.("ui.all-checked-characters-have-gallery-56a3e80c", []) ?? 'All checked characters have gallery IDs') : (globalThis.clTranslateMarkup?.("ui.all-characters-have-gallery-ids-6a214233", []) ?? 'All characters have gallery IDs')) : (globalThis.clTranslateUi?.('ui.missing-gallery-count', { count: missingIds }) ?? `${missingIds} character${missingIds !== 1 ? 's' : ''} missing gallery_id`)}</span>
                 </div>
                 ${missingIds > 0 ? `
                 <div class="sync-issues-list">
                     <details class="sync-issue-details" open>
                         <summary class="sync-issue-item">
                             <i class="fa-solid fa-id-card"></i>
-                            <span>${missingIds} missing gallery_id</span>
+                            <span>${(globalThis.clTranslateMarkup?.("ui.missing-gallery-id-b426b322", [(missingIds)]) ?? `${missingIds} missing gallery_id`)}</span>
                             <i class="fa-solid fa-chevron-down sync-expand-icon"></i>
                         </summary>
                         ${buildMissingIdsDetails()}
@@ -5583,9 +5643,9 @@ function setupSettingsModal() {
                 </div>
                 ` : ''}
                 <div class="sync-stats">
-                    <span><i class="fa-solid fa-users"></i> ${audit.totalCharacters} chars</span>
-                    <span><i class="fa-solid fa-check"></i> ${hasId} with ID</span>
-                    ${unknownIds > 0 ? `<span title="Character data could not be loaded for these; they are not counted as missing"><i class="fa-solid fa-circle-question"></i> ${unknownIds} not checked</span>` : ''}
+                    <span><i class="fa-solid fa-users"></i> ${(globalThis.clTranslateMarkup?.("ui.chars-97dedde9", [(audit.totalCharacters)]) ?? `${audit.totalCharacters} chars`)}</span>
+                    <span><i class="fa-solid fa-check"></i> ${(globalThis.clTranslateMarkup?.("ui.with-id-59f8f9e8", [(hasId)]) ?? `${hasId} with ID`)}</span>
+                    ${unknownIds > 0 ? `<span data-cl-i18n-title="ui.character-data-could-not-be-loaded-8e46a4f8" title="Character data could not be loaded for these; they are not counted as missing"><i class="fa-solid fa-circle-question"></i> ${(globalThis.clTranslateMarkup?.("ui.not-checked-d368cd11", [(unknownIds)]) ?? `${unknownIds} not checked`)}</span>` : ''}
                 </div>
             </div>
         `;
@@ -5594,15 +5654,15 @@ function setupSettingsModal() {
     if (gallerySyncAuditBtn) {
         gallerySyncAuditBtn.onclick = () => {
             if (typeof window.auditGalleryIntegrity !== 'function') {
-                showToast('Gallery sync module not loaded', 'error');
+                showToast((globalThis.clTranslateUi?.("ui.gallery-sync-module-not-loaded-b871b8d9") ?? 'Gallery sync module not loaded'), 'error');
                 return;
             }
             if (window.extensionsRecoveryInProgress) {
-                showToast('Character data is still loading — please wait', 'warning');
+                showToast((globalThis.clTranslateUi?.("ui.character-data-is-still-loading-please-wait") ?? 'Character data is still loading — please wait'), 'warning');
                 return;
             }
             
-            gallerySyncStatus.innerHTML = '<div class="sync-loading"><i class="fa-solid fa-spinner fa-spin"></i> Running audit...</div>';
+            gallerySyncStatus.innerHTML = "<div data-cl-i18n-text=\"ui.running-audit-33556c70\" class=\"sync-loading\"><i class=\"fa-solid fa-spinner fa-spin\"></i> Running audit...</div>";
             
             setTimeout(async () => {
                 try {
@@ -5611,11 +5671,11 @@ function setupSettingsModal() {
                     if (typeof window.updateGallerySyncWarning === 'function') {
                         window.updateGallerySyncWarning(audit);
                     }
-                    showToast('Audit complete', 'success');
+                    showToast((globalThis.clTranslateUi?.("ui.audit-complete-fd3eb3a2") ?? 'Audit complete'), 'success');
                 } catch (err) {
                     console.error('[GallerySync] Audit failed:', err);
-                    gallerySyncStatus.innerHTML = '<div class="sync-status-placeholder"><i class="fa-solid fa-circle-xmark" style="color: var(--cl-error-bright);"></i><span>Audit failed - check console</span></div>';
-                    showToast('Audit failed', 'error');
+                    gallerySyncStatus.innerHTML = "<div class=\"sync-status-placeholder\"><i class=\"fa-solid fa-circle-xmark\" style=\"color: var(--cl-error-bright);\"></i><span data-cl-i18n-text=\"ui.audit-failed-check-console-3a70f809\">Audit failed - check console</span></div>";
+                    showToast((globalThis.clTranslateUi?.("ui.audit-failed-55321e01") ?? 'Audit failed'), 'error');
                 }
             }, 100);
         };
@@ -5813,13 +5873,11 @@ function switchView(view) {
     // Update search placeholder
     const searchInput = document.getElementById('searchInput');
     if (searchInput) {
-        if (view === 'characters') {
-            searchInput.placeholder = 'Search characters...';
-        } else if (view === 'chats') {
-            searchInput.placeholder = 'Search chats...';
-        } else {
-            searchInput.placeholder = 'Search library...';
-        }
+        const keys = { characters:'ui.search-characters', chats:'app.search.chats', online:'app.search.library' };
+        const defaults = { characters:'Search characters...', chats:'Search chats...', online:'Search library...' };
+        const scope = Object.hasOwn(keys, view) ? view : 'online';
+        searchInput.setAttribute('data-cl-i18n-placeholder', keys[scope]);
+        searchInput.placeholder = interfaceLocalization?.t(keys[scope]) ?? defaults[scope];
     }
 
     // Get elements
@@ -6125,7 +6183,7 @@ function updateGalleryIdWarning(char) {
     // Wire up the assign button (replace handler each time to capture current char)
     assignBtn.onclick = async () => {
         assignBtn.disabled = true;
-        assignBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Assigning...';
+        assignBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.assigning-877db45a", []) ?? "Assigning...") + "");
 
         try {
             // Route through the guarded primitive so every existing-card mint shares one gate.
@@ -6145,16 +6203,16 @@ function updateGalleryIdWarning(char) {
 
                 warningEl.classList.add('hidden');
                 fetchCharacterImages(char);
-                showToast(`Gallery ID assigned: ${result.galleryId}`, 'success');
+                showToast((globalThis.clTranslateUi?.("ui.gallery-id-assigned-15250180", { p0: (result.galleryId) }) ?? `Gallery ID assigned: ${result.galleryId}`), 'success');
             } else {
-                showToast('Failed to assign gallery ID. Check console for details.', 'error');
+                showToast((globalThis.clTranslateUi?.("ui.failed-to-assign-gallery-id-check-eda710cc") ?? 'Failed to assign gallery ID. Check console for details.'), 'error');
             }
         } catch (err) {
             console.error('[GalleryIdWarning] Error assigning gallery_id:', err);
-            showToast('Error assigning gallery ID.', 'error');
+            showToast((globalThis.clTranslateUi?.("ui.error-assigning-gallery-id-fc692eaa") ?? 'Error assigning gallery ID.'), 'error');
         } finally {
             assignBtn.disabled = false;
-            assignBtn.innerHTML = '<i class="fa-solid fa-fingerprint"></i> Assign ID';
+            assignBtn.innerHTML = ("<i class=\"fa-solid fa-fingerprint\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.assign-id", []) ?? "Assign ID") + "");
         }
     };
 }
@@ -6221,20 +6279,20 @@ function showDisableGalleryFoldersModal(onConfirm, onCancel) {
     modal.innerHTML = `
         <div class="cl-modal-content">
             <div class="cl-modal-header">
-                <h3><i class="fa-solid fa-folder-tree"></i> Disable Unique Gallery Folders</h3>
+                <h3 data-cl-i18n-text="ui.disable-unique-gallery-folders-bee5805b"><i class="fa-solid fa-folder-tree"></i> Disable Unique Gallery Folders</h3>
                 <button class="cl-modal-close" id="closeDisableGalleryModal"><i class="fa-solid fa-xmark"></i></button>
             </div>
             <div class="cl-modal-body">
-                    <p>
+                    <p data-cl-i18n-text="ui.found-dcd76d5c ui.character-s-with-images-in-unique-4baada1a">
                         Found <strong>${charsWithId.length}</strong> character(s) with images in unique folders.
                     </p>
 
-                    <p style="color: var(--text-secondary);">
+                    <p data-cl-i18n-text="ui.disabling-will-revert-st-s-gallery-70875916" style="color: var(--text-secondary);">
                         Disabling will revert ST's gallery to default behavior (folders by character name). Gallery IDs stay on the cards, so re-enabling reuses them.
                     </p>
                     
                     <div style="background: rgba(var(--cl-error-bright-rgb), 0.1); border: 1px solid rgba(var(--cl-error-bright-rgb), 0.3); border-radius: var(--radius-lg); padding: 12px; margin-bottom: 20px;">
-                        <p style="margin: 0; font-size: 0.9em;">
+                        <p data-cl-i18n-text="ui.characters-sharing-the-same-name-will-146fa951" style="margin: 0; font-size: 0.9em;">
                             <i class="fa-solid fa-info-circle"></i> Characters sharing the same name will share gallery folders again. Images in unique folders won't be accessible until moved.
                         </p>
                     </div>
@@ -6243,15 +6301,15 @@ function showDisableGalleryFoldersModal(onConfirm, onCancel) {
                         <label class="disable-gallery-option">
                             <input type="radio" name="disableOption" value="move" checked>
                             <div>
-                                <strong>Move images to default folders first</strong>
-                                <div style="font-size: 0.85em; color: var(--text-muted);">Recommended - keeps images accessible</div>
+                                <strong data-cl-i18n-text="ui.move-images-to-default-folders-first-26770435">Move images to default folders first</strong>
+                                <div data-cl-i18n-text="ui.recommended-keeps-images-accessible-840fd64b" style="font-size: 0.85em; color: var(--text-muted);">Recommended - keeps images accessible</div>
                             </div>
                         </label>
                         <label class="disable-gallery-option">
                             <input type="radio" name="disableOption" value="skip">
                             <div>
-                                <strong>Disable without moving</strong>
-                                <div style="font-size: 0.85em; color: var(--text-muted);">Recover later via "Browse Orphaned Folders"</div>
+                                <strong data-cl-i18n-text="ui.disable-without-moving-9d30dfab">Disable without moving</strong>
+                                <div data-cl-i18n-text="ui.recover-later-via-browse-orphaned-folders-5ad93d09" style="font-size: 0.85em; color: var(--text-muted);">Recover later via "Browse Orphaned Folders"</div>
                             </div>
                         </label>
                     </div>
@@ -6259,13 +6317,13 @@ function showDisableGalleryFoldersModal(onConfirm, onCancel) {
                     <div id="disableGalleryProgress" style="display: none; margin-top: 15px;">
                         <div style="display: flex; align-items: center; gap: 10px; color: var(--accent);">
                             <i class="fa-solid fa-spinner fa-spin"></i>
-                            <span id="disableGalleryProgressText">Moving images...</span>
+                            <span data-cl-i18n-text="ui.moving-images-0b8dd04b" id="disableGalleryProgressText">Moving images...</span>
                         </div>
                     </div>
                 </div>
                 <div class="cl-modal-footer">
-                    <button id="cancelDisableGallery" class="action-btn secondary">Cancel</button>
-                    <button id="confirmDisableGallery" class="action-btn danger">Disable</button>
+                    <button data-cl-i18n-text="ui.cancel" id="cancelDisableGallery" class="action-btn secondary">Cancel</button>
+                    <button data-cl-i18n-text="ui.disable-9bc1c951" id="confirmDisableGallery" class="action-btn danger">Disable</button>
                 </div>
         </div>
     `;
@@ -6299,7 +6357,7 @@ function showDisableGalleryFoldersModal(onConfirm, onCancel) {
             progressDiv.style.display = 'block';
 
             const results = await moveImagesToDefaultFolders((current, total, charName) => {
-                progressText.textContent = `Moving images... ${current}/${total} (${charName})`;
+                progressText.textContent = (globalThis.clTranslateUi?.("ui.moving-images-abc3ddc7", { p0: (current), p1: (total), p2: (charName) }) ?? `Moving images... ${current}/${total} (${charName})`);
             });
 
             debugLog(`[GalleryFolder] Move results:`, results);
@@ -6324,8 +6382,8 @@ function showFolderMappingModal() {
         contentHtml = `
             <div class="empty-state" style="padding: 30px; text-align: center;">
                 <i class="fa-solid fa-folder-open" style="font-size: 48px; color: var(--text-secondary); margin-bottom: 15px;"></i>
-                <p style="color: var(--text-secondary);">No characters have unique gallery IDs assigned yet.</p>
-                <p style="color: var(--text-muted); font-size: 0.9em;">Run "Assign Gallery IDs to All Characters" first.</p>
+                <p data-cl-i18n-text="ui.no-characters-have-unique-gallery-ids-ef3ff7a0" style="color: var(--text-secondary);">No characters have unique gallery IDs assigned yet.</p>
+                <p data-cl-i18n-text="ui.run-assign-gallery-ids-to-all-a928e366" style="color: var(--text-muted); font-size: 0.9em;">Run "Assign Gallery IDs to All Characters" first.</p>
             </div>
         `;
     } else {
@@ -6335,9 +6393,9 @@ function showFolderMappingModal() {
                 <div style="margin-bottom: 20px;">
                     <h4 style="margin: 0 0 10px 0; color: var(--text-primary); display: flex; align-items: center; gap: 8px;">
                         <i class="fa-solid fa-users" style="color: var(--cl-error-bright);"></i>
-                        Characters Sharing Names (${sharedNames.size} groups)
+                        ${(globalThis.clTranslateMarkup?.("ui.characters-sharing-names-groups-28c2f729", [(sharedNames.size)]) ?? `Characters Sharing Names (${sharedNames.size} groups)`)}
                     </h4>
-                    <p style="color: var(--text-muted); font-size: 0.85em; margin-bottom: 15px;">
+                    <p data-cl-i18n-text="ui.these-characters-share-the-same-name-a02d1f60" style="color: var(--text-muted); font-size: 0.85em; margin-bottom: 15px;">
                         These characters share the same name. Use this reference to move unmatched images from the old shared folder to the correct unique folder.
                     </p>
             `;
@@ -6345,7 +6403,7 @@ function showFolderMappingModal() {
             for (const [name, chars] of sharedNames) {
                 contentHtml += `
                     <div style="background: rgba(var(--cl-error-bright-rgb), 0.1); border: 1px solid rgba(var(--cl-error-bright-rgb), 0.3); border-radius: var(--radius-lg); padding: 12px; margin-bottom: 12px;">
-                        <div style="font-weight: bold; color: var(--text-primary); margin-bottom: 8px;">
+                        <div data-cl-i18n-text="ui.old-shared-folder-1d8dbfa1" style="font-weight: bold; color: var(--text-primary); margin-bottom: 8px;">
                             <i class="fa-solid fa-folder" style="color: var(--cl-warning-bright);"></i>
                             Old shared folder: <code style="background: rgba(0,0,0,0.3); padding: 2px 6px; border-radius: var(--radius-xs);">${escapeHtml(name)}</code>
                         </div>
@@ -6364,7 +6422,7 @@ function showFolderMappingModal() {
                                             <span class="folder-map-char-link" data-avatar="${escapeHtml(char.avatar)}" style="color: var(--accent); cursor: pointer;">${escapeHtml(char.name)}</span>${provLabel}
                                             <i class="fa-solid fa-arrow-right" style="color: var(--text-muted);"></i>
                                             <code style="background: rgba(var(--cl-success-bright-rgb), 0.2); color: var(--cl-success-bright); padding: 2px 6px; border-radius: var(--radius-xs); font-size: 0.85em;">${uniqueFolder || '(no ID)'}</code>
-                                            <button class="copy-folder-btn" data-folder="${escapeHtml(uniqueFolder || '')}" title="Copy folder name">
+                                            <button data-cl-i18n-title="ui.copy-folder-name-528e6375" class="copy-folder-btn" data-folder="${escapeHtml(uniqueFolder || '')}" title="Copy folder name">
                                                 <i class="fa-solid fa-copy"></i>
                                             </button>
                                         </div>
@@ -6392,14 +6450,14 @@ function showFolderMappingModal() {
                 <details style="margin-top: 15px;">
                     <summary style="cursor: pointer; color: var(--text-primary); padding: 8px; background: rgba(255,255,255,0.03); border-radius: var(--radius-md);">
                         <i class="fa-solid fa-folder-tree"></i> 
-                        All Other Characters with Unique Folders (${otherChars.length})
+                        ${(globalThis.clTranslateMarkup?.("ui.all-other-characters-with-unique-folders-e9b9aad4", [(otherChars.length)]) ?? `All Other Characters with Unique Folders (${otherChars.length})`)}
                     </summary>
                     <div style="max-height: 300px; overflow-y: auto; margin-top: 10px; padding: 10px; background: rgba(0,0,0,0.1); border-radius: var(--radius-md);">
                         <table style="width: 100%; border-collapse: collapse; font-size: 0.85em;">
                             <thead>
                                 <tr style="color: var(--text-muted); border-bottom: 1px solid rgba(255,255,255,0.1);">
-                                    <th style="text-align: left; padding: 6px;">Character</th>
-                                    <th style="text-align: left; padding: 6px;">Unique Folder</th>
+                                    <th data-cl-i18n-text="ui.character-3dbc743c" style="text-align: left; padding: 6px;">Character</th>
+                                    <th data-cl-i18n-text="ui.unique-folder-b8e14325" style="text-align: left; padding: 6px;">Unique Folder</th>
                                     <th style="width: 40px;"></th>
                                 </tr>
                             </thead>
@@ -6411,7 +6469,7 @@ function showFolderMappingModal() {
                                             <td style="padding: 6px;"><span class="folder-map-char-link" data-avatar="${escapeHtml(char.avatar)}" style="color: var(--accent); cursor: pointer;">${escapeHtml(char.name)}</span></td>
                                             <td style="padding: 6px;"><code style="background: rgba(255,255,255,0.1); padding: 2px 4px; border-radius: var(--radius-xs); font-size: 0.9em;">${uniqueFolder}</code></td>
                                             <td style="padding: 6px;">
-                                                <button class="copy-folder-btn" data-folder="${escapeHtml(uniqueFolder || '')}" title="Copy">
+                                                <button class="copy-folder-btn" data-folder="${escapeHtml(uniqueFolder || '')}" data-cl-i18n-title="ui.copy" title="Copy">
                                                     <i class="fa-solid fa-copy"></i>
                                                 </button>
                                             </td>
@@ -6432,18 +6490,18 @@ function showFolderMappingModal() {
     modal.innerHTML = `
         <div class="cl-modal-content folder-mapping-modal-content">
             <div class="cl-modal-header">
-                <h3><i class="fa-solid fa-map"></i> Gallery Folder Names</h3>
+                <h3 data-cl-i18n-text="ui.gallery-folder-names-79a46fa2"><i class="fa-solid fa-map"></i> Gallery Folder Names</h3>
                 <button class="cl-modal-close" id="closeFolderMappingModal"><i class="fa-solid fa-xmark"></i></button>
             </div>
             <div class="cl-modal-body">
                 <div class="folder-mapping-tip">
                     <i class="fa-solid fa-lightbulb"></i>
-                    <p><strong>Tip:</strong> Gallery images are stored in <code>data/default-user/images/</code>. Move files from the old <code>CharName</code> folder to the new <code>CharName_abc123xyz</code> folder.</p>
+                    <p data-cl-i18n-text="ui.gallery-images-are-stored-in-554a7f04 ui.folder-to-the-new-0263901c ui.folder-7fb2f6f2 ui.move-files-from-the-old-73373665"><strong data-cl-i18n-text="ui.tip-6e9f0ff6">Tip:</strong> Gallery images are stored in <code>data/default-user/images/</code>. Move files from the old <code>CharName</code> folder to the new <code>CharName_abc123xyz</code> folder.</p>
                 </div>
                 ${contentHtml}
             </div>
             <div class="cl-modal-footer">
-                <button class="action-btn primary" id="closeFolderMappingBtn">
+                <button data-cl-i18n-text="ui.done" class="action-btn primary" id="closeFolderMappingBtn">
                     <i class="fa-solid fa-check"></i> Done
                 </button>
             </div>
@@ -6510,7 +6568,7 @@ function showFolderMappingModal() {
                     btn.innerHTML = '<i class="fa-solid fa-check" style="color: var(--cl-success-bright);"></i>';
                     setTimeout(() => { btn.innerHTML = '<i class="fa-solid fa-copy"></i>'; }, 1500);
                 } else {
-                    showToast('Failed to copy to clipboard', 'error');
+                    showToast((globalThis.clTranslateUi?.("ui.failed-to-copy-to-clipboard") ?? 'Failed to copy to clipboard'), 'error');
                 }
             }
         };
@@ -6688,21 +6746,21 @@ async function showOrphanedFoldersModal(initialMode = 'legacy') {
     modal.innerHTML = `
         <div class="cl-modal-content orphaned-folders-modal">
             <div class="cl-modal-header">
-                <h3><i class="fa-solid fa-folder-open"></i> Browse Orphaned Folders</h3>
+                <h3 data-cl-i18n-text="ui.browse-orphaned-folders"><i class="fa-solid fa-folder-open"></i> Browse Orphaned Folders</h3>
                 <select id="orphanedFoldersModeSelect" class="glass-select orphaned-folders-mode-select">
-                    <option value="legacy"${currentMode === 'legacy' ? ' selected' : ''} data-icon="fa-solid fa-folder-open">Legacy Folders (no gallery ID)</option>
-                    <option value="duplicate"${currentMode === 'duplicate' ? ' selected' : ''} data-icon="fa-solid fa-clone">Duplicate Gallery ID</option>
+                    <option data-cl-i18n-text="ui.legacy-folders-no-gallery-id-03f26e42" value="legacy"${currentMode === 'legacy' ? ' selected' : ''} data-icon="fa-solid fa-folder-open">Legacy Folders (no gallery ID)</option>
+                    <option data-cl-i18n-text="ui.duplicate-gallery-id-3e59c69d" value="duplicate"${currentMode === 'duplicate' ? ' selected' : ''} data-icon="fa-solid fa-clone">Duplicate Gallery ID</option>
                 </select>
                 <button class="cl-modal-close" id="closeOrphanedFoldersModal"><i class="fa-solid fa-xmark"></i></button>
             </div>
             <div class="cl-modal-body" id="orphanedFoldersBody">
                 <div class="loading-spinner">
                     <i class="fa-solid fa-spinner fa-spin"></i>
-                    <p>Scanning for orphaned folders...</p>
+                    <p data-cl-i18n-text="ui.scanning-for-orphaned-folders-bee6710c">Scanning for orphaned folders...</p>
                 </div>
             </div>
             <div class="cl-modal-footer">
-                <button class="action-btn secondary" id="closeOrphanedFoldersBtn">
+                <button data-cl-i18n-text="ui.close" class="action-btn secondary" id="closeOrphanedFoldersBtn">
                     <i class="fa-solid fa-xmark"></i> Close
                 </button>
             </div>
@@ -6732,7 +6790,7 @@ async function showOrphanedFoldersModal(initialMode = 'legacy') {
         body.innerHTML = `
             <div class="loading-spinner">
                 <i class="fa-solid fa-spinner fa-spin"></i>
-                <p>Scanning for ${mode === 'duplicate' ? 'duplicate gallery ID' : 'orphaned'} folders...</p>
+                <p>${(globalThis.clTranslateMarkup?.("ui.scanning-for-folders-2d774fab", [(mode === 'duplicate' ? 'duplicate gallery ID' : 'orphaned')]) ?? `Scanning for ${mode === 'duplicate' ? 'duplicate gallery ID' : 'orphaned'} folders...`)}</p>
             </div>
         `;
 
@@ -6744,11 +6802,11 @@ async function showOrphanedFoldersModal(initialMode = 'legacy') {
             body.innerHTML = `
                 <div style="display: flex; flex-direction: column; align-items: center; padding: 40px; text-align: center;">
                     <i class="fa-solid fa-check-circle" style="font-size: 48px; color: var(--cl-success-bright); margin-bottom: 15px;"></i>
-                    <h4 style="color: var(--text-primary); margin: 0 0 10px 0;">No ${mode === 'duplicate' ? 'Duplicate Gallery ID' : 'Orphaned'} Folders Found</h4>
+                    <h4 style="color: var(--text-primary); margin: 0 0 10px 0;">${(globalThis.clTranslateMarkup?.("ui.no-folders-found-3d4ba5a4", [(mode === 'duplicate' ? 'Duplicate Gallery ID' : 'Orphaned')]) ?? `No ${mode === 'duplicate' ? 'Duplicate Gallery ID' : 'Orphaned'} Folders Found`)}</h4>
                     <p style="color: var(--text-secondary); margin: 0;">
                         ${mode === 'duplicate'
-                            ? 'No truncated/duplicate gallery folders detected.'
-                            : 'All gallery folders are properly associated with characters.'}
+                            ? (globalThis.clTranslateMarkup?.("ui.no-truncated-duplicate-gallery-folders-ff19b67c", []) ?? 'No truncated/duplicate gallery folders detected.')
+                            : (globalThis.clTranslateMarkup?.("ui.all-gallery-folders-are-properly-47a222fa", []) ?? 'All gallery folders are properly associated with characters.')}
                     </p>
                 </div>
             `;
@@ -6794,15 +6852,15 @@ async function showOrphanedFoldersModal(initialMode = 'legacy') {
                                 <i class="fa-solid fa-folder" style="color: ${isDuplicateMode ? 'var(--cl-error-bright)' : 'var(--cl-warning-bright)'};"></i>
                                 ${escapeHtml(folder.name)}
                             </div>
-                            <div class="orphaned-folder-count">${folder.files.length} file${folder.files.length !== 1 ? 's' : ''}</div>
-                            ${matchChar ? `<div class="orphaned-folder-char"><img src="${getCharacterAvatarStThumbUrl(matchChar.avatar)}" class="orphaned-char-avatar" onerror="this.style.display='none'"><span class="orphaned-char-link" data-avatar="${escapeHtml(matchChar.avatar)}" title="View character details">${escapeHtml(matchChar.name)}</span></div>` : ''}
-                            ${isDuplicateMode && folder.correctFolder ? `<div class="orphaned-folder-correct" title="Correct folder: ${escapeHtml(folder.correctFolder)}"><i class="fa-solid fa-arrow-right"></i> ${escapeHtml(folder.correctFolder.length > 40 ? folder.correctFolder.slice(0, 37) + '...' : folder.correctFolder)}</div>` : ''}
+                            <div class="orphaned-folder-count">${(globalThis.clTranslateMarkup?.("ui.files-fa2fe3b4", [(folder.files.length)]) ?? `${folder.files.length} file${folder.files.length !== 1 ? 's' : ''}`)}</div>
+                            ${matchChar ? `<div class="orphaned-folder-char"><img src="${getCharacterAvatarStThumbUrl(matchChar.avatar)}" class="orphaned-char-avatar" onerror="this.style.display='none'"><span data-cl-i18n-title="ui.view-character-details-c32c0064" class="orphaned-char-link" data-avatar="${escapeHtml(matchChar.avatar)}" title="View character details">${escapeHtml(matchChar.name)}</span></div>` : ''}
+                            ${isDuplicateMode && folder.correctFolder ? `<div class="orphaned-folder-correct" title="${(globalThis.clTranslateMarkup?.("ui.correct-folder-1ce4fcde", [(escapeHtml(folder.correctFolder))]) ?? `Correct folder: ${escapeHtml(folder.correctFolder)}`)}"><i class="fa-solid fa-arrow-right"></i> ${escapeHtml(folder.correctFolder.length > 40 ? folder.correctFolder.slice(0, 37) + '...' : folder.correctFolder)}</div>` : ''}
                         </div>`;
                     }).join('')}
                 </div>
                 ${isDuplicateMode ? `
                 <div style="padding: 8px;">
-                    <button class="action-btn primary small" id="orphanedMoveAllCorrectBtn" style="width: 100%;">
+                    <button data-cl-i18n-text="ui.move-all-to-correct-folders-f369579f" class="action-btn primary small" id="orphanedMoveAllCorrectBtn" style="width: 100%;">
                         <i class="fa-solid fa-truck-moving"></i> Move All to Correct Folders
                     </button>
                 </div>` : ''}
@@ -6812,22 +6870,22 @@ async function showOrphanedFoldersModal(initialMode = 'legacy') {
                 <div class="orphaned-content-header">
                     <div class="orphaned-content-title">
                         <span id="orphanedCurrentFolder">${escapeHtml(orphanedFolders[0].name)}</span>
-                        <span class="orphaned-file-count" id="orphanedFileCount">${orphanedFolders[0].files.length} files</span>
+                        <span class="orphaned-file-count" id="orphanedFileCount">${(globalThis.clTranslateMarkup?.("ui.files-d302b2c8", [(orphanedFolders[0].files.length)]) ?? `${orphanedFolders[0].files.length} files`)}</span>
                         <span id="orphanedCurrentChar" class="orphaned-content-char"></span>
                     </div>
                     <div class="orphaned-content-actions">
-                        <button class="action-btn danger small" id="orphanedDeleteFolderBtn" title="Delete all files in this folder">
+                        <button data-cl-i18n-title="ui.delete-all-files-in-this-folder-71a1fd09" data-cl-i18n-text="ui.delete-folder-6233c772" class="action-btn danger small" id="orphanedDeleteFolderBtn" title="Delete all files in this folder">
                             <i class="fa-solid fa-folder-minus"></i> Delete Folder
                         </button>
-                        <button class="action-btn danger small" id="orphanedDeleteSelectedBtn" style="display: none;" title="Delete selected files permanently">
+                        <button data-cl-i18n-title="ui.delete-selected-files-permanently-9ebfcaee" data-cl-i18n-text="ui.delete-selected-195d8c5c" class="action-btn danger small" id="orphanedDeleteSelectedBtn" style="display: none;" title="Delete selected files permanently">
                             <i class="fa-solid fa-trash"></i> Delete Selected
                         </button>
-                        <button class="action-btn secondary small" id="orphanedClearDuplicatesBtn" title="Remove files that already exist in a unique folder">
+                        <button data-cl-i18n-text="ui.clear-duplicates-5ae779aa" data-cl-i18n-title="ui.remove-files-that-already-exist-in-cdd7fc13" class="action-btn secondary small" id="orphanedClearDuplicatesBtn" title="Remove files that already exist in a unique folder">
                             <i class="fa-solid fa-broom"></i> Clear Duplicates
                         </button>
                         <label class="orphaned-select-all">
                             <input type="checkbox" id="orphanedSelectAll">
-                            <span>Select All</span>
+                            <span data-cl-i18n-text="ui.select-all">Select All</span>
                         </label>
                     </div>
                 </div>
@@ -6837,14 +6895,14 @@ async function showOrphanedFoldersModal(initialMode = 'legacy') {
                 </div>
                 
                 <div class="orphaned-move-section" id="orphanedMoveSection" style="display: none;">
-                    <div class="orphaned-move-header">
+                    <div data-cl-i18n-text="ui.selected-image-s-to-640d8cf4 ui.move-18fbe6b8" class="orphaned-move-header">
                         <i class="fa-solid fa-truck-moving"></i>
                         Move <span id="orphanedSelectedCount">0</span> selected image(s) to:
                     </div>
                     <div class="orphaned-destination-picker">
                         <div class="orphaned-search-wrapper">
                             <i class="fa-solid fa-search"></i>
-                            <input type="search" id="orphanedDestSearch" placeholder="Search characters..." autocomplete="one-time-code">
+                            <input data-cl-i18n-placeholder="ui.search-characters" type="search" id="orphanedDestSearch" placeholder="Search characters..." autocomplete="one-time-code">
                         </div>
                         <div class="orphaned-destination-list" id="orphanedDestList">
                             ${destinationChars.map(char => {
@@ -6855,7 +6913,7 @@ async function showOrphanedFoldersModal(initialMode = 'legacy') {
                                     <div class="orphaned-dest-item" data-avatar="${escapeHtml(char.avatar)}" data-folder="${escapeHtml(uniqueFolder)}" data-name="${escapeHtml(char.name.toLowerCase())}">
                                         <img src="${getCharacterAvatarStThumbUrl(char.avatar)}" class="dest-avatar" onerror="this.src='${FALLBACK_AVATAR_SVG}'">
                                         <div class="dest-info">
-                                            <div class="dest-name"><span class="dest-name-link" data-avatar="${escapeHtml(char.avatar)}" title="View character details">${escapeHtml(char.name)}</span> ${provLabel}</div>
+                                            <div class="dest-name"><span data-cl-i18n-title="ui.view-character-details-c32c0064" class="dest-name-link" data-avatar="${escapeHtml(char.avatar)}" title="View character details">${escapeHtml(char.name)}</span> ${provLabel}</div>
                                             <div class="dest-folder">${escapeHtml(uniqueFolder)}</div>
                                         </div>
                                     </div>
@@ -6884,7 +6942,7 @@ async function showOrphanedFoldersModal(initialMode = 'legacy') {
         try { encodedFolderName = encodeURIComponent(folder.name); } catch { encodedFolderName = null; }
         
         document.getElementById('orphanedCurrentFolder').textContent = folder.name;
-        document.getElementById('orphanedFileCount').textContent = `${folder.files.length} files`;
+        document.getElementById('orphanedFileCount').textContent = (globalThis.clTranslateUi?.("ui.files-d302b2c8", { p0: (folder.files.length) }) ?? `${folder.files.length} files`);
         document.getElementById('orphanedSelectAll').checked = false;
 
         // Show matched character in content header (duplicate mode)
@@ -6892,7 +6950,7 @@ async function showOrphanedFoldersModal(initialMode = 'legacy') {
         if (charSpan) {
             const matchChar = isDuplicateMode && folder.matchingChars?.[0];
             if (matchChar) {
-                charSpan.innerHTML = `<img src="${getCharacterAvatarStThumbUrl(matchChar.avatar)}" class="orphaned-char-avatar" onerror="this.style.display='none'"><span class="orphaned-char-link" data-avatar="${escapeHtml(matchChar.avatar)}" title="View character details">${escapeHtml(matchChar.name)}</span>`;
+                charSpan.innerHTML = `<img src="${getCharacterAvatarStThumbUrl(matchChar.avatar)}" class="orphaned-char-avatar" onerror="this.style.display='none'"><span data-cl-i18n-title="ui.view-character-details-c32c0064" class="orphaned-char-link" data-avatar="${escapeHtml(matchChar.avatar)}" title="View character details">${escapeHtml(matchChar.name)}</span>`;
             } else {
                 charSpan.innerHTML = '';
             }
@@ -6917,7 +6975,7 @@ async function showOrphanedFoldersModal(initialMode = 'legacy') {
             grid.innerHTML = `
                 <div class="empty-state" style="padding: 30px; text-align: center; grid-column: 1 / -1;">
                     <i class="fa-solid fa-folder-open" style="font-size: 36px; color: var(--text-muted); margin-bottom: 10px;"></i>
-                    <p style="color: var(--text-secondary); margin: 0;">Empty folder — use <strong>Delete Folder</strong> to remove it.</p>
+                    <p data-cl-i18n-text="ui.empty-folder-use-8b20a4a4 ui.to-remove-it-050cbec1" style="color: var(--text-secondary); margin: 0;">Empty folder — use <strong data-cl-i18n-text="ui.delete-folder-6233c772">Delete Folder</strong> to remove it.</p>
                 </div>
             `;
             updateMoveSection();
@@ -7045,11 +7103,11 @@ async function showOrphanedFoldersModal(initialMode = 'legacy') {
     document.getElementById('orphanedDeleteSelectedBtn').addEventListener('click', async () => {
         if (selectedFiles.size === 0) return;
 
-        if (!confirm(`Delete ${selectedFiles.size} file(s) permanently?\n\nThis cannot be undone.`)) return;
+        if (!confirm((globalThis.clTranslateUi?.("ui.delete-file-s-permanently-this-cannot-13637261", { p0: (selectedFiles.size) }) ?? `Delete ${selectedFiles.size} file(s) permanently?\n\nThis cannot be undone.`))) return;
 
         const btn = document.getElementById('orphanedDeleteSelectedBtn');
         btn.disabled = true;
-        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Deleting...';
+        btn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.deleting-ad423c27", []) ?? "Deleting...") + "");
 
         let deleted = 0;
         let errors = 0;
@@ -7071,7 +7129,7 @@ async function showOrphanedFoldersModal(initialMode = 'legacy') {
         const folderItem = body.querySelector(`.orphaned-folder-item[data-folder="${CSS.escape(currentFolder.name)}"]`);
         if (folderItem) {
             const countEl = folderItem.querySelector('.orphaned-folder-count');
-            if (countEl) countEl.textContent = `${currentFolder.files.length} file${currentFolder.files.length !== 1 ? 's' : ''}`;
+            if (countEl) countEl.textContent = (globalThis.clTranslateUi?.("ui.files-fa2fe3b4", { p0: (currentFolder.files.length) }) ?? `${currentFolder.files.length} file${currentFolder.files.length !== 1 ? 's' : ''}`);
 
             if (currentFolder.files.length === 0) {
                 addDismissedFolder(currentFolder.name);
@@ -7086,13 +7144,13 @@ async function showOrphanedFoldersModal(initialMode = 'legacy') {
                     body.innerHTML = `
                         <div class="empty-state" style="padding: 40px; text-align: center;">
                             <i class="fa-solid fa-check-circle" style="font-size: 48px; color: var(--cl-success-bright); margin-bottom: 15px;"></i>
-                            <h4 style="color: var(--text-primary); margin: 0 0 10px 0;">All Done!</h4>
-                            <p style="color: var(--text-secondary); margin: 0;">All folder contents have been cleared.</p>
+                            <h4 data-cl-i18n-text="ui.all-done-eeae1259" style="color: var(--text-primary); margin: 0 0 10px 0;">All Done!</h4>
+                            <p data-cl-i18n-text="ui.all-folder-contents-have-been-cleared-9198c494" style="color: var(--text-secondary); margin: 0;">All folder contents have been cleared.</p>
                         </div>
                     `;
                     btn.disabled = false;
-                    btn.innerHTML = '<i class="fa-solid fa-trash"></i> Delete Selected';
-                    showToast(`Deleted ${deleted} file(s)${errors > 0 ? `, ${errors} error(s)` : ''}`, errors > 0 ? 'warning' : 'success');
+                    btn.innerHTML = ("<i class=\"fa-solid fa-trash\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.delete-selected-195d8c5c", []) ?? "Delete Selected") + "");
+                    showToast((globalThis.clTranslateUi?.("ui.deleted-file-s-844a9c9d", { p0: (deleted), p1: (errors > 0 ? `, ${errors} error(s)` : '') }) ?? `Deleted ${deleted} file(s)${errors > 0 ? `, ${errors} error(s)` : ''}`), errors > 0 ? 'warning' : 'success');
                     return;
                 }
             }
@@ -7100,8 +7158,8 @@ async function showOrphanedFoldersModal(initialMode = 'legacy') {
 
         renderFolderImages(currentFolder);
         btn.disabled = false;
-        btn.innerHTML = '<i class="fa-solid fa-trash"></i> Delete Selected';
-        showToast(`Deleted ${deleted} file(s)${errors > 0 ? `, ${errors} error(s)` : ''}`, errors > 0 ? 'warning' : 'success');
+        btn.innerHTML = ("<i class=\"fa-solid fa-trash\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.delete-selected-195d8c5c", []) ?? "Delete Selected") + "");
+        showToast((globalThis.clTranslateUi?.("ui.deleted-file-s-844a9c9d", { p0: (deleted), p1: (errors > 0 ? `, ${errors} error(s)` : '') }) ?? `Deleted ${deleted} file(s)${errors > 0 ? `, ${errors} error(s)` : ''}`), errors > 0 ? 'warning' : 'success');
     });
 
     // Delete Folder handler - deletes ALL files then attempts to remove the empty folder
@@ -7116,7 +7174,7 @@ async function showOrphanedFoldersModal(initialMode = 'legacy') {
 
         const btn = document.getElementById('orphanedDeleteFolderBtn');
         btn.disabled = true;
-        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Deleting...';
+        btn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.deleting-ad423c27", []) ?? "Deleting...") + "");
 
         let deleted = 0;
         let errors = 0;
@@ -7153,20 +7211,20 @@ async function showOrphanedFoldersModal(initialMode = 'legacy') {
                 body.innerHTML = `
                     <div class="empty-state" style="padding: 40px; text-align: center;">
                         <i class="fa-solid fa-check-circle" style="font-size: 48px; color: var(--cl-success-bright); margin-bottom: 15px;"></i>
-                        <h4 style="color: var(--text-primary); margin: 0 0 10px 0;">All Done!</h4>
-                        <p style="color: var(--text-secondary); margin: 0;">All folders have been cleaned up.</p>
+                        <h4 data-cl-i18n-text="ui.all-done-eeae1259" style="color: var(--text-primary); margin: 0 0 10px 0;">All Done!</h4>
+                        <p data-cl-i18n-text="ui.all-folders-have-been-cleaned-up-64a00d72" style="color: var(--text-secondary); margin: 0;">All folders have been cleaned up.</p>
                     </div>
                 `;
             }
         }
 
         btn.disabled = false;
-        btn.innerHTML = '<i class="fa-solid fa-folder-minus"></i> Delete Folder';
+        btn.innerHTML = ("<i class=\"fa-solid fa-folder-minus\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.delete-folder-6233c772", []) ?? "Delete Folder") + "");
 
         if (deleted > 0) {
-            showToast(`Deleted ${deleted} file(s)${errors > 0 ? `, ${errors} error(s)` : ''}. Empty folder will be hidden from future scans.`, errors > 0 ? 'warning' : 'success');
+            showToast((globalThis.clTranslateUi?.("ui.deleted-file-s-empty-folder-will-9301308b", { p0: (deleted), p1: (errors > 0 ? `, ${errors} error(s)` : '') }) ?? `Deleted ${deleted} file(s)${errors > 0 ? `, ${errors} error(s)` : ''}. Empty folder will be hidden from future scans.`), errors > 0 ? 'warning' : 'success');
         } else {
-            showToast('Folder dismissed — will be hidden from future scans.', 'success');
+            showToast((globalThis.clTranslateUi?.("ui.folder-dismissed-will-be-hidden-from-5373f86c") ?? 'Folder dismissed — will be hidden from future scans.'), 'success');
         }
     });
     
@@ -7177,9 +7235,9 @@ async function showOrphanedFoldersModal(initialMode = 'legacy') {
 
         if (isDuplicateMode) {
             // In duplicate mode, clear duplicates compares against the known correct folder
-            if (!confirm(`Clear Duplicates\n\nThis will scan ALL ${orphanedFolders.length} truncated folder(s) and remove files that already exist in the correct folder.\n\nContinue?`)) return;
+            if (!confirm((globalThis.clTranslateUi?.("ui.clear-duplicates-this-will-scan-all-348e532c", { p0: (orphanedFolders.length) }) ?? `Clear Duplicates\n\nThis will scan ALL ${orphanedFolders.length} truncated folder(s) and remove files that already exist in the correct folder.\n\nContinue?`))) return;
 
-            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Processing...';
+            btn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.processing-da2c4fcf", []) ?? "Processing...") + "");
             btn.disabled = true;
 
             let totalDeleted = 0;
@@ -7190,7 +7248,7 @@ async function showOrphanedFoldersModal(initialMode = 'legacy') {
             try {
                 for (const folder of [...orphanedFolders]) {
                     foldersProcessed++;
-                    btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Folder ${foldersProcessed}/${orphanedFolders.length}...`;
+                    btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> ${(globalThis.clTranslateMarkup?.("ui.folder-247876f8", [(foldersProcessed), (orphanedFolders.length)]) ?? `Folder ${foldersProcessed}/${orphanedFolders.length}...`)}`;
 
                     if (!folder.correctFolder) { totalKept += folder.files.length; continue; }
 
@@ -7238,10 +7296,10 @@ async function showOrphanedFoldersModal(initialMode = 'legacy') {
                 }
 
                 refreshFolderListAfterChange(body, orphanedFolders, renderFolderImages, bindFolderListClicks, isDuplicateMode, totalDeleted, foldersCleared);
-                showToast(`Cleared ${totalDeleted} duplicate(s) from ${foldersProcessed} folder(s), ${totalKept} unique file(s) remain`, totalDeleted > 0 ? 'success' : 'info');
+                showToast((globalThis.clTranslateUi?.("ui.cleared-duplicate-s-from-folder-s-4420e45f", { p0: (totalDeleted), p1: (foldersProcessed), p2: (totalKept) }) ?? `Cleared ${totalDeleted} duplicate(s) from ${foldersProcessed} folder(s), ${totalKept} unique file(s) remain`), totalDeleted > 0 ? 'success' : 'info');
             } catch (error) {
                 console.error('[ClearDuplicates] Error:', error);
-                showToast('Error clearing duplicates: ' + error.message, 'error');
+                showToast((globalThis.clTranslateUi ? globalThis.clTranslateUi?.("ui.error-clearing-duplicates-5e8ab862") + " " : ('Error clearing duplicates: ')) + error.message, 'error');
             }
             btn.innerHTML = originalHtml;
             btn.disabled = false;
@@ -7249,11 +7307,11 @@ async function showOrphanedFoldersModal(initialMode = 'legacy') {
         }
 
         // Legacy mode - original clear duplicates logic
-        if (!confirm(`Clear Duplicates\n\nThis will scan ALL ${orphanedFolders.length} orphaned folder(s) and remove any files that already exist in their matching unique folders.\n\nContinue?`)) {
+        if (!confirm((globalThis.clTranslateUi?.("ui.clear-duplicates-this-will-scan-all-3391740b", { p0: (orphanedFolders.length) }) ?? `Clear Duplicates\n\nThis will scan ALL ${orphanedFolders.length} orphaned folder(s) and remove any files that already exist in their matching unique folders.\n\nContinue?`))) {
             return;
         }
         
-        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Processing...';
+        btn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.processing-da2c4fcf", []) ?? "Processing...") + "");
         btn.disabled = true;
         
         let totalDeleted = 0;
@@ -7264,7 +7322,7 @@ async function showOrphanedFoldersModal(initialMode = 'legacy') {
         try {
             for (const folder of [...orphanedFolders]) {
                 foldersProcessed++;
-                btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Folder ${foldersProcessed}/${orphanedFolders.length}...`;
+                btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> ${(globalThis.clTranslateMarkup?.("ui.folder-247876f8", [(foldersProcessed), (orphanedFolders.length)]) ?? `Folder ${foldersProcessed}/${orphanedFolders.length}...`)}`;
                 
                 const baseName = folder.name;
                 const matchingChars = allCharacters.filter(c => c.name === baseName && getCharacterGalleryId(c));
@@ -7344,11 +7402,11 @@ async function showOrphanedFoldersModal(initialMode = 'legacy') {
             }
             
             refreshFolderListAfterChange(body, orphanedFolders, renderFolderImages, bindFolderListClicks, isDuplicateMode, totalDeleted, foldersCleared);
-            showToast(`Cleared ${totalDeleted} duplicate(s) from ${foldersProcessed} folder(s), ${totalKept} unique file(s) remain`, totalDeleted > 0 ? 'success' : 'info');
+            showToast((globalThis.clTranslateUi?.("ui.cleared-duplicate-s-from-folder-s-4420e45f", { p0: (totalDeleted), p1: (foldersProcessed), p2: (totalKept) }) ?? `Cleared ${totalDeleted} duplicate(s) from ${foldersProcessed} folder(s), ${totalKept} unique file(s) remain`), totalDeleted > 0 ? 'success' : 'info');
             
         } catch (error) {
             console.error('[ClearDuplicates] Error:', error);
-            showToast('Error clearing duplicates: ' + error.message, 'error');
+            showToast((globalThis.clTranslateUi ? globalThis.clTranslateUi?.("ui.error-clearing-duplicates-5e8ab862") + " " : ('Error clearing duplicates: ')) + error.message, 'error');
         }
         btn.innerHTML = originalHtml;
         btn.disabled = false;
@@ -7362,21 +7420,21 @@ async function showOrphanedFoldersModal(initialMode = 'legacy') {
             const totalFiles = foldersWithCorrect.reduce((sum, f) => sum + f.files.length, 0);
 
             if (foldersWithCorrect.length === 0) {
-                showToast('No folders with known correct destinations', 'info');
+                showToast((globalThis.clTranslateUi?.("ui.no-folders-with-known-correct-destinations") ?? 'No folders with known correct destinations'), 'info');
                 return;
             }
 
-            if (!confirm(`Move All to Correct Folders\n\nThis will move ${totalFiles} file(s) from ${foldersWithCorrect.length} truncated folder(s) to their correct unique folders.\n\nContinue?`)) return;
+            if (!confirm((globalThis.clTranslateUi?.("ui.move-all-to-correct-folders-this-7ffa3bfa", { p0: (totalFiles), p1: (foldersWithCorrect.length) }) ?? `Move All to Correct Folders\n\nThis will move ${totalFiles} file(s) from ${foldersWithCorrect.length} truncated folder(s) to their correct unique folders.\n\nContinue?`))) return;
 
             moveAllCorrectBtn.disabled = true;
-            moveAllCorrectBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Moving...';
+            moveAllCorrectBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.moving-ddd2683a", []) ?? "Moving...") + "");
 
             let totalMoved = 0;
             let totalErrors = 0;
 
             for (let i = 0; i < foldersWithCorrect.length; i++) {
                 const folder = foldersWithCorrect[i];
-                moveAllCorrectBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Folder ${i + 1}/${foldersWithCorrect.length}...`;
+                moveAllCorrectBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> ${(globalThis.clTranslateMarkup?.("ui.folder-247876f8", [(i + 1), (foldersWithCorrect.length)]) ?? `Folder ${i + 1}/${foldersWithCorrect.length}...`)}`;
 
                 for (const fileName of [...folder.files]) {
                     const result = await moveImageToFolder(folder.name, folder.correctFolder, fileName, true);
@@ -7398,11 +7456,11 @@ async function showOrphanedFoldersModal(initialMode = 'legacy') {
             }
 
             refreshFolderListAfterChange(body, orphanedFolders, renderFolderImages, bindFolderListClicks, isDuplicateMode, totalMoved, 0);
-            showToast(`Moved ${totalMoved} file(s)${totalErrors > 0 ? `, ${totalErrors} error(s)` : ''}`, totalErrors > 0 ? 'warning' : 'success');
+            showToast((globalThis.clTranslateUi?.("ui.moved-file-s-14b8136e", { p0: (totalMoved), p1: (totalErrors > 0 ? `, ${totalErrors} error(s)` : '') }) ?? `Moved ${totalMoved} file(s)${totalErrors > 0 ? `, ${totalErrors} error(s)` : ''}`), totalErrors > 0 ? 'warning' : 'success');
 
             if (orphanedFolders.length > 0) {
                 moveAllCorrectBtn.disabled = false;
-                moveAllCorrectBtn.innerHTML = '<i class="fa-solid fa-truck-moving"></i> Move All to Correct Folders';
+                moveAllCorrectBtn.innerHTML = ("<i class=\"fa-solid fa-truck-moving\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.move-all-to-correct-folders-f369579f", []) ?? "Move All to Correct Folders") + "");
             }
         });
     }
@@ -7438,20 +7496,20 @@ async function showOrphanedFoldersModal(initialMode = 'legacy') {
         destItem.addEventListener('click', async (e) => {
             if (e.target.closest('.dest-name-link')) return;
             if (selectedFiles.size === 0) {
-                showToast('No files selected', 'error');
+                showToast((globalThis.clTranslateUi?.("ui.no-files-selected") ?? 'No files selected'), 'error');
                 return;
             }
             
             const destFolder = destItem.dataset.folder;
             const destName = destItem.querySelector('.dest-name').textContent.trim();
             
-            if (!confirm(`Move ${selectedFiles.size} file(s) to "${destName}"?\n\nDestination folder: ${destFolder}`)) {
+            if (!confirm((globalThis.clTranslateUi?.("ui.move-file-s-to-destination-folder-5a77c15d", { p0: (selectedFiles.size), p1: (destName), p2: (destFolder) }) ?? `Move ${selectedFiles.size} file(s) to "${destName}"?\n\nDestination folder: ${destFolder}`))) {
                 return;
             }
             
             const moveBtn = destItem;
             const originalHtml = moveBtn.innerHTML;
-            moveBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Moving...';
+            moveBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.moving-ddd2683a", []) ?? "Moving...") + "");
             moveBtn.style.pointerEvents = 'none';
             
             let moved = 0;
@@ -7470,9 +7528,9 @@ async function showOrphanedFoldersModal(initialMode = 'legacy') {
             moveBtn.style.pointerEvents = '';
             
             if (errors === 0) {
-                showToast(`Moved ${moved} file(s) successfully`, 'success');
+                showToast((globalThis.clTranslateUi?.("ui.moved-file-s-successfully-17fe6673", { p0: (moved) }) ?? `Moved ${moved} file(s) successfully`), 'success');
             } else {
-                showToast(`Moved ${moved} file(s), ${errors} error(s)`, 'error');
+                showToast((globalThis.clTranslateUi?.("ui.moved-file-s-error-s-128e99e6", { p0: (moved), p1: (errors) }) ?? `Moved ${moved} file(s), ${errors} error(s)`), 'error');
             }
             
             // Refresh folder contents
@@ -7483,7 +7541,7 @@ async function showOrphanedFoldersModal(initialMode = 'legacy') {
             if (folderItem) {
                 const countEl = folderItem.querySelector('.orphaned-folder-count');
                 if (countEl) {
-                    countEl.textContent = `${updatedFiles.length} file${updatedFiles.length !== 1 ? 's' : ''}`;
+                    countEl.textContent = (globalThis.clTranslateUi?.("ui.files-fa2fe3b4", { p0: (updatedFiles.length) }) ?? `${updatedFiles.length} file${updatedFiles.length !== 1 ? 's' : ''}`);
                 }
                 
                 if (updatedFiles.length === 0) {
@@ -7498,8 +7556,8 @@ async function showOrphanedFoldersModal(initialMode = 'legacy') {
                         body.innerHTML = `
                             <div class="empty-state" style="padding: 40px; text-align: center;">
                                 <i class="fa-solid fa-check-circle" style="font-size: 48px; color: var(--cl-success-bright); margin-bottom: 15px;"></i>
-                                <h4 style="color: var(--text-primary); margin: 0 0 10px 0;">All Done!</h4>
-                                <p style="color: var(--text-secondary); margin: 0;">
+                                <h4 data-cl-i18n-text="ui.all-done-eeae1259" style="color: var(--text-primary); margin: 0 0 10px 0;">All Done!</h4>
+                                <p data-cl-i18n-text="ui.all-orphaned-folder-contents-have-been-5b075508" style="color: var(--text-secondary); margin: 0;">
                                     All orphaned folder contents have been redistributed.
                                 </p>
                             </div>
@@ -7529,9 +7587,11 @@ async function showOrphanedFoldersModal(initialMode = 'legacy') {
             body.innerHTML = `
                 <div class="empty-state" style="padding: 40px; text-align: center;">
                     <i class="fa-solid fa-check-circle" style="font-size: 48px; color: var(--cl-success-bright); margin-bottom: 15px;"></i>
-                    <h4 style="color: var(--text-primary); margin: 0 0 10px 0;">All Done!</h4>
+                    <h4 data-cl-i18n-text="ui.all-done-eeae1259" style="color: var(--text-primary); margin: 0 0 10px 0;">All Done!</h4>
                     <p style="color: var(--text-secondary); margin: 0;">
+                        ${(globalThis.clTranslateMarkup?.("ui.processed-file-s-9826d0b1", [(totalProcessed), (foldersCleared > 0 ? ` from ${foldersCleared} folder(s)` : '')]) ?? `
                         Processed ${totalProcessed} file(s)${foldersCleared > 0 ? ` from ${foldersCleared} folder(s)` : ''}.
+                    `)}
                     </p>
                 </div>
             `;
@@ -7546,9 +7606,9 @@ async function showOrphanedFoldersModal(initialMode = 'legacy') {
                             <i class="fa-solid fa-folder" style="color: ${isDuplicateMode ? 'var(--cl-error-bright)' : 'var(--cl-warning-bright)'};"></i>
                             ${escapeHtml(folder.name)}
                         </div>
-                        <div class="orphaned-folder-count">${folder.files.length} file${folder.files.length !== 1 ? 's' : ''}</div>
-                        ${matchChar ? `<div class="orphaned-folder-char"><img src="${getCharacterAvatarStThumbUrl(matchChar.avatar)}" class="orphaned-char-avatar" onerror="this.style.display='none'"><span class="orphaned-char-link" data-avatar="${escapeHtml(matchChar.avatar)}" title="View character details">${escapeHtml(matchChar.name)}</span></div>` : ''}
-                        ${isDuplicateMode && folder.correctFolder ? `<div class="orphaned-folder-correct" title="Correct folder: ${escapeHtml(folder.correctFolder)}"><i class="fa-solid fa-arrow-right"></i> ${escapeHtml(folder.correctFolder.length > 40 ? folder.correctFolder.slice(0, 37) + '...' : folder.correctFolder)}</div>` : ''}
+                        <div class="orphaned-folder-count">${(globalThis.clTranslateMarkup?.("ui.files-fa2fe3b4", [(folder.files.length)]) ?? `${folder.files.length} file${folder.files.length !== 1 ? 's' : ''}`)}</div>
+                        ${matchChar ? `<div class="orphaned-folder-char"><img src="${getCharacterAvatarStThumbUrl(matchChar.avatar)}" class="orphaned-char-avatar" onerror="this.style.display='none'"><span data-cl-i18n-title="ui.view-character-details-c32c0064" class="orphaned-char-link" data-avatar="${escapeHtml(matchChar.avatar)}" title="View character details">${escapeHtml(matchChar.name)}</span></div>` : ''}
+                        ${isDuplicateMode && folder.correctFolder ? `<div class="orphaned-folder-correct" title="${(globalThis.clTranslateMarkup?.("ui.correct-folder-1ce4fcde", [(escapeHtml(folder.correctFolder))]) ?? `Correct folder: ${escapeHtml(folder.correctFolder)}`)}"><i class="fa-solid fa-arrow-right"></i> ${escapeHtml(folder.correctFolder.length > 40 ? folder.correctFolder.slice(0, 37) + '...' : folder.correctFolder)}</div>` : ''}
                     </div>`;
                 }).join('');
                 bindFolderListClicks();
@@ -8309,7 +8369,7 @@ async function handleGalleryFolderRename(char, oldName, newName, galleryId) {
         debugLog(`[GalleryRename] Complete: ${result.moved} moved, ${result.errors} errors`);
         
         if (result.moved > 0) {
-            showToast(`Gallery folder renamed: ${result.moved} files moved`, 'success');
+            showToast((globalThis.clTranslateUi?.("ui.gallery-folder-renamed-files-moved-af6e4614", { p0: (result.moved) }) ?? `Gallery folder renamed: ${result.moved} files moved`), 'success');
         }
         
     } catch (error) {
@@ -8338,7 +8398,7 @@ function setupEmbeddedUI() {
         const backBtn = document.createElement('button');
         backBtn.id = 'embeddedBackBtn';
         backBtn.className = 'glass-btn icon-only embedded-back-btn';
-        backBtn.title = 'Back to Chat';
+        backBtn.title = (globalThis.clTranslateUi?.("ui.back-to-chat-f6c0ea7c") ?? 'Back to Chat');
         backBtn.innerHTML = '<i class="fa-solid fa-arrow-left"></i>';
         if (embeddedShowTopBar) backBtn.style.display = 'none';
         backBtn.addEventListener('click', () => closeEmbeddedPanel());
@@ -8366,7 +8426,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     // Load settings first to ensure defaults are available
-    await loadGallerySettings();
+    await Promise.all([loadGallerySettings(), initializeLanguage().catch(error => {
+        console.warn('[Character Library] Could not initialize interface localization:', error);
+    })]);
 
     // Run once at boot on any settings-load path; idempotent (renamed keys are gone, so re-runs no-op).
     migrateSettings();
@@ -8696,10 +8758,10 @@ async function _savePresetOverwrite(idx) {
     const p = _savePresetPresets[idx];
     if (!p) return;
     const ok = await showConfirm({
-        title: 'Overwrite preset?',
-        message: `Replace the saved prompt in "${p.name}"?`,
-        confirmLabel: 'Overwrite',
-        cancelLabel: 'Cancel',
+        title: (globalThis.clTranslateUi?.("ui.overwrite-preset-e3bc0c4c") ?? 'Overwrite preset?'),
+        message: (globalThis.clTranslateUi?.("ui.replace-the-saved-prompt-in-d23cd060", { p0: (p.name) }) ?? `Replace the saved prompt in "${p.name}"?`),
+        confirmLabel: (globalThis.clTranslateUi?.("ui.overwrite-62c5a13c") ?? 'Overwrite'),
+        cancelLabel: (globalThis.clTranslateUi?.("ui.cancel") ?? 'Cancel'),
         danger: true,
     });
     if (ok) _resolveSavePreset({ name: p.name, overwriteIndex: idx });
@@ -8756,7 +8818,7 @@ function _filterSavePresetList() {
         rowSel: '.preset-picker-row',
         nameOf: (row) => row.querySelector('.preset-picker-name')?.textContent,
         createRowClass: 'preset-picker-create-row',
-        createRowHtml: (q) => `<i class="fa-solid fa-plus preset-picker-create-icon"></i><span>Create <strong>${escapeHtml(q)}</strong></span>`,
+        createRowHtml: (q) => `<i class="fa-solid fa-plus preset-picker-create-icon"></i><span data-cl-i18n-text="ui.create-06c35960">Create <strong>${escapeHtml(q)}</strong></span>`,
         onCreate: _savePresetCommit,
     });
 }
@@ -8765,7 +8827,7 @@ function _renderSavePresetList() {
     const list = document.getElementById('savePresetPickerList');
     if (!list) return;
     list.innerHTML = _savePresetPresets.map((p, i) =>
-        `<div class="preset-picker-row" data-idx="${i}"><i class="fa-solid fa-pen-to-square preset-picker-row-icon"></i><span class="preset-picker-name">${escapeHtml(p.name || '')}</span><span class="preset-picker-row-hint">overwrite</span></div>`
+        `<div class="preset-picker-row" data-idx="${i}"><i class="fa-solid fa-pen-to-square preset-picker-row-icon"></i><span class="preset-picker-name">${escapeHtml(p.name || '')}</span><span data-cl-i18n-text="ui.overwrite-c40d09bd" class="preset-picker-row-hint">overwrite</span></div>`
     ).join('');
     _filterSavePresetList();
 }
@@ -8788,7 +8850,7 @@ function savePresetPicker(title, presets) {
                     <div class="cl-modal-body" style="padding: 0;">
                         <div class="preset-picker-search-wrap">
                             <i class="fa-solid fa-tag preset-picker-search-icon"></i>
-                            <input type="search" id="savePresetPickerInput" class="cl-input preset-picker-search" placeholder="Name a new preset, or pick one to overwrite..." maxlength="100" autocomplete="one-time-code">
+                            <input data-cl-i18n-placeholder="ui.name-a-new-preset-or-pick-0384830e" type="search" id="savePresetPickerInput" class="cl-input preset-picker-search" placeholder="Name a new preset, or pick one to overwrite..." maxlength="100" autocomplete="one-time-code">
                         </div>
                         <div id="savePresetPickerList" class="preset-picker-list"></div>
                     </div>
@@ -8805,7 +8867,7 @@ function savePresetPicker(title, presets) {
             });
             window.registerOverlay({ id: 'savePresetPickerOverlay', tier: 0, close: () => _resolveSavePreset(null), visible: (el) => el.classList.contains('visible') });
         }
-        overlay.querySelector('#savePresetPickerTitle').innerHTML = `<i class="fa-solid fa-floppy-disk"></i> ${escapeHtml(title || 'Save preset')}`;
+        overlay.querySelector('#savePresetPickerTitle').innerHTML = `<i class="fa-solid fa-floppy-disk"></i> ${escapeHtml(title || (globalThis.clTranslateUi?.("ui.save-preset-ea8aa874") ?? 'Save preset'))}`;
         const input = overlay.querySelector('#savePresetPickerInput');
         input.value = '';
         _renderSavePresetList();
@@ -8824,13 +8886,13 @@ async function loadCharInMain(charOrAvatar, newChat = false) {
 
         // newChat runs ST-side via index.js: the active-char state + slash executor live in ST's window.
         window.parent.postMessage({ source: 'character-library', type: 'cl-open-character', avatar, newChat }, window.location.origin);
-        showToast(`Loading ${charObj?.name || avatar}...`, 'success');
+        showToast((globalThis.clTranslateUi?.("ui.loading-79e2e713", { p0: (charObj?.name || avatar) }) ?? `Loading ${charObj?.name || avatar}...`), 'success');
         return true;
     }
 
     const host = getHostWindow();
     if (!host) {
-        showToast("Main window disconnected", "error");
+        showToast((globalThis.clTranslateUi?.("ui.main-window-disconnected") ?? "Main window disconnected"), "error");
         return false;
     }
 
@@ -8864,14 +8926,14 @@ async function loadCharInMain(charOrAvatar, newChat = false) {
         
         if (!targetChar) {
             console.warn(`Character "${avatar}" not found in main window's loaded list.`);
-            showToast(`Character file "${avatar}" not found`, "error");
+            showToast((globalThis.clTranslateUi?.("ui.character-file-not-found-bc7d0c15", { p0: (avatar) }) ?? `Character file "${avatar}" not found`), "error");
             return false;
         } else {
              debugLog("Found character in main list at index", characterIndex, ":", targetChar);
         }
 
         // Show toast immediately before attempting to load
-        showToast(`Loading ${charName || avatar}...`, "success");
+        showToast((globalThis.clTranslateUi?.("ui.loading-79e2e713", { p0: (charName || avatar) }) ?? `Loading ${charName || avatar}...`), "success");
 
         // Helper: Timeout wrapper for promises
         const withTimeout = (promise, ms = 2000) => {
@@ -8960,21 +9022,21 @@ async function loadCharInMain(charOrAvatar, newChat = false) {
               const safeName = charName.replace(/"/g, '\\"');
               debugLog("Falling back to Slash Command (Unique Name)");
               context.executeSlashCommandsWithOptions(`/go "${safeName}"`, { displayCommand: false, showOutput: true });
-              showToast(`Loaded ${charName} (Slash Command)`, "success");
+              showToast((globalThis.clTranslateUi?.("ui.loaded-slash-command-38e87d03", { p0: (charName) }) ?? `Loaded ${charName} (Slash Command)`), "success");
               return true;
         }
         
         if (isDuplicateName) {
-             showToast(`Duplicate name "${charName}" and exact file load failed.`, "error");
+             showToast((globalThis.clTranslateUi?.("ui.duplicate-name-and-exact-file-load-cb7ac0af", { p0: (charName) }) ?? `Duplicate name "${charName}" and exact file load failed.`), "error");
              return false;
         }
         
         console.warn("All load methods failed.");
-        showToast("Could not trigger load. Try clicking manually in the main list.", "error");
+        showToast((globalThis.clTranslateUi?.("ui.could-not-trigger-load-try-clicking-939e47fe") ?? "Could not trigger load. Try clicking manually in the main list."), "error");
         return false;
     } catch (e) {
         console.error("Access to opener failed:", e);
-        showToast("Error communicating with main window", "error");
+        showToast((globalThis.clTranslateUi?.("ui.error-communicating-with-main-window-5d6b1495") ?? "Error communicating with main window"), "error");
         return false;
     }
 }
@@ -9042,7 +9104,7 @@ async function fetchCharacters(forceRefresh = false) {
 
     } catch (error) {
         console.error("Failed to fetch characters:", error);
-        document.getElementById('loading').textContent = 'Error: ' + error.message;
+        document.getElementById('loading').textContent = (globalThis.clTranslateUi ? globalThis.clTranslateUi?.("ui.error-8fd3a900") + " " : ('Error: ')) + error.message;
     }
 }
 
@@ -9517,8 +9579,8 @@ function applyTagLogicButtonState(btn, mode, label) {
     const modeLabel = mode === 'any' ? 'Any' : 'All';
     btn.querySelector('span').textContent = `${label} ${modeLabel}`;
     btn.title = mode === 'any'
-        ? `${label} Any (OR): click to switch to All (AND)`
-        : `${label} All (AND): click to switch to Any (OR)`;
+        ? (globalThis.clTranslateUi?.("ui.any-or-click-to-switch-to-1f9ad9c8", { p0: (label) }) ?? `${label} Any (OR): click to switch to All (AND)`)
+        : (globalThis.clTranslateUi?.("ui.all-and-click-to-switch-to-36da4090", { p0: (label) }) ?? `${label} All (AND): click to switch to Any (OR)`);
 }
 
 function updateTagLogicRowVisibility() {
@@ -9677,15 +9739,15 @@ function updateTagStateButton(btn, state) {
     if (state === 'include') {
         btn.innerHTML = '<i class="fa-solid fa-check"></i>';
         btn.className = 'tag-state-btn state-include';
-        btn.title = 'Included - click to exclude';
+        btn.title = (globalThis.clTranslateUi?.("ui.included-click-to-exclude-7f1c0417") ?? 'Included - click to exclude');
     } else if (state === 'exclude') {
         btn.innerHTML = '<i class="fa-solid fa-minus"></i>';
         btn.className = 'tag-state-btn state-exclude';
-        btn.title = 'Excluded - click to clear';
+        btn.title = (globalThis.clTranslateUi?.("ui.excluded-click-to-clear-9af2a15c") ?? 'Excluded - click to clear');
     } else {
         btn.innerHTML = '';
         btn.className = 'tag-state-btn state-neutral';
-        btn.title = 'Neutral - click to include';
+        btn.title = (globalThis.clTranslateUi?.("ui.neutral-click-to-include-4a481dc2") ?? 'Neutral - click to include');
     }
 }
 
@@ -9709,7 +9771,7 @@ function updateTagFilterButtonIndicator() {
         indicator = ` (${parts.join('/')})`;
     }
     
-    tagLabel.textContent = `Tags${indicator}`;
+    tagLabel.textContent = (globalThis.clTranslateUi?.("ui.tags-56c65101", { p0: (indicator) }) ?? `Tags${indicator}`);
 }
 
 /**
@@ -9797,10 +9859,10 @@ function updatePlaylistFilterLabel() {
     if (!label) return;
     if (activePlaylistFilter) {
         const pl = window.playlistsGetPlaylist?.(activePlaylistFilter);
-        label.textContent = pl ? pl.name : 'Playlists';
+        label.textContent = pl ? pl.name : (globalThis.clTranslateUi?.("ui.playlists") ?? 'Playlists');
         label.closest('.playlist-filter-btn')?.classList.add('active');
     } else {
-        label.textContent = 'Playlists';
+        label.textContent = (globalThis.clTranslateUi?.("ui.playlists") ?? 'Playlists');
         label.closest('.playlist-filter-btn')?.classList.remove('active');
     }
 }
@@ -9818,7 +9880,7 @@ function populatePlaylistDropdown() {
 
     let html = `<div class="pl-filter-item ${!activePlaylistFilter ? 'active' : ''}" data-uid="">
         <i class="fa-solid fa-users"></i>
-        <span class="pl-filter-name">All Characters</span>
+        <span data-cl-i18n-text="ui.all-characters" class="pl-filter-name">All Characters</span>
     </div>`;
 
     if (playlists.length) {
@@ -9853,9 +9915,9 @@ function renderSidebarPlaylists(avatar) {
         const icon = pl.icon
             ? `<i class="pl-chip-icon ${escapeHtml(pl.icon)}"${iconColor}></i>`
             : '';
-        const removeBtn = pl.virtual ? '' : `<button class="pl-chip-remove" title="Remove from playlist" aria-label="Remove from playlist"><i class="fa-solid fa-xmark"></i></button>`;
+        const removeBtn = pl.virtual ? '' : `<button data-cl-i18n-title="ui.remove-from-playlist-cad8cf6b" data-cl-i18n-aria-label="ui.remove-from-playlist-cad8cf6b" class="pl-chip-remove" title="Remove from playlist" aria-label="Remove from playlist"><i class="fa-solid fa-xmark"></i></button>`;
         return `<span class="pl-chip" data-uid="${escapeHtml(pl.uid)}">${icon}${escapeHtml(pl.name)}${removeBtn}</span>`;
-    }).join('') + '<button class="pl-chip pl-chip-add" title="Add to playlist"><i class="fa-solid fa-plus"></i></button>';
+    }).join('') + "<button data-cl-i18n-title=\"ui.add-to-playlist\" class=\"pl-chip pl-chip-add\" title=\"Add to playlist\"><i class=\"fa-solid fa-plus\"></i></button>";
 
     container.onclick = (e) => {
         if (qualityEditorReadOnly()) return;
@@ -9951,26 +10013,26 @@ function renderGrid(chars) {
         if (libraryEmpty) {
             renderEmptyState(grid, {
                 icon: 'fa-solid fa-user-plus',
-                title: 'Your library is empty',
-                hint: 'Import a character card to get started. Drop a PNG anywhere on this page, paste a URL, or use the Import button.',
-                actionLabel: 'Import a character',
+                title: (globalThis.clTranslateUi?.("ui.your-library-is-empty-c79e9b13") ?? "Your library is empty"),
+                hint: (globalThis.clTranslateUi?.("ui.import-a-character-card-to-get-78dfbaf0") ?? "Import a character card to get started. Drop a PNG anywhere on this page, paste a URL, or use the Import button."),
+                actionLabel: (globalThis.clTranslateUi?.("ui.import-a-character-f530fca9") ?? "Import a character"),
                 actionIcon: 'fa-solid fa-plus',
                 onAction: () => document.getElementById('importBtn')?.click(),
-                desktopText: 'No characters found',
+                desktopText: (globalThis.clTranslateUi?.("ui.no-characters-found-2") ?? "No characters found"),
             });
         } else {
             renderEmptyState(grid, {
                 icon: 'fa-solid fa-ghost',
-                title: 'No characters match',
-                hint: 'Try clearing your filters or adjusting the search. Tag and creator filters may be too narrow.',
-                actionLabel: 'Clear filters',
+                title: (globalThis.clTranslateUi?.("ui.no-characters-match-0d476bda") ?? "No characters match"),
+                hint: (globalThis.clTranslateUi?.("ui.try-clearing-your-filters-or-adjusting-a0be4c26") ?? "Try clearing your filters or adjusting the search. Tag and creator filters may be too narrow."),
+                actionLabel: (globalThis.clTranslateUi?.("ui.clear-filters-e465eeca") ?? "Clear filters"),
                 actionIcon: 'fa-solid fa-xmark',
                 onAction: () => {
                     const searchInput = document.getElementById('searchInput');
                     if (searchInput) { searchInput.value = ''; searchInput.dispatchEvent(new Event('input', { bubbles: true })); }
                     if (typeof clearAllAdvFilters === 'function') clearAllAdvFilters();
                 },
-                desktopText: 'No characters found',
+                desktopText: (globalThis.clTranslateUi?.("ui.no-characters-found-2") ?? "No characters found"),
             });
         }
         grid.style.minHeight = '';
@@ -10616,7 +10678,7 @@ function resetTabScrollPositions() {
 // If unique gallery folders are enabled, we use the unique folder name
 async function fetchCharacterImages(charOrName) {
     const grid = document.getElementById('spritesGrid');
-    grid.innerHTML = '<div class="cl-spinner-inline"><i class="fa-solid fa-spinner fa-spin"></i> Loading media...</div>';
+    grid.innerHTML = "<div data-cl-i18n-text=\"ui.loading-media-479d8d56\" class=\"cl-spinner-inline\"><i class=\"fa-solid fa-spinner fa-spin\"></i> Loading media...</div>";
     
     // Determine the folder name to use
     let folderName;
@@ -10913,7 +10975,7 @@ function renderGalleryImages(files, folderName) {
     grid.className = 'gallery-media-container';
     
     if (!files || files.length === 0) {
-        renderSimpleEmpty(grid, 'No media found.');
+        renderSimpleEmpty(grid, (globalThis.clTranslateUi?.("ui.no-media-found-ea8689a2") ?? "No media found."));
         return;
     }
 
@@ -10949,7 +11011,7 @@ function renderGalleryImages(files, folderName) {
         const titleEl = document.createElement('div');
         titleEl.className = 'gallery-section-title';
         if (shouldCollapse) titleEl.classList.add('collapsible');
-        titleEl.innerHTML = `<i class="fa-solid fa-music"></i> Audio Files (${audioFiles.length})${shouldCollapse ? '<i class="fa-solid fa-chevron-down audio-collapse-icon"></i>' : ''}`;
+        titleEl.innerHTML = `<i class="fa-solid fa-music"></i> ${(globalThis.clTranslateMarkup?.("ui.audio-files-279da604", [(audioFiles.length), (shouldCollapse ? '<i class="fa-solid fa-chevron-down audio-collapse-icon"></i>' : '')]) ?? `Audio Files (${audioFiles.length})${shouldCollapse ? '<i class="fa-solid fa-chevron-down audio-collapse-icon"></i>' : ''}`)}`;
         audioSection.appendChild(titleEl);
         
         const audioGrid = document.createElement('div');
@@ -10973,7 +11035,7 @@ function renderGalleryImages(files, folderName) {
                 </div>
                 <div class="audio-item-info">
                     <div class="audio-item-name" title="${escapeHtml(fileName)}">${escapeHtml(fileName)}</div>
-                    <audio controls class="audio-player" preload="metadata">
+                    <audio data-cl-i18n-text="ui.your-browser-does-not-support-audio-4f2f50c6" controls class="audio-player" preload="metadata">
                         <source src="${audioUrl}" type="audio/${fileName.split('.').pop().toLowerCase()}">
                         Your browser does not support audio playback.
                     </audio>
@@ -11044,7 +11106,7 @@ function renderGalleryImages(files, folderName) {
     
     // Show empty state if no media at all
     if (imageFiles.length === 0 && videoFiles.length === 0 && audioFiles.length === 0) {
-        renderSimpleEmpty(grid, 'No media found.');
+        renderSimpleEmpty(grid, (globalThis.clTranslateUi?.("ui.no-media-found-ea8689a2") ?? "No media found."));
     }
 }
 
@@ -11117,7 +11179,7 @@ function _createGalleryPagination() {
 
     const prevBtn = document.createElement('button');
     prevBtn.className = 'gallery-page-btn gallery-page-prev';
-    prevBtn.title = 'Previous page';
+    prevBtn.title = (globalThis.clTranslateUi?.("ui.previous-page-de5dcbb5") ?? 'Previous page');
     prevBtn.innerHTML = '<i class="fa-solid fa-chevron-left"></i>';
     prevBtn.addEventListener('click', () => {
         if (_galleryState && _galleryState.currentPage > 0) {
@@ -11153,7 +11215,7 @@ function _createGalleryPagination() {
 
     const nextBtn = document.createElement('button');
     nextBtn.className = 'gallery-page-btn gallery-page-next';
-    nextBtn.title = 'Next page';
+    nextBtn.title = (globalThis.clTranslateUi?.("ui.next-page-b617c5aa") ?? 'Next page');
     nextBtn.innerHTML = '<i class="fa-solid fa-chevron-right"></i>';
     nextBtn.addEventListener('click', () => {
         if (_galleryState) {
@@ -11319,7 +11381,7 @@ async function updateLegacyFolderButton(char) {
             countSpan.textContent = legacyInfo.files.length;
         }
         btn.classList.remove('hidden');
-        btn.title = `${legacyInfo.files.length} image${legacyInfo.files.length > 1 ? 's' : ''} in legacy folder "${legacyInfo.legacyFolder}" - Click to migrate`;
+        btn.title = (globalThis.clTranslateUi?.("ui.images-in-legacy-folder-click-to-9c986699", { p0: (legacyInfo.files.length), p1: (legacyInfo.legacyFolder) }) ?? `${legacyInfo.files.length} image${legacyInfo.files.length > 1 ? 's' : ''} in legacy folder "${legacyInfo.legacyFolder}" - Click to migrate`);
     }
 }
 
@@ -11331,7 +11393,7 @@ async function showLegacyFolderModal(char) {
     const legacyInfo = await checkLegacyFolder(char);
     
     if (!legacyInfo.hasLegacy) {
-        showToast('No legacy images found', 'info');
+        showToast((globalThis.clTranslateUi?.("ui.no-legacy-images-found") ?? 'No legacy images found'), 'info');
         return;
     }
     
@@ -11345,7 +11407,7 @@ async function showLegacyFolderModal(char) {
     modal.innerHTML = `
         <div class="confirm-modal-content" style="max-width: calc(800px * var(--modal-scale, 1)); max-height: calc(90vh * var(--modal-scale, 1));">
             <div class="confirm-modal-header" style="background: linear-gradient(135deg, rgba(var(--accent-rgb), 0.2) 0%, rgba(52, 120, 200, 0.2) 100%);">
-                <h3>
+                <h3 data-cl-i18n-text="ui.legacy-folder-migration-ff714574">
                     <i class="fa-solid fa-folder-tree" style="color: var(--accent);"></i>
                     Legacy Folder Migration
                 </h3>
@@ -11355,9 +11417,9 @@ async function showLegacyFolderModal(char) {
                 <div style="margin-bottom: 15px; padding: 12px; background: rgba(var(--accent-rgb), 0.1); border-radius: var(--radius-lg); border: 1px solid rgba(var(--accent-rgb), 0.3);">
                     <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 8px;">
                         <i class="fa-solid fa-info-circle" style="color: var(--accent);"></i>
-                        <strong style="color: var(--text-primary);">Images in Old Folder Format</strong>
+                        <strong data-cl-i18n-text="ui.images-in-old-folder-format-006d446f" style="color: var(--text-primary);">Images in Old Folder Format</strong>
                     </div>
-                    <p style="margin: 0; color: var(--text-secondary); font-size: 13px;">
+                    <p data-cl-i18n-text="ui.these-images-are-stored-in-the-fc1c16a6 ui.select-images-to-move-to-the-7e17fc16" style="margin: 0; color: var(--text-secondary); font-size: 13px;">
                         These images are stored in the legacy folder <code style="background: rgba(0,0,0,0.3); padding: 2px 6px; border-radius: var(--radius-sm);">${escapeHtml(legacyInfo.legacyFolder)}</code>. 
                         Select images to move to the new unique folder <code style="background: rgba(0,0,0,0.3); padding: 2px 6px; border-radius: var(--radius-sm);">${escapeHtml(legacyInfo.currentFolder)}</code>.
                     </p>
@@ -11366,10 +11428,10 @@ async function showLegacyFolderModal(char) {
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
                     <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; color: var(--text-primary);">
                         <input type="checkbox" id="legacySelectAll" style="accent-color: var(--accent);">
-                        <span>Select All (<span id="legacySelectedCount">0</span>/${legacyInfo.files.length})</span>
+                        <span data-cl-i18n-text="ui.select-all-3bc7c30b">Select All (<span id="legacySelectedCount">0</span>/${legacyInfo.files.length})</span>
                     </label>
                     <div style="display: flex; gap: 8px;">
-                        <button class="action-btn secondary small" id="legacyRefreshBtn" title="Refresh file list">
+                        <button data-cl-i18n-title="ui.refresh-file-list-ec69f5ea" class="action-btn secondary small" id="legacyRefreshBtn" title="Refresh file list">
                             <i class="fa-solid fa-sync"></i>
                         </button>
                     </div>
@@ -11393,10 +11455,10 @@ async function showLegacyFolderModal(char) {
                 </div>
             </div>
             <div class="confirm-modal-footer" style="display: flex; gap: 10px; justify-content: flex-end;">
-                <button class="action-btn secondary" id="cancelLegacyBtn">
+                <button data-cl-i18n-text="ui.cancel" class="action-btn secondary" id="cancelLegacyBtn">
                     <i class="fa-solid fa-xmark"></i> Cancel
                 </button>
-                <button class="action-btn primary" id="moveSelectedLegacyBtn" disabled>
+                <button data-cl-i18n-text="ui.move-selected-d1a24bef" class="action-btn primary" id="moveSelectedLegacyBtn" disabled>
                     <i class="fa-solid fa-arrow-right"></i> Move Selected
                 </button>
             </div>
@@ -11479,14 +11541,14 @@ async function showLegacyFolderModal(char) {
             .map(cb => cb.dataset.filename);
         
         if (selectedFiles.length === 0) {
-            showToast('No files selected', 'info');
+            showToast((globalThis.clTranslateUi?.("ui.no-files-selected") ?? 'No files selected'), 'info');
             return;
         }
         
         const moveBtn = modal.querySelector('#moveSelectedLegacyBtn');
         const originalHtml = moveBtn.innerHTML;
         moveBtn.disabled = true;
-        moveBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Moving...';
+        moveBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.moving-ddd2683a", []) ?? "Moving...") + "");
         
         let successCount = 0;
         let errorCount = 0;
@@ -11513,7 +11575,7 @@ async function showLegacyFolderModal(char) {
         closeModal();
         
         if (successCount > 0) {
-            showToast(`Moved ${successCount} image${successCount > 1 ? 's' : ''} to unique folder`, 'success');
+            showToast((globalThis.clTranslateUi?.("ui.images-moved-to-the-unique-folder-45c5671d", { p0: (successCount) }) ?? `Moved ${successCount} image${successCount > 1 ? 's' : ''} to unique folder`), 'success');
             // Refresh gallery view
             fetchCharacterImages(char);
             // Update legacy button
@@ -11521,7 +11583,7 @@ async function showLegacyFolderModal(char) {
         }
         
         if (errorCount > 0) {
-            showToast(`Failed to move ${errorCount} image${errorCount > 1 ? 's' : ''}`, 'error');
+            showToast((globalThis.clTranslateUi?.("ui.images-that-could-not-be-moved-dbc5cc13", { p0: (errorCount) }) ?? `Failed to move ${errorCount} image${errorCount > 1 ? 's' : ''}`), 'error');
         }
     });
 }
@@ -11598,10 +11660,10 @@ function isCharModalDirty() {
 
 function confirmDiscardCharModalEdits() {
     return showConfirm({
-        title: 'Discard unsaved edits?',
-        message: `You have unsaved changes to ${getCharacterName(activeChar) || 'this character'}. Discard them?`,
-        confirmLabel: 'Discard',
-        cancelLabel: 'Keep Editing',
+        title: (globalThis.clTranslateUi?.("ui.discard-unsaved-edits-fa143535") ?? 'Discard unsaved edits?'),
+        message: (globalThis.clTranslateUi?.("ui.you-have-unsaved-changes-to-discard-098e3979", { p0: (getCharacterName(activeChar) || 'this character') }) ?? `You have unsaved changes to ${getCharacterName(activeChar) || 'this character'}. Discard them?`),
+        confirmLabel: (globalThis.clTranslateUi?.("ui.discard-821f1d6a") ?? 'Discard'),
+        cancelLabel: (globalThis.clTranslateUi?.("ui.keep-editing-1095ba9b") ?? 'Keep Editing'),
         danger: true,
     });
 }
@@ -11711,10 +11773,10 @@ async function openModal(char, { navList } = {}) {
             if (status.hasOverride) {
                 const overrideType = status.isEnabled ? 'ENABLED' : 'DISABLED';
                 const globalStatus = status.globalEnabled ? 'enabled' : 'disabled';
-                localizeToggleLabel.title = `Override: ${overrideType} for this character (global is ${globalStatus})`;
+                localizeToggleLabel.title = (globalThis.clTranslateUi?.("ui.override-for-this-character-global-is-f9bbe9e3", { p0: (overrideType), p1: (globalStatus) }) ?? `Override: ${overrideType} for this character (global is ${globalStatus})`);
             } else {
                 const globalStatus = status.globalEnabled ? 'enabled' : 'disabled';
-                localizeToggleLabel.title = `Using global setting (${globalStatus})`;
+                localizeToggleLabel.title = (globalThis.clTranslateUi?.("ui.using-global-setting-11a454af", { p0: (globalStatus) }) ?? `Using global setting (${globalStatus})`);
             }
         }
     }
@@ -12023,8 +12085,8 @@ function setPaneLoadingState(paneId, state, errorMsg) {
     }
     pane.classList.add('pane-loading');
     loader.innerHTML = state === 'error'
-        ? `<i class="fa-solid fa-triangle-exclamation"></i><span>${errorMsg || 'Failed to load character details. Check your connection to SillyTavern.'}</span>`
-        : '<i class="fa-solid fa-spinner fa-spin"></i><span>Loading card data...</span>';
+        ? `<i class="fa-solid fa-triangle-exclamation"></i><span>${errorMsg || (globalThis.clTranslateMarkup?.("ui.failed-to-load-character-details-d816752f", []) ?? 'Failed to load character details. Check your connection to SillyTavern.')}</span>`
+        : "<i class=\"fa-solid fa-spinner fa-spin\"></i><span data-cl-i18n-text=\"ui.loading-card-data-70af846d\">Loading card data...</span>";
 }
 
 /** Edit-tab cover: while shown the form is hidden so a slim card cant be saved empty. */
@@ -12173,12 +12235,12 @@ function handlePendingAvatarSelected(file) {
     if (qualityEditorReadOnly()) return;
     if (!file || !activeChar) return;
     if (!/^image\/(png|jpe?g|webp)$/i.test(file.type)) {
-        showToast('Unsupported image type. Use PNG, JPEG, or WebP.', 'error');
+        showToast((globalThis.clTranslateUi?.("ui.unsupported-image-type-use-png-jpeg-or") ?? 'Unsupported image type. Use PNG, JPEG, or WebP.'), 'error');
         return;
     }
     const MAX_BYTES = 10 * 1024 * 1024; // 10 MB
     if (file.size > MAX_BYTES) {
-        showToast('Image too large (max 10 MB).', 'error');
+        showToast((globalThis.clTranslateUi?.("ui.image-too-large-max-10-mb-fcfb06f9") ?? 'Image too large (max 10 MB).'), 'error');
         return;
     }
     if (pendingAvatarPreviewUrl) {
@@ -12290,87 +12352,87 @@ function populateInfoTab(char) {
     
     // Section: Identity
     html += `<div class="info-section">
-        <div class="info-section-title"><i class="fa-solid fa-user"></i> Identity</div>
+        <div data-cl-i18n-text="ui.identity-b962a78b" class="info-section-title"><i class="fa-solid fa-user"></i> Identity</div>
         <div class="info-row">
-            <span class="info-label">Card Name</span>
+            <span data-cl-i18n-text="ui.card-name-1d2edf08" class="info-label">Card Name</span>
             <span class="info-value">${escapeHtml(charName)}</span>
         </div>
         <div class="info-row">
-            <span class="info-label">Listing Name</span>
-            <span class="info-value">${listingName ? escapeHtml(listingName) : '<span style="color: var(--text-faint);">(none)</span>'}</span>
+            <span data-cl-i18n-text="ui.listing-name" class="info-label">Listing Name</span>
+            <span class="info-value">${listingName ? escapeHtml(listingName) : "<span data-cl-i18n-text=\"ui.none-7500338c\" style=\"color: var(--text-faint);\">(none)</span>"}</span>
         </div>
         <div class="info-row">
-            <span class="info-label">Creator</span>
+            <span data-cl-i18n-text="ui.creator" class="info-label">Creator</span>
             <span class="info-value">${escapeHtml(String(char.creator || char.data?.creator || '(not set)'))}</span>
         </div>
         <div class="info-row">
-            <span class="info-label">Version</span>
+            <span data-cl-i18n-text="ui.version-e9659d14" class="info-label">Version</span>
             <span class="info-value">${escapeHtml(String(char.character_version || char.data?.character_version || '(not set)'))}</span>
         </div>
         <div class="info-row">
-            <span class="info-label">Favorite</span>
-            <span class="info-value">${isFavorite ? '<i class="fa-solid fa-star" style="color: gold;"></i> Yes' : 'No'}</span>
+            <span data-cl-i18n-text="ui.favorite" class="info-label">Favorite</span>
+            <span class="info-value">${isFavorite ? ("<i class=\"fa-solid fa-star\" style=\"color: gold;\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.yes", []) ?? "Yes") + "") : (globalThis.clTranslateMarkup?.("ui.no", []) ?? 'No')}</span>
         </div>
     </div>`;
     
     // Section: Files & Paths
     html += `<div class="info-section">
-        <div class="info-section-title"><i class="fa-solid fa-folder-tree"></i> Files & Paths</div>
+        <div data-cl-i18n-text="ui.files-paths-53e2bd61" class="info-section-title"><i class="fa-solid fa-folder-tree"></i> Files & Paths</div>
         <div class="info-row">
-            <span class="info-label">Avatar Filename</span>
-            <span class="info-value info-code">${escapeHtml(avatar) || '(none)'}</span>
+            <span data-cl-i18n-text="ui.avatar-filename-b4a069d1" class="info-label">Avatar Filename</span>
+            <span class="info-value info-code">${escapeHtml(avatar) || (globalThis.clTranslateMarkup?.("ui.none-7500338c", []) ?? '(none)')}</span>
         </div>
         <div class="info-row">
-            <span class="info-label">Gallery Folder</span>
+            <span data-cl-i18n-text="ui.gallery-folder-93440379" class="info-label">Gallery Folder</span>
             <span class="info-value info-code">/characters/${escapeHtml(galleryFolder)}/</span>
         </div>
         <div class="info-row">
-            <span class="info-label">Chats Folder</span>
+            <span data-cl-i18n-text="ui.chats-folder-9f1e80f9" class="info-label">Chats Folder</span>
             <span class="info-value info-code">/chats/${escapeHtml(chatsFolder)}/</span>
         </div>
     </div>`;
     
     // Section: Unique Gallery ID
     html += `<div class="info-section">
-        <div class="info-section-title"><i class="fa-solid fa-fingerprint"></i> Unique Gallery</div>
+        <div data-cl-i18n-text="ui.unique-gallery-8d7ed367" class="info-section-title"><i class="fa-solid fa-fingerprint"></i> Unique Gallery</div>
         <div class="info-row">
-            <span class="info-label">Feature Enabled</span>
-            <span class="info-value">${uniqueFoldersEnabled ? '<i class="fa-solid fa-check" style="color: var(--cl-success-bright);"></i> Yes' : '<i class="fa-solid fa-times" style="color: var(--text-faint);"></i> No'}</span>
+            <span data-cl-i18n-text="ui.feature-enabled-d3e31ff4" class="info-label">Feature Enabled</span>
+            <span class="info-value">${uniqueFoldersEnabled ? ("<i class=\"fa-solid fa-check\" style=\"color: var(--cl-success-bright);\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.yes", []) ?? "Yes") + "") : ("<i class=\"fa-solid fa-times\" style=\"color: var(--text-faint);\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.no", []) ?? "No") + "")}</span>
         </div>
         <div class="info-row">
-            <span class="info-label">Gallery ID</span>
-            <span class="info-value info-code">${galleryId ? escapeHtml(galleryId) : '<span style="color: var(--text-faint);">(not assigned)</span>'}</span>
+            <span data-cl-i18n-text="ui.gallery-id-5786545c" class="info-label">Gallery ID</span>
+            <span class="info-value info-code">${galleryId ? escapeHtml(galleryId) : "<span data-cl-i18n-text=\"ui.not-assigned-512899a6\" style=\"color: var(--text-faint);\">(not assigned)</span>"}</span>
         </div>
         <div class="info-row">
-            <span class="info-label">Unique Folder Name</span>
-            <span class="info-value info-code">${galleryId ? escapeHtml(buildUniqueGalleryFolderName(char)) : '<span style="color: var(--text-faint);">(using standard name)</span>'}</span>
+            <span data-cl-i18n-text="ui.unique-folder-name-70c3e539" class="info-label">Unique Folder Name</span>
+            <span class="info-value info-code">${galleryId ? escapeHtml(buildUniqueGalleryFolderName(char)) : "<span data-cl-i18n-text=\"ui.using-standard-name-bac572a3\" style=\"color: var(--text-faint);\">(using standard name)</span>"}</span>
         </div>
     </div>`;
     
     // Section: Provider Link (generic - shows whichever provider owns this card)
     html += `<div class="info-section">
-        <div class="info-section-title"><i class="fa-solid fa-link"></i> Provider Link</div>
+        <div data-cl-i18n-text="ui.provider-link" class="info-section-title"><i class="fa-solid fa-link"></i> Provider Link</div>
         <div class="info-row">
-            <span class="info-label">Linked</span>
-            <span class="info-value">${providerResult ? '<i class="fa-solid fa-check" style="color: var(--cl-success-bright);"></i> Yes' : '<i class="fa-solid fa-times" style="color: var(--text-faint);"></i> No'}</span>
+            <span data-cl-i18n-text="ui.linked" class="info-label">Linked</span>
+            <span class="info-value">${providerResult ? ("<i class=\"fa-solid fa-check\" style=\"color: var(--cl-success-bright);\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.yes", []) ?? "Yes") + "") : ("<i class=\"fa-solid fa-times\" style=\"color: var(--text-faint);\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.no", []) ?? "No") + "")}</span>
         </div>`;
     if (providerResult) {
         const { provider: linkedProvider, linkInfo } = providerResult;
         html += `<div class="info-row">
-            <span class="info-label">Provider</span>
+            <span data-cl-i18n-text="ui.provider-d1579d48" class="info-label">Provider</span>
             <span class="info-value"><i class="${escapeHtml(linkedProvider.icon)}"></i> ${escapeHtml(linkedProvider.name)}</span>
         </div>
         <div class="info-row">
-            <span class="info-label">Full Path</span>
+            <span data-cl-i18n-text="ui.full-path-7d24a810" class="info-label">Full Path</span>
             <span class="info-value info-code">${escapeHtml(linkInfo.fullPath || '')}</span>
         </div>
         <div class="info-row">
-            <span class="info-label">Provider ID</span>
+            <span data-cl-i18n-text="ui.provider-id-c180afb0" class="info-label">Provider ID</span>
             <span class="info-value info-code">${escapeHtml(String(linkInfo.id || ''))}</span>
         </div>`;
         if (linkInfo.linkedAt) {
             html += `<div class="info-row">
-                <span class="info-label">Linked At</span>
+                <span data-cl-i18n-text="ui.linked-at-674b3ff4" class="info-label">Linked At</span>
                 <span class="info-value">${escapeHtml(new Date(linkInfo.linkedAt).toLocaleString())}</span>
             </div>`;
         }
@@ -12379,59 +12441,59 @@ function populateInfoTab(char) {
 
     // Section: Lorebook (embedded book + linked external world file)
     html += `<div class="info-section">
-        <div class="info-section-title"><i class="fa-solid fa-book-atlas"></i> Lorebook</div>
+        <div data-cl-i18n-text="ui.lorebook" class="info-section-title"><i class="fa-solid fa-book-atlas"></i> Lorebook</div>
         <div class="info-row">
-            <span class="info-label">Embedded Book</span>
-            <span class="info-value">${characterBook ? `<i class="fa-solid fa-check" style="color: var(--cl-success-bright);"></i> Yes (${lorebookEntries} ${lorebookEntries === 1 ? 'entry' : 'entries'})` : '<i class="fa-solid fa-times" style="color: var(--text-faint);"></i> No'}</span>
+            <span data-cl-i18n-text="ui.embedded-book-adbad0ed" class="info-label">Embedded Book</span>
+            <span class="info-value">${characterBook ? `<i class="fa-solid fa-check" style="color: var(--cl-success-bright);"></i> ${(globalThis.clTranslateMarkup?.("ui.yes-entries-bd5ca663", [(lorebookEntries)]) ?? `Yes (${lorebookEntries} ${lorebookEntries === 1 ? 'entry' : 'entries'})`)}` : ("<i class=\"fa-solid fa-times\" style=\"color: var(--text-faint);\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.no", []) ?? "No") + "")}</span>
         </div>
         <div class="info-row">
-            <span class="info-label">Linked World</span>
-            <span class="info-value">${linkedWorld ? `<i class="fa-solid fa-link" style="color: var(--cl-success-bright);"></i> ${escapeHtml(linkedWorld)}` : '<span style="color: var(--text-faint);">(none)</span>'}</span>
+            <span data-cl-i18n-text="ui.linked-world-b0f01c90" class="info-label">Linked World</span>
+            <span class="info-value">${linkedWorld ? `<i class="fa-solid fa-link" style="color: var(--cl-success-bright);"></i> ${escapeHtml(linkedWorld)}` : "<span data-cl-i18n-text=\"ui.none-7500338c\" style=\"color: var(--text-faint);\">(none)</span>"}</span>
         </div>
     </div>`;
 
     // Section: Media Localization
     html += `<div class="info-section">
-        <div class="info-section-title"><i class="fa-solid fa-images"></i> Media Localization</div>
+        <div data-cl-i18n-text="ui.media-localization" class="info-section-title"><i class="fa-solid fa-images"></i> Media Localization</div>
         <div class="info-row">
-            <span class="info-label">Global Setting</span>
-            <span class="info-value">${mediaLocStatus?.globalEnabled ? '<i class="fa-solid fa-check" style="color: var(--cl-success-bright);"></i> Enabled' : '<i class="fa-solid fa-times" style="color: var(--text-faint);"></i> Disabled'}</span>
+            <span data-cl-i18n-text="ui.global-setting-da21b336" class="info-label">Global Setting</span>
+            <span class="info-value">${mediaLocStatus?.globalEnabled ? ("<i class=\"fa-solid fa-check\" style=\"color: var(--cl-success-bright);\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.enabled-8c8081ed", []) ?? "Enabled") + "") : ("<i class=\"fa-solid fa-times\" style=\"color: var(--text-faint);\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.disabled-910e63dd", []) ?? "Disabled") + "")}</span>
         </div>
         <div class="info-row">
-            <span class="info-label">Per-Character Override</span>
-            <span class="info-value">${mediaLocStatus?.hasOverride ? (mediaLocStatus.isEnabled ? 'Force ON' : 'Force OFF') : '(none)'}</span>
+            <span data-cl-i18n-text="ui.per-character-override-e261ddbb" class="info-label">Per-Character Override</span>
+            <span class="info-value">${mediaLocStatus?.hasOverride ? (mediaLocStatus.isEnabled ? (globalThis.clTranslateMarkup?.("ui.force-on-73b54462", []) ?? 'Force ON') : (globalThis.clTranslateMarkup?.("ui.force-off-7cf46b71", []) ?? 'Force OFF')) : (globalThis.clTranslateMarkup?.("ui.none-7500338c", []) ?? '(none)')}</span>
         </div>
         <div class="info-row">
-            <span class="info-label">Effective State</span>
-            <span class="info-value">${mediaLocStatus?.isEnabled ? '<i class="fa-solid fa-check" style="color: var(--cl-success-bright);"></i> Active' : '<i class="fa-solid fa-times" style="color: var(--text-faint);"></i> Inactive'}</span>
+            <span data-cl-i18n-text="ui.effective-state-1477a256" class="info-label">Effective State</span>
+            <span class="info-value">${mediaLocStatus?.isEnabled ? ("<i class=\"fa-solid fa-check\" style=\"color: var(--cl-success-bright);\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.active-e6d7938b", []) ?? "Active") + "") : ("<i class=\"fa-solid fa-times\" style=\"color: var(--text-faint);\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.inactive-8c236ee9", []) ?? "Inactive") + "")}</span>
         </div>
         <div class="info-row">
-            <span class="info-label">Embedded Media URLs</span>
-            <span class="info-value">${sidebarEmbeddedUrls.length} URL(s) found</span>
+            <span data-cl-i18n-text="ui.embedded-media-urls-c7cda1af" class="info-label">Embedded Media URLs</span>
+            <span class="info-value">${(globalThis.clTranslateMarkup?.("ui.url-s-found-3913e1be", [(sidebarEmbeddedUrls.length)]) ?? `${sidebarEmbeddedUrls.length} URL(s) found`)}</span>
         </div>
         <div class="info-row">
-            <span class="info-label">Lorebook Media URLs</span>
-            <span class="info-value">${sidebarLorebookUrls.length} URL(s) found</span>
+            <span data-cl-i18n-text="ui.lorebook-media-urls-f285d2fd" class="info-label">Lorebook Media URLs</span>
+            <span class="info-value">${(globalThis.clTranslateMarkup?.("ui.url-s-found-3913e1be", [(sidebarLorebookUrls.length)]) ?? `${sidebarLorebookUrls.length} URL(s) found`)}</span>
         </div>
     </div>`;
     
     // Section: Content Stats
     html += `<div class="info-section">
-        <div class="info-section-title"><i class="fa-solid fa-chart-bar"></i> Content Stats</div>
+        <div data-cl-i18n-text="ui.content-stats-59e87ecc" class="info-section-title"><i class="fa-solid fa-chart-bar"></i> Content Stats</div>
         <div class="info-row">
-            <span class="info-label">Est. Token Count</span>
-            <span class="info-value">~${tokenEstimate.toLocaleString()} tokens</span>
+            <span data-cl-i18n-text="ui.est-token-count-1030fa9a" class="info-label">Est. Token Count</span>
+            <span class="info-value">${(globalThis.clTranslateMarkup?.("ui.tokens-f09e4779", [(tokenEstimate.toLocaleString())]) ?? `~${tokenEstimate.toLocaleString()} tokens`)}</span>
         </div>
         <div class="info-row">
-            <span class="info-label">Alternate Greetings</span>
+            <span data-cl-i18n-text="ui.alternate-greetings" class="info-label">Alternate Greetings</span>
             <span class="info-value">${altGreetings.length}</span>
         </div>
         <div class="info-row">
-            <span class="info-label">Lorebook Entries</span>
+            <span data-cl-i18n-text="ui.lorebook-entries-5eecc764" class="info-label">Lorebook Entries</span>
             <span class="info-value">${lorebookEntries}</span>
         </div>
         <div class="info-row">
-            <span class="info-label">Tags</span>
+            <span data-cl-i18n-text="ui.tags" class="info-label">Tags</span>
             <span class="info-value">${(getTags(char) || []).length}</span>
         </div>
     </div>`;
@@ -12440,14 +12502,14 @@ function populateInfoTab(char) {
     const spec = char.spec || char.data?.spec || 'unknown';
     const specVersion = char.spec_version || char.data?.spec_version || '';
     html += `<div class="info-section">
-        <div class="info-section-title"><i class="fa-solid fa-file-code"></i> Card Spec</div>
+        <div data-cl-i18n-text="ui.card-spec-b5af3ca4" class="info-section-title"><i class="fa-solid fa-file-code"></i> Card Spec</div>
         <div class="info-row">
-            <span class="info-label">Spec</span>
+            <span data-cl-i18n-text="ui.spec-3a90d33f" class="info-label">Spec</span>
             <span class="info-value info-code">${escapeHtml(spec)}</span>
         </div>
         <div class="info-row">
-            <span class="info-label">Spec Version</span>
-            <span class="info-value info-code">${escapeHtml(specVersion) || '(not set)'}</span>
+            <span data-cl-i18n-text="ui.spec-version-705e47bf" class="info-label">Spec Version</span>
+            <span class="info-value info-code">${escapeHtml(specVersion) || (globalThis.clTranslateMarkup?.("ui.not-set-d70c8ac9", []) ?? '(not set)')}</span>
         </div>
     </div>`;
     
@@ -12458,18 +12520,18 @@ function populateInfoTab(char) {
     const dateLastChat = char.date_last_chat ? new Date(Number(char.date_last_chat)) : null;
     
     html += `<div class="info-section">
-        <div class="info-section-title"><i class="fa-solid fa-calendar"></i> Dates</div>
+        <div data-cl-i18n-text="ui.dates-4780474a" class="info-section-title"><i class="fa-solid fa-calendar"></i> Dates</div>
         <div class="info-row">
-            <span class="info-label">Date Created</span>
+            <span data-cl-i18n-text="ui.date-created" class="info-label">Date Created</span>
             <span class="info-value">${formatDateTime(createDateRaw)}</span>
         </div>
         <div class="info-row">
-            <span class="info-label">Last Modified</span>
-            <span class="info-value">${dateModified && !isNaN(dateModified.getTime()) ? formatDateTime(dateModified.getTime()) : '(not available)'}</span>
+            <span data-cl-i18n-text="ui.last-modified-3bf16eb1" class="info-label">Last Modified</span>
+            <span class="info-value">${dateModified && !isNaN(dateModified.getTime()) ? formatDateTime(dateModified.getTime()) : (globalThis.clTranslateMarkup?.("ui.not-available-69f7ad20", []) ?? '(not available)')}</span>
         </div>
         <div class="info-row">
-            <span class="info-label">Last Chat</span>
-            <span class="info-value">${dateLastChat && !isNaN(dateLastChat.getTime()) ? formatDateTime(dateLastChat.getTime()) : '(not available)'}</span>
+            <span data-cl-i18n-text="ui.last-chat-e2ee6146" class="info-label">Last Chat</span>
+            <span class="info-value">${dateLastChat && !isNaN(dateLastChat.getTime()) ? formatDateTime(dateLastChat.getTime()) : (globalThis.clTranslateMarkup?.("ui.not-available-69f7ad20", []) ?? '(not available)')}</span>
         </div>
     </div>`;
     
@@ -12480,7 +12542,7 @@ function populateInfoTab(char) {
     const extensionKeys = Object.keys(extensions).filter(k => k !== linkedProviderKey);
     if (extensionKeys.length > 0) {
         html += `<div class="info-section">
-            <div class="info-section-title"><i class="fa-solid fa-puzzle-piece"></i> Extensions</div>`;
+            <div data-cl-i18n-text="ui.extensions" class="info-section-title"><i class="fa-solid fa-puzzle-piece"></i> Extensions</div>`;
         for (const key of extensionKeys) {
             const value = extensions[key];
             const displayValue = typeof value === 'object' ? JSON.stringify(value) : String(value);
@@ -12494,9 +12556,9 @@ function populateInfoTab(char) {
     
     // Section: Actions
     html += `<div class="info-section info-actions-section">
-        <div class="info-section-title"><i class="fa-solid fa-wrench"></i> Actions</div>
+        <div data-cl-i18n-text="ui.actions-b1f4d2df" class="info-section-title"><i class="fa-solid fa-wrench"></i> Actions</div>
         <div class="info-actions">
-            <button type="button" class="action-btn secondary small" id="copyRawCardDataBtn">
+            <button data-cl-i18n-text="ui.copy-raw-card-data-d5212042" type="button" class="action-btn secondary small" id="copyRawCardDataBtn">
                 <i class="fa-solid fa-copy"></i> Copy Raw Card Data
             </button>
         </div>
@@ -12520,7 +12582,7 @@ function copyRawCardData(char) {
     const character = char || activeChar;
     
     if (!character) {
-        showToast('No character data available', 'error');
+        showToast((globalThis.clTranslateUi?.("ui.no-character-data-available") ?? 'No character data available'), 'error');
         return;
     }
     
@@ -12558,11 +12620,11 @@ function copyRawCardData(char) {
         const jsonString = JSON.stringify(cardData, null, 2);
         
         copyTextToClipboard(jsonString).then((success) => {
-            showToast(success ? 'Card data copied to clipboard' : 'Failed to copy to clipboard', success ? 'success' : 'error');
+            showToast(success ? (globalThis.clTranslateUi?.("ui.card-data-copied-to-clipboard-f032e61f") ?? 'Card data copied to clipboard') : (globalThis.clTranslateUi?.("ui.failed-to-copy-to-clipboard") ?? 'Failed to copy to clipboard'), success ? 'success' : 'error');
         });
     } catch (error) {
         console.error('Error preparing card data:', error);
-        showToast('Error preparing card data', 'error');
+        showToast((globalThis.clTranslateUi?.("ui.error-preparing-card-data-175043f8") ?? 'Error preparing card data'), 'error');
     }
 }
 
@@ -12951,7 +13013,7 @@ async function findRelatedCharacters(sourceChar) {
     // Cancel any in-flight search
     const searchId = ++_relatedSearchId;
     
-    resultsEl.innerHTML = '<div class="related-loading"><i class="fa-solid fa-spinner fa-spin"></i> Finding related characters...</div>';
+    resultsEl.innerHTML = "<div data-cl-i18n-text=\"ui.finding-related-characters\" class=\"related-loading\"><i class=\"fa-solid fa-spinner fa-spin\"></i> Finding related characters...</div>";
     
     // Get filter options
     const useTags = document.getElementById('relatedFilterTags')?.checked ?? true;
@@ -13071,8 +13133,8 @@ function renderRelatedResults(related, sourceChar) {
         resultsEl.innerHTML = `
             <div class="related-empty">
                 <i class="fa-solid fa-users-slash"></i>
-                <p>No related characters found</p>
-                <span>Try adjusting the filters above or add more tags to this character</span>
+                <p data-cl-i18n-text="ui.no-related-characters-found-2f9a4ef9">No related characters found</p>
+                <span data-cl-i18n-text="ui.try-adjusting-the-filters-above-or-a643431f">Try adjusting the filters above or add more tags to this character</span>
             </div>
         `;
         return;
@@ -13090,19 +13152,19 @@ function renderRelatedResults(related, sourceChar) {
     const weak = related.filter(r => r.score < 16);  // 1 tag or content only
     
     if (strong.length > 0) {
-        html += `<div class="related-section"><div class="related-section-header"><i class="fa-solid fa-link"></i> Strongly Related (${strong.length})</div>`;
+        html += `<div class="related-section"><div class="related-section-header"><i class="fa-solid fa-link"></i> ${(globalThis.clTranslateMarkup?.("ui.strongly-related-008d1d6e", [(strong.length)]) ?? ` Strongly Related (${strong.length})`)}</div>`;
         html += renderRelatedCards(strong);
         html += '</div>';
     }
     
     if (moderate.length > 0) {
-        html += `<div class="related-section"><div class="related-section-header"><i class="fa-solid fa-link-slash" style="opacity: 0.7;"></i> Moderately Related (${moderate.length})</div>`;
+        html += `<div class="related-section"><div class="related-section-header"><i class="fa-solid fa-link-slash" style="opacity: 0.7;"></i> ${(globalThis.clTranslateMarkup?.("ui.moderately-related-9ef255fa", [(moderate.length)]) ?? ` Moderately Related (${moderate.length})`)}</div>`;
         html += renderRelatedCards(moderate);
         html += '</div>';
     }
     
     if (weak.length > 0) {
-        html += `<div class="related-section"><div class="related-section-header"><i class="fa-regular fa-circle-dot"></i> Possibly Related (${weak.length})</div>`;
+        html += `<div class="related-section"><div class="related-section-header"><i class="fa-regular fa-circle-dot"></i> ${(globalThis.clTranslateMarkup?.("ui.possibly-related-aa5db29b", [(weak.length)]) ?? ` Possibly Related (${weak.length})`)}</div>`;
         html += renderRelatedCards(weak);
         html += '</div>';
     }
@@ -13138,10 +13200,10 @@ function renderRelatedCards(related) {
             const hasRareTags = r.breakdown.topTags?.some(t => t.count <= 5);
             const tagClass = hasRareTags ? 'tags rare' : 'tags';
             const topTagNames = r.breakdown.topTags?.slice(0, 2).map(t => t.tag).join(', ') || '';
-            pills.push(`<span class="related-pill ${tagClass}" title="${tagCount} shared tags: ${topTagNames}"><i class="fa-solid fa-tags"></i> ${tagCount}${hasRareTags ? '★' : ''}</span>`);
+            pills.push(`<span class="related-pill ${tagClass}" title="${(globalThis.clTranslateMarkup?.("ui.shared-tags-460e483e", [(tagCount), (topTagNames)]) ?? `${tagCount} shared tags: ${topTagNames}`)}"><i class="fa-solid fa-tags"></i> ${tagCount}${hasRareTags ? '★' : ''}</span>`);
         }
-        if (r.breakdown.creator > 0) pills.push(`<span class="related-pill creator" title="Same creator"><i class="fa-solid fa-user-pen"></i></span>`);
-        if (r.breakdown.content > 0) pills.push(`<span class="related-pill content" title="Similar content"><i class="fa-solid fa-file-lines"></i></span>`);
+        if (r.breakdown.creator > 0) pills.push(`<span data-cl-i18n-title="ui.same-creator-aa61f708" class="related-pill creator" title="Same creator"><i class="fa-solid fa-user-pen"></i></span>`);
+        if (r.breakdown.content > 0) pills.push(`<span data-cl-i18n-title="ui.similar-content-b6721e72" class="related-pill content" title="Similar content"><i class="fa-solid fa-file-lines"></i></span>`);
         
         return `
             <div class="related-card" data-avatar="${escapeHtml(char.avatar)}" title="${escapeHtml(r.matchReasons.join('\n'))}">
@@ -13149,7 +13211,7 @@ function renderRelatedCards(related) {
                      onerror="this.src='data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect fill=%22%23333%22 width=%22100%22 height=%22100%22/><text x=%2250%22 y=%2255%22 text-anchor=%22middle%22 fill=%22%23666%22 font-size=%2240%22>?</text></svg>'">
                 <div class="related-card-info">
                     <div class="related-card-name">${escapeHtml(name)}</div>
-                    ${creator ? `<div class="related-card-creator">by ${escapeHtml(creator)}</div>` : ''}
+                    ${creator ? `<div class="related-card-creator">${(globalThis.clTranslateMarkup?.("ui.by-ca9d85e5", [(escapeHtml(creator))]) ?? `by ${escapeHtml(creator)}`)}</div>` : ''}
                     <div class="related-card-reasons">${r.matchReasons.slice(0, 2).join(' \u2022 ')}</div>
                 </div>
                 <div class="related-card-score">
@@ -13199,7 +13261,7 @@ async function showDeleteConfirmation(char) {
     deleteModal.innerHTML = `
         <div class="confirm-modal-content" style="max-width: calc(450px * var(--modal-scale, 1));">
             <div class="confirm-modal-header" style="background: linear-gradient(135deg, rgba(var(--cl-error-bright-rgb), 0.2) 0%, rgba(var(--cl-error-bright-rgb), 0.3) 100%);">
-                <h3>
+                <h3 data-cl-i18n-text="ui.delete-character">
                     <i class="fa-solid fa-triangle-exclamation" style="color: var(--cl-error-bright);"></i>
                     Delete Character
                 </h3>
@@ -13211,32 +13273,32 @@ async function showDeleteConfirmation(char) {
                          alt="${escapeHtml(charName)}"
                          onerror="if(!this.dataset.f){this.dataset.f=1;this.src='${getCharacterAvatarUrl(avatar)}';}else{this.src='/img/ai4.png';}">
                     <h4 class="del-confirm-name">${escapeHtml(charName)}</h4>
-                    ${creatorName ? `<div class="del-confirm-meta">by ${escapeHtml(creatorName)}</div>` : ''}
+                    ${creatorName ? `<div class="del-confirm-meta">${(globalThis.clTranslateMarkup?.("ui.by-ca9d85e5", [(escapeHtml(creatorName))]) ?? `by ${escapeHtml(creatorName)}`)}</div>` : ''}
                 </div>
                 <div id="deleteGallerySection">
-                    <div style="color: var(--text-secondary); font-size: 0.85rem; padding: 8px 0;">
+                    <div data-cl-i18n-text="ui.checking-gallery-ebab91ee" style="color: var(--text-secondary); font-size: 0.85rem; padding: 8px 0;">
                         <i class="fa-solid fa-spinner fa-spin"></i> Checking gallery...
                     </div>
                 </div>
                 <div class="del-confirm-warning">
                     <i class="fa-solid fa-triangle-exclamation"></i>
                     <div>
-                        <strong>This cannot be undone</strong>
-                        <span>The character card will be permanently removed from your library.</span>
+                        <strong data-cl-i18n-text="ui.this-cannot-be-undone-2da77bd1">This cannot be undone</strong>
+                        <span data-cl-i18n-text="ui.the-character-card-will-be-permanently-4dfdf629">The character card will be permanently removed from your library.</span>
                     </div>
                 </div>
                 <div id="deleteChatsSection" style="display: none; background: rgba(var(--cl-error-bright-rgb), 0.1); border: 1px solid rgba(var(--cl-error-bright-rgb), 0.3); border-radius: var(--radius-lg); padding: 12px; margin-bottom: 15px;">
                     <label style="display: flex; align-items: center; gap: 10px; cursor: pointer; color: var(--text-primary);">
                         <input type="checkbox" id="deleteChatsCheckbox" style="accent-color: var(--cl-error-bright);">
-                        <span id="deleteChatsLabel">Also delete all chat history with this character</span>
+                        <span data-cl-i18n-text="ui.also-delete-all-chat-history-with-f9628c59" id="deleteChatsLabel">Also delete all chat history with this character</span>
                     </label>
                 </div>
             </div>
             <div class="confirm-modal-footer">
-                <button class="action-btn secondary" id="cancelDeleteBtn">
+                <button data-cl-i18n-text="ui.cancel" class="action-btn secondary" id="cancelDeleteBtn">
                     <i class="fa-solid fa-xmark"></i> Cancel
                 </button>
-                <button class="action-btn danger" id="confirmDeleteBtn">
+                <button data-cl-i18n-text="ui.delete" class="action-btn danger" id="confirmDeleteBtn">
                     <i class="fa-solid fa-trash"></i> Delete
                 </button>
             </div>
@@ -13266,7 +13328,7 @@ async function showDeleteConfirmation(char) {
         const chats = await resp.json().catch(() => null);
         if (Array.isArray(chats) && chats.length > 0) {
             const label = deleteModal.querySelector('#deleteChatsLabel');
-            if (label) label.textContent = `Also delete all chat history (${chats.length} chat${chats.length === 1 ? '' : 's'})`;
+            if (label) label.textContent = (globalThis.clTranslateUi?.("ui.also-delete-chat-history-total-chats-7d04f6bb", { p0: (chats.length) }) ?? `Also delete all chat history (${chats.length} chat${chats.length === 1 ? '' : 's'})`);
             const section = deleteModal.querySelector('#deleteChatsSection');
             if (section) section.style.display = '';
         }
@@ -13294,16 +13356,16 @@ async function showDeleteConfirmation(char) {
                 <div style="background: rgba(var(--cl-warning-bright-rgb), 0.15); border: 1px solid rgba(var(--cl-warning-bright-rgb), 0.4); border-radius: var(--radius-lg); padding: 12px; margin-bottom: 15px;">
                     <div style="display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--cl-warning-bright); margin-bottom: 10px;">
                         <i class="fa-solid fa-images"></i>
-                        <strong>Gallery Contains ${info.count} File${info.count !== 1 ? 's' : ''}</strong>
+                        <strong>${(globalThis.clTranslateMarkup?.("ui.files-in-the-gallery-a4c5ba62", [(info.count)]) ?? `Gallery Contains ${info.count} File${info.count !== 1 ? 's' : ''}`)}</strong>
                     </div>
                     <div style="display: flex; flex-direction: column; gap: 8px; text-align: left;">
                         <label style="display: flex; align-items: center; gap: 10px; cursor: pointer; color: var(--text-primary); padding: 8px; border-radius: var(--radius-md); background: rgba(0,0,0,0.2);">
                             <input type="radio" name="galleryAction" value="keep" checked style="accent-color: var(--cl-warning-bright);">
-                            <span><strong>Keep gallery files</strong> - Leave in folder</span>
+                            <span data-cl-i18n-text="ui.leave-in-folder-e61157cb"><strong data-cl-i18n-text="ui.keep-gallery-files">Keep gallery files</strong> - Leave in folder</span>
                         </label>
                         <label style="display: flex; align-items: center; gap: 10px; cursor: pointer; color: var(--text-primary); padding: 8px; border-radius: var(--radius-md); background: rgba(0,0,0,0.2);">
                             <input type="radio" name="galleryAction" value="delete" style="accent-color: var(--cl-error-bright);">
-                            <span><strong>Delete gallery files</strong> - Remove all images</span>
+                            <span data-cl-i18n-text="ui.remove-all-images"><strong data-cl-i18n-text="ui.delete-gallery-files">Delete gallery files</strong> - Remove all images</span>
                         </label>
                     </div>
                 </div>
@@ -13313,12 +13375,12 @@ async function showDeleteConfirmation(char) {
                 <div style="background: rgba(var(--cl-warning-bright-rgb), 0.15); border: 1px solid rgba(var(--cl-warning-bright-rgb), 0.4); border-radius: var(--radius-lg); padding: 12px; margin-bottom: 15px;">
                     <div style="display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--cl-warning-bright);">
                         <i class="fa-solid fa-images"></i>
-                        <strong>Gallery Contains ${info.count} File${info.count !== 1 ? 's' : ''}</strong>
+                        <strong>${(globalThis.clTranslateMarkup?.("ui.files-in-the-gallery-a4c5ba62", [(info.count)]) ?? `Gallery Contains ${info.count} File${info.count !== 1 ? 's' : ''}`)}</strong>
                     </div>
                     <p style="margin: 8px 0 0 0; color: var(--text-secondary); font-size: 13px;">
                         ${!uniqueFoldersEnabled 
-                            ? 'Unique gallery folders feature is disabled. Gallery files will not be deleted.'
-                            : 'Gallery folder will remain after deletion.'}
+                            ? (globalThis.clTranslateMarkup?.("ui.unique-gallery-folders-feature-is-f503a56f", []) ?? 'Unique gallery folders feature is disabled. Gallery files will not be deleted.')
+                            : (globalThis.clTranslateMarkup?.("ui.gallery-folder-will-remain-after-67b01f0e", []) ?? 'Gallery folder will remain after deletion.')}
                     </p>
                 </div>
             `;
@@ -13332,11 +13394,11 @@ async function showDeleteConfirmation(char) {
         const galleryAction = deleteModal.querySelector('input[name="galleryAction"]:checked')?.value || 'keep';
         
         confirmBtn.disabled = true;
-        confirmBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Deleting...';
+        confirmBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.deleting-ad423c27", []) ?? "Deleting...") + "");
         
         // Delete gallery files if requested (only possible for unique galleries)
         if (canDeleteGallery && galleryAction === 'delete') {
-            confirmBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Deleting gallery...';
+            confirmBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.deleting-gallery-a29c16cb", []) ?? "Deleting gallery...") + "");
             let deleted = 0;
             let errors = 0;
             
@@ -13364,7 +13426,7 @@ async function showDeleteConfirmation(char) {
             }
         }
         
-        confirmBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Deleting character...';
+        confirmBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.deleting-character-3ba9bf4a", []) ?? "Deleting character...") + "");
         const success = await deleteCharacter(char, deleteChats);
         
         if (success) {
@@ -13374,10 +13436,10 @@ async function showDeleteConfirmation(char) {
             removeCharacterFromList(char.avatar);
             window.ProviderRegistry?.rebuildAllBrowseLookups?.();
             performSearch();
-            showToast(`Character "${charName}" deleted`, 'success');
+            showToast((globalThis.clTranslateUi?.("ui.character-deleted-61a3c2ec", { p0: (charName) }) ?? `Character "${charName}" deleted`), 'success');
         } else {
             confirmBtn.disabled = false;
-            confirmBtn.innerHTML = '<i class="fa-solid fa-trash"></i> Delete';
+            confirmBtn.innerHTML = ("<i class=\"fa-solid fa-trash\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.delete", []) ?? "Delete") + "");
         }
     });
 }
@@ -13400,7 +13462,7 @@ async function deleteCharacter(char, deleteChats = false) {
         if (!response.ok) {
             const errorText = await response.text();
             console.error('[Delete] API Error:', response.status, errorText);
-            showToast('Failed to delete character', 'error');
+            showToast((globalThis.clTranslateUi?.("ui.failed-to-delete-character") ?? 'Failed to delete character'), 'error');
             return false;
         }
         
@@ -13466,7 +13528,7 @@ async function deleteCharacter(char, deleteChats = false) {
         
     } catch (error) {
         console.error('[Delete] Error:', error);
-        showToast('Error deleting character', 'error');
+        showToast((globalThis.clTranslateUi?.("ui.error-deleting-character-e256ca1b") ?? 'Error deleting character'), 'error');
         return false;
     }
 }
@@ -13671,7 +13733,7 @@ function getChangeExcerpts(oldStr, newStr, contextLength = 150) {
         return { 
             old: '(empty)', 
             new: truncated,
-            oldHtml: '<span class="diff-empty">(empty)</span>',
+            oldHtml: "<span data-cl-i18n-text=\"ui.empty-aca12bc3\" class=\"diff-empty\">(empty)</span>",
             newHtml: `<span class="diff-added">${escapeHtml(truncated)}</span>`
         };
     }
@@ -13681,7 +13743,7 @@ function getChangeExcerpts(oldStr, newStr, contextLength = 150) {
             old: truncated, 
             new: '(empty)',
             oldHtml: `<span class="diff-removed">${escapeHtml(truncated)}</span>`,
-            newHtml: '<span class="diff-empty">(empty)</span>'
+            newHtml: "<span data-cl-i18n-text=\"ui.empty-aca12bc3\" class=\"diff-empty\">(empty)</span>"
         };
     }
     
@@ -13770,7 +13832,7 @@ function qualityEditorReadOnly() {
 
 // Show confirmation modal with diff
 function showSaveConfirmation() {
-    if (qualityEditorReadOnly()) { showToast('Quality is read-only while connected to SillyTavern. Open the regular editor to make changes.', 'warning'); return; }
+    if (qualityEditorReadOnly()) { showToast((globalThis.clTranslateUi?.("ui.quality-is-read-only-while-connected-to") ?? 'Quality is read-only while connected to SillyTavern. Open the regular editor to make changes.'), 'warning'); return; }
     if (!activeChar) return;
     
     const currentValues = collectEditValues();
@@ -13778,7 +13840,7 @@ function showSaveConfirmation() {
     const hasAvatarChange = !!pendingAvatarFile;
     
     if (changes.length === 0 && !hasAvatarChange) {
-        showToast("No changes detected", "info");
+        showToast((globalThis.clTranslateUi?.("ui.no-changes-detected") ?? "No changes detected"), "info");
         return;
     }
 
@@ -13822,8 +13884,8 @@ function showSaveConfirmation() {
     if (hasAvatarChange) {
         diffEntries.unshift({
             field: 'Card Image',
-            oldHtml: `<img src="${escapeHtml(getCharacterAvatarUrl(activeChar.avatar))}" alt="Current image" style="max-width: 100px; max-height: 150px; border-radius: var(--radius-md);">`,
-            newHtml: `<img src="${escapeHtml(pendingAvatarPreviewUrl || '')}" alt="New image" style="max-width: 100px; max-height: 150px; border-radius: var(--radius-md);">`,
+            oldHtml: `<img data-cl-i18n-alt="ui.current-image-de2de591" src="${escapeHtml(getCharacterAvatarUrl(activeChar.avatar))}" alt="Current image" style="max-width: 100px; max-height: 150px; border-radius: var(--radius-md);">`,
+            newHtml: `<img data-cl-i18n-alt="ui.new-image-e09c0bc2" src="${escapeHtml(pendingAvatarPreviewUrl || '')}" alt="New image" style="max-width: 100px; max-height: 150px; border-radius: var(--radius-md);">`,
         });
     }
     diffContainer.innerHTML = diffEntries.map(change => `
@@ -13841,12 +13903,12 @@ function showSaveConfirmation() {
 
 // Actually perform the save
 async function performSave() {
-    if (qualityEditorReadOnly()) { showToast('Quality is read-only while connected to SillyTavern. Open the regular editor to make changes.', 'warning'); return; }
+    if (qualityEditorReadOnly()) { showToast((globalThis.clTranslateUi?.("ui.quality-is-read-only-while-connected-to") ?? 'Quality is read-only while connected to SillyTavern. Open the regular editor to make changes.'), 'warning'); return; }
     if (!activeChar || !pendingUpdates) return;
 
     if (activeChar._slim) {
         await hydrateCharacter(activeChar);
-        if (activeChar._slim) { showToast('Card data still loading, please try again', 'warning'); return; }
+        if (activeChar._slim) { showToast((globalThis.clTranslateUi?.("ui.card-data-still-loading-please-try-ea5cd6b8") ?? 'Card data still loading, please try again'), 'warning'); return; }
     }
 
     // Re-entrancy guard: a double-tap Confirm Save must not run two concurrent snapshot+write+upload passes.
@@ -13895,12 +13957,12 @@ async function performSave() {
                     }
                 } catch (avatarErr) {
                     console.error('[Edit] Avatar upload failed:', avatarErr);
-                    showToast(`Card saved, but image update failed: ${avatarErr.message}`, 'warning');
+                    showToast((globalThis.clTranslateUi?.("ui.card-saved-but-image-update-failed-6305de09", { p0: (avatarErr.message) }) ?? `Card saved, but image update failed: ${avatarErr.message}`), 'warning');
                     // Don't bail; the field-level save already succeeded.
                 }
             }
 
-            showToast("Character saved successfully!", "success");
+            showToast((globalThis.clTranslateUi?.("ui.character-saved-successfully-f1196112") ?? "Character saved successfully!"), "success");
 
             // Close confirmation immediately so it doesn't wait on folder rename / grid refresh
             document.getElementById('confirmSaveModal').classList.add('hidden');
@@ -13970,10 +14032,10 @@ async function performSave() {
             if (!_qualityLocalOnlyOpen) fetchCharacters(true);
         } else {
             const err = writeResult.response ? await writeResult.response.text().catch(() => '') : '';
-            showToast("Error saving: " + (err || 'unknown'), "error");
+            showToast((globalThis.clTranslateUi ? globalThis.clTranslateUi?.("ui.error-saving-89246735") + " " : ("Error saving: ")) + (err || (globalThis.clTranslateUi?.("ui.unknown-0cea9c35") ?? 'unknown')), "error");
         }
     } catch (e) {
-        showToast("Network error saving character: " + e.message, "error");
+        showToast((globalThis.clTranslateUi ? globalThis.clTranslateUi?.("ui.network-error-saving-character-4e50426c") + " " : ("Network error saving character: ")) + e.message, "error");
     } finally {
         _saveInProgress = false;
     }
@@ -14155,7 +14217,7 @@ function toggleEditFieldsExpand() {
         detachEditFieldsAutoGrow();
         btn.classList.remove('active');
         icon.className = 'fa-solid fa-up-right-and-down-left-from-center';
-        btn.title = 'Expand all fields to fit content';
+        btn.title = (globalThis.clTranslateUi?.("ui.expand-all-fields-to-fit-content") ?? 'Expand all fields to fit content');
     } else {
         // Initial pass only expands fields that already overflow, so empty textareas keep their min-height.
         textareas.forEach(ta => {
@@ -14173,7 +14235,7 @@ function toggleEditFieldsExpand() {
         }
         btn.classList.add('active');
         icon.className = 'fa-solid fa-down-left-and-up-right-to-center';
-        btn.title = 'Contract fields to default size';
+        btn.title = (globalThis.clTranslateUi?.("ui.contract-fields-to-default-size-bacd9d3c") ?? 'Contract fields to default size');
     }
 }
 
@@ -14204,11 +14266,11 @@ function setEditLock(locked) {
         lockHeader?.classList.remove('unlocked');
         if (lockStatus) {
             lockStatus.innerHTML = qualityReadOnly
-                ? '<i class="fa-solid fa-lock"></i><span>Quality is read-only while connected to SillyTavern. Use the regular editor to make changes.</span>'
-                : '<i class="fa-solid fa-lock"></i><span>Fields are locked. Click unlock to edit.</span>';
+                ? "<i class=\"fa-solid fa-lock\"></i><span data-cl-i18n-text=\"ui.quality-is-read-only-while-connected-3d4b07cc\">Quality is read-only while connected to SillyTavern. Use the regular editor to make changes.</span>"
+                : "<i class=\"fa-solid fa-lock\"></i><span data-cl-i18n-text=\"ui.fields-are-locked-click-unlock-to-edit\">Fields are locked. Click unlock to edit.</span>";
         }
         if (toggleBtn) {
-            toggleBtn.innerHTML = '<i class="fa-solid fa-lock-open"></i> <span class="btn-label">Unlock Editing</span>';
+            toggleBtn.innerHTML = "<i class=\"fa-solid fa-lock-open\"></i> <span data-cl-i18n-text=\"ui.unlock-editing\" class=\"btn-label\">Unlock Editing</span>";
         }
         
         editInputs.forEach(input => {
@@ -14239,7 +14301,7 @@ function setEditLock(locked) {
             fieldsToggle.classList.remove('active');
             const icon = fieldsToggle.querySelector('i');
             if (icon) icon.className = 'fa-solid fa-up-right-and-down-left-from-center';
-            fieldsToggle.title = 'Expand all fields to fit content';
+            fieldsToggle.title = (globalThis.clTranslateUi?.("ui.expand-all-fields-to-fit-content") ?? 'Expand all fields to fit content');
         }
         
         // Lorebook editor
@@ -14271,10 +14333,10 @@ function setEditLock(locked) {
     } else {
         lockHeader?.classList.add('unlocked');
         if (lockStatus) {
-            lockStatus.innerHTML = '<i class="fa-solid fa-unlock"></i><span>Editing enabled. Remember to save your changes!</span>';
+            lockStatus.innerHTML = "<i class=\"fa-solid fa-unlock\"></i><span data-cl-i18n-text=\"ui.editing-enabled-remember-to-save-your-42cb1b39\">Editing enabled. Remember to save your changes!</span>";
         }
         if (toggleBtn) {
-            toggleBtn.innerHTML = '<i class="fa-solid fa-lock"></i> <span class="btn-label">Lock Editing</span>';
+            toggleBtn.innerHTML = "<i class=\"fa-solid fa-lock\"></i> <span data-cl-i18n-text=\"ui.lock-editing-e4369e34\" class=\"btn-label\">Lock Editing</span>";
         }
         
         editInputs.forEach(input => {
@@ -14357,7 +14419,7 @@ function cancelEditing() {
     
     // Re-lock (this also re-renders sidebar tags via setEditLock)
     setEditLock(true);
-    showToast("Changes discarded", "info");
+    showToast((globalThis.clTranslateUi?.("ui.changes-discarded-97daca96") ?? "Changes discarded"), "info");
 }
 
 // ==============================================
@@ -14495,7 +14557,7 @@ function isCharacterFavorite(char) {
  */
 async function toggleCharacterFavorite(char) {
     if (!char || !char.avatar) {
-        showToast('No character selected', 'error');
+        showToast((globalThis.clTranslateUi?.("ui.no-character-selected") ?? 'No character selected'), 'error');
         return;
     }
 
@@ -14510,7 +14572,7 @@ async function toggleCharacterFavorite(char) {
             'extensions.fav': newFavStatus,
         });
         if (!success) {
-            showToast('Error updating favorite', 'error');
+            showToast((globalThis.clTranslateUi?.("ui.error-updating-favorite-012bd659") ?? 'Error updating favorite'), 'error');
             return;
         }
         // Mirror root-level char.fav for back-compat with readers that check the root field directly.
@@ -14536,14 +14598,14 @@ async function toggleCharacterFavorite(char) {
         updateFavoriteButtonUI(newFavStatus);
         updateCharacterCardFavoriteStatus(char.avatar, newFavStatus);
 
-        showToast(newFavStatus ? 'Added to favorites!' : 'Removed from favorites', 'success');
+        showToast(newFavStatus ? (globalThis.clTranslateUi?.("ui.added-to-favorites-b338acbe") ?? 'Added to favorites!') : (globalThis.clTranslateUi?.("ui.removed-from-favorites-a3306707") ?? 'Removed from favorites'), 'success');
 
         // Refresh when the visible favorites or active collection membership may have changed.
         if ((showFavoritesOnly && !newFavStatus) || activeCollectionFilter) {
             performSearch();
         }
     } catch (e) {
-        showToast('Network error: ' + e.message, 'error');
+        showToast((globalThis.clTranslateUi ? globalThis.clTranslateUi?.("ui.network-error-38195b73") + " " : ('Network error: ')) + e.message, 'error');
     }
 }
 
@@ -14558,11 +14620,11 @@ function updateFavoriteButtonUI(isFavorite) {
     if (isFavorite) {
         btn.classList.add('is-favorite');
         btn.innerHTML = '<i class="fa-solid fa-star"></i>';
-        btn.title = 'Remove from Favorites';
+        btn.title = (globalThis.clTranslateUi?.("ui.remove-from-favorites-c195ba98") ?? 'Remove from Favorites');
     } else {
         btn.classList.remove('is-favorite');
         btn.innerHTML = '<i class="fa-regular fa-star"></i>';
-        btn.title = 'Add to Favorites';
+        btn.title = (globalThis.clTranslateUi?.("ui.add-to-favorites-3415d538") ?? 'Add to Favorites');
     }
 }
 
@@ -14651,7 +14713,7 @@ function addTag(tag) {
     const currentTags = getCurrentTagsArray();
     
     if (currentTags.some(t => t.toLowerCase() === trimmedTag.toLowerCase())) {
-        showToast(`Tag "${trimmedTag}" already exists`, 'info');
+        showToast((globalThis.clTranslateUi?.("ui.tag-already-exists-763e0550", { p0: (trimmedTag) }) ?? `Tag "${trimmedTag}" already exists`), 'info');
         return;
     }
     
@@ -14686,7 +14748,7 @@ function renderSidebarTags(tags, editable = false) {
     
     if (!tags || tags.length === 0) {
         tagsContainer.innerHTML = editable 
-            ? '<span class="no-tags-hint">No tags yet. Type below to add.</span>'
+            ? "<span data-cl-i18n-text=\"ui.no-tags-yet-type-below-to-be18bf5b\" class=\"no-tags-hint\">No tags yet. Type below to add.</span>"
             : '';
         return;
     }
@@ -14695,7 +14757,7 @@ function renderSidebarTags(tags, editable = false) {
         tagsContainer.innerHTML = tags.map(t => `
             <span class="modal-tag editable">
                 ${escapeHtml(t)}
-                <button class="tag-remove-btn" data-tag="${escapeHtml(t)}" title="Remove tag">
+                <button data-cl-i18n-title="ui.remove-tag-fe0bfe14" class="tag-remove-btn" data-tag="${escapeHtml(t)}" title="Remove tag">
                     <i class="fa-solid fa-times"></i>
                 </button>
             </span>
@@ -14737,7 +14799,8 @@ function showTagAutocomplete(filterText = '') {
         // Show "create new tag" option
         autocomplete.innerHTML = `
             <div class="tag-autocomplete-item create-new" data-tag="${escapeHtml(filterText.trim())}">
-                <i class="fa-solid fa-plus"></i> Create "${escapeHtml(filterText.trim())}"
+                <i class="fa-solid fa-plus"></i> ${(globalThis.clTranslateMarkup?.("ui.create-a842f36c", [(escapeHtml(filterText.trim()))]) ?? ` Create "${escapeHtml(filterText.trim())}"
+            `)}
             </div>
         `;
         autocomplete.classList.add('visible');
@@ -14956,19 +15019,19 @@ async function unlinkLorebookFromCharacter() {
     const worldName = activeChar.data?.extensions?.world || '';
     if (!worldName) return;
     const ok = await showConfirm({
-        title: 'Unlink lorebook?',
-        message: `Unlink "${worldName}" from ${getCharacterName(activeChar) || 'this character'}? The lorebook file is kept; only this character's link is removed.`,
-        confirmLabel: 'Unlink',
-        cancelLabel: 'Cancel',
+        title: (globalThis.clTranslateUi?.("ui.unlink-lorebook-df70b633") ?? 'Unlink lorebook?'),
+        message: (globalThis.clTranslateUi?.("ui.unlink-from-the-lorebook-file-is-ef92c908", { p0: (worldName), p1: (getCharacterName(activeChar) || 'this character') }) ?? `Unlink "${worldName}" from ${getCharacterName(activeChar) || 'this character'}? The lorebook file is kept; only this character's link is removed.`),
+        confirmLabel: (globalThis.clTranslateUi?.("ui.unlink") ?? 'Unlink'),
+        cancelLabel: (globalThis.clTranslateUi?.("ui.cancel") ?? 'Cancel'),
         danger: true,
     });
     if (!ok) return;
     const success = await applyCardFieldUpdates(activeChar.avatar, { 'extensions.world': '' }, { awaitNotify: true });
-    if (!success) { showToast('Failed to unlink lorebook', 'error'); return; }
+    if (!success) { showToast((globalThis.clTranslateUi?.("ui.failed-to-unlink-lorebook-45b64733") ?? 'Failed to unlink lorebook'), 'error'); return; }
     // Refresh the Edit-tab buttons and the detail-modal Linked Lorebook box.
     populateLorebookEditor(activeChar.data?.character_book || activeChar.character_book);
     populateLinkedLorebookBox(activeChar);
-    showToast(`Unlinked "${worldName}".`, 'success', 5000);
+    showToast((globalThis.clTranslateUi?.("ui.unlinked-ec2f5ff6", { p0: (worldName) }) ?? `Unlinked "${worldName}".`), 'success', 5000);
 }
 
 // The link picker below is a near-copy of the chat-lore picker in chats.js (openChatLorePicker
@@ -15031,7 +15094,7 @@ function renderLinkLorebookList() {
     // Match + show by file_id (filename): thats what ST stores in extensions.world, not the internal JSON name.
     const worlds = (_linkLorebookWorlds || []).filter(w => !q || w.file_id.toLowerCase().includes(q));
     if (!worlds.length) {
-        listEl.innerHTML = `<div class="lorebook-link-empty">${(_linkLorebookWorlds || []).length ? 'No matches.' : 'No lorebooks found. Create one in the Lorebook Manager first.'}</div>`;
+        listEl.innerHTML = `<div class="lorebook-link-empty">${(_linkLorebookWorlds || []).length ? (globalThis.clTranslateMarkup?.("ui.no-matches-a51efeb6", []) ?? 'No matches.') : (globalThis.clTranslateMarkup?.("ui.no-lorebooks-found-create-one-f0e32187", []) ?? 'No lorebooks found. Create one in the Lorebook Manager first.')}</div>`;
         return;
     }
     listEl.innerHTML = worlds.map(w => {
@@ -15057,11 +15120,11 @@ async function linkLorebookToCharacter(fileId) {
     const current = activeChar.data?.extensions?.world || '';
     if (current === fileId) { closeLinkLorebookPicker(); return; }
     const success = await applyCardFieldUpdates(activeChar.avatar, { 'extensions.world': fileId }, { awaitNotify: true });
-    if (!success) { showToast('Failed to link lorebook', 'error'); return; }
+    if (!success) { showToast((globalThis.clTranslateUi?.("ui.failed-to-link-lorebook-9ee87b4c") ?? 'Failed to link lorebook'), 'error'); return; }
     closeLinkLorebookPicker();
     populateLorebookEditor(activeChar.data?.character_book || activeChar.character_book);
     populateLinkedLorebookBox(activeChar);
-    showToast(`Linked "${fileId}".`, 'success', 5000);
+    showToast((globalThis.clTranslateUi?.("ui.linked-f9f0f972", { p0: (fileId) }) ?? `Linked "${fileId}".`), 'success', 5000);
 }
 
 let _auxRowRunId = 0;
@@ -15082,7 +15145,7 @@ async function populateAuxLorebooksRow() {
         addBtn.disabled = isEditLocked;
         addBtn.classList.toggle('hidden', !canEdit);
     }
-    row.title = canEdit ? '' : 'Additional lorebooks are read-only here. Open the Library from SillyTavern to edit them.';
+    row.title = canEdit ? '' : (globalThis.clTranslateUi?.("ui.additional-lorebooks-are-read-only-here-6990a6e6") ?? 'Additional lorebooks are read-only here. Open the Library from SillyTavern to edit them.');
     const gen = _modalOpenGen;
     const run = ++_auxRowRunId;
     let books = [];
@@ -15091,14 +15154,14 @@ async function populateAuxLorebooksRow() {
     // Without the bridge and without books the row is pure noise (nothing shown, nothing addable).
     row.classList.toggle('hidden', !canEdit && !books.length);
     if (!books.length) {
-        pills.innerHTML = `<span class="linked-lorebook-aux-none">None</span>`;
+        pills.innerHTML = `<span data-cl-i18n-text="ui.none" class="linked-lorebook-aux-none">None</span>`;
         return;
     }
     pills.innerHTML = books.map(b => `
         <span class="aux-lorebook-pill" title="${escapeHtml(b)}">
             <i class="fa-solid fa-book"></i>
             <span class="aux-lorebook-pill-name">${escapeHtml(b)}</span>
-            ${canEdit ? `<button type="button" class="aux-lorebook-pill-x" data-aux-remove="${escapeHtml(b)}" title="Remove this additional lorebook">&times;</button>` : ''}
+            ${canEdit ? `<button data-cl-i18n-title="ui.remove-this-additional-lorebook-7fb1d069" type="button" class="aux-lorebook-pill-x" data-aux-remove="${escapeHtml(b)}" title="Remove this additional lorebook">&times;</button>` : ''}
         </span>`).join('');
 }
 
@@ -15110,7 +15173,7 @@ async function addAuxLorebookToCharacter(fileId) {
     if (_qualityLocalOnlyOpen) return;
     if (!activeChar || !fileId) return;
     if (!window.canEditCharLore()) {
-        showToast('Open the Library from SillyTavern to edit additional lorebooks', 'warning');
+        showToast((globalThis.clTranslateUi?.("ui.open-the-library-from-sillytavern-to-edit") ?? 'Open the Library from SillyTavern to edit additional lorebooks'), 'warning');
         return;
     }
     // Capture the write target up front; the awaits below must not retarget on a modal swap.
@@ -15118,11 +15181,11 @@ async function addAuxLorebookToCharacter(fileId) {
     const books = await window.getCharAdditionalLorebooks(avatar);
     if (books.includes(fileId)) { closeLinkLorebookPicker(); return; }
     const ok = await window.setCharAdditionalLorebooks(avatar, [...books, fileId]);
-    if (!ok) { showToast('Failed to add additional lorebook', 'error'); return; }
+    if (!ok) { showToast((globalThis.clTranslateUi?.("ui.failed-to-add-additional-lorebook-00ec7f3b") ?? 'Failed to add additional lorebook'), 'error'); return; }
     closeLinkLorebookPicker();
     populateAuxLorebooksRow();
     populateLinkedLorebookBox(activeChar);
-    showToast(`Added "${fileId}" as an additional lorebook.`, 'success', 5000);
+    showToast((globalThis.clTranslateUi?.("ui.added-as-an-additional-lorebook-926ea2f9", { p0: (fileId) }) ?? `Added "${fileId}" as an additional lorebook.`), 'success', 5000);
 }
 
 /**
@@ -15133,25 +15196,25 @@ async function removeAuxLorebookFromCharacter(fileId) {
     if (_qualityLocalOnlyOpen) return;
     if (!activeChar || !fileId) return;
     if (!window.canEditCharLore()) {
-        showToast('Open the Library from SillyTavern to edit additional lorebooks', 'warning');
+        showToast((globalThis.clTranslateUi?.("ui.open-the-library-from-sillytavern-to-edit") ?? 'Open the Library from SillyTavern to edit additional lorebooks'), 'warning');
         return;
     }
     // Capture the write target up front; the confirm + awaits must not retarget on a modal swap.
     const avatar = activeChar.avatar;
     const ok = await showConfirm({
-        title: 'Remove additional lorebook?',
-        message: `Remove "${fileId}" from ${getCharacterName(activeChar) || 'this character'}'s additional lorebooks? The lorebook file is kept.`,
-        confirmLabel: 'Remove',
-        cancelLabel: 'Cancel',
+        title: (globalThis.clTranslateUi?.("ui.remove-additional-lorebook-3290fce2") ?? 'Remove additional lorebook?'),
+        message: (globalThis.clTranslateUi?.("ui.remove-from-s-additional-lorebooks-the-d2f8f511", { p0: (fileId), p1: (getCharacterName(activeChar) || 'this character') }) ?? `Remove "${fileId}" from ${getCharacterName(activeChar) || 'this character'}'s additional lorebooks? The lorebook file is kept.`),
+        confirmLabel: (globalThis.clTranslateUi?.("ui.remove") ?? 'Remove'),
+        cancelLabel: (globalThis.clTranslateUi?.("ui.cancel") ?? 'Cancel'),
         danger: true,
     });
     if (!ok) return;
     const books = await window.getCharAdditionalLorebooks(avatar);
     const success = await window.setCharAdditionalLorebooks(avatar, books.filter(b => b !== fileId));
-    if (!success) { showToast('Failed to remove additional lorebook', 'error'); return; }
+    if (!success) { showToast((globalThis.clTranslateUi?.("ui.failed-to-remove-additional-lorebook-58ea173d") ?? 'Failed to remove additional lorebook'), 'error'); return; }
     populateAuxLorebooksRow();
     populateLinkedLorebookBox(activeChar);
-    showToast(`Removed "${fileId}".`, 'success', 5000);
+    showToast((globalThis.clTranslateUi?.("ui.removed-652a192c", { p0: (fileId) }) ?? `Removed "${fileId}".`), 'success', 5000);
 }
 
 /**
@@ -15163,7 +15226,7 @@ function openGreetingsModal() {
     const altGreetingsContainer = document.getElementById('altGreetingsEditContainer');
     
     if (!firstMesField) {
-        showToast('Greetings fields not found', 'error');
+        showToast((globalThis.clTranslateUi?.("ui.greetings-fields-not-found-0b1ab6c0") ?? 'Greetings fields not found'), 'error');
         return;
     }
     
@@ -15183,16 +15246,16 @@ function openGreetingsModal() {
         altGreetingsHtml += `
             <div class="expanded-greeting-item" data-index="${idx}">
                 <div class="expanded-greeting-header">
-                    <button type="button" class="expanded-greeting-collapse-btn" title="Expand/Collapse">
+                    <button data-cl-i18n-title="ui.expand-collapse-deabff84" type="button" class="expanded-greeting-collapse-btn" title="Expand/Collapse">
                         <i class="fa-solid fa-chevron-down"></i>
                     </button>
                     <span class="expanded-greeting-num">#${idx + 1}</span>
                     <span class="expanded-greeting-preview">${escapeHtml(previewText)}</span>
-                    <button type="button" class="expanded-greeting-delete" title="Delete this greeting">
+                    <button data-cl-i18n-title="ui.delete-this-greeting-27cfbdd6" type="button" class="expanded-greeting-delete" title="Delete this greeting">
                         <i class="fa-solid fa-trash"></i>
                     </button>
                 </div>
-                <textarea class="glass-input expanded-greeting-textarea" rows="6" placeholder="Alternate greeting message...">${escapeHtml(greeting)}</textarea>
+                <textarea data-cl-i18n-placeholder="ui.alternate-greeting-message-fa31c303" class="glass-input expanded-greeting-textarea" rows="6" placeholder="Alternate greeting message...">${escapeHtml(greeting)}</textarea>
             </div>
         `;
     });
@@ -15201,49 +15264,49 @@ function openGreetingsModal() {
         <div id="greetingsExpandModal" class="modal-overlay">
             <div class="modal-glass section-expand-modal" id="greetingsExpandModalInner">
                 <div class="modal-header">
-                    <h2><i class="fa-solid fa-comments"></i> Edit Greetings</h2>
+                    <h2 data-cl-i18n-text="ui.edit-greetings-f839d996"><i class="fa-solid fa-comments"></i> Edit Greetings</h2>
                     <div class="modal-header-controls">
                         <div class="display-control-btns zoom-controls" id="greetingsZoomControls">
-                            <button type="button" class="display-control-btn" data-zoom="out" title="Zoom Out">
+                            <button data-cl-i18n-title="ui.zoom-out-40ec55e3" type="button" class="display-control-btn" data-zoom="out" title="Zoom Out">
                                 <i class="fa-solid fa-minus"></i>
                             </button>
                             <span class="zoom-level" id="greetingsZoomDisplay">100%</span>
-                            <button type="button" class="display-control-btn" data-zoom="in" title="Zoom In">
+                            <button data-cl-i18n-title="ui.zoom-in-28d88822" type="button" class="display-control-btn" data-zoom="in" title="Zoom In">
                                 <i class="fa-solid fa-plus"></i>
                             </button>
-                            <button type="button" class="display-control-btn" data-zoom="reset" title="Reset Zoom">
+                            <button data-cl-i18n-title="ui.reset-zoom-b6b5f5ac" type="button" class="display-control-btn" data-zoom="reset" title="Reset Zoom">
                                 <i class="fa-solid fa-rotate-left"></i>
                             </button>
                         </div>
                     </div>
                     <div class="modal-controls">
-                        <button id="greetingsModalSave" class="action-btn primary"><i class="fa-solid fa-check"></i> Apply All</button>
+                        <button data-cl-i18n-text="ui.apply-all-e5a51988" id="greetingsModalSave" class="action-btn primary"><i class="fa-solid fa-check"></i> Apply All</button>
                         <button class="close-btn" id="greetingsModalClose">&times;</button>
                     </div>
                 </div>
                 <div class="section-expand-body" id="greetingsExpandBody">
                     <div class="expanded-greeting-section">
-                        <h3 class="expanded-section-label"><i class="fa-solid fa-message"></i> First Message</h3>
-                        <textarea id="expandedFirstMes" class="glass-input expanded-greeting-textarea first-message" rows="8" placeholder="Opening message from the character...">${escapeHtml(firstMesField.value)}</textarea>
+                        <h3 data-cl-i18n-text="ui.first-message" class="expanded-section-label"><i class="fa-solid fa-message"></i> First Message</h3>
+                        <textarea data-cl-i18n-placeholder="ui.opening-message-from-the-character" id="expandedFirstMes" class="glass-input expanded-greeting-textarea first-message" rows="8" placeholder="Opening message from the character...">${escapeHtml(firstMesField.value)}</textarea>
                     </div>
                     
                     <div class="expanded-greeting-section">
-                        <h3 class="expanded-section-label">
+                        <h3 data-cl-i18n-text="ui.alternate-greetings" class="expanded-section-label">
                             <i class="fa-solid fa-layer-group"></i> Alternate Greetings
                             <div class="expanded-greetings-header-actions">
-                                <button type="button" id="collapseAllGreetingsBtn" class="action-btn secondary small" title="Collapse All">
+                                <button data-cl-i18n-title="ui.collapse-all-7d3c02d1" type="button" id="collapseAllGreetingsBtn" class="action-btn secondary small" title="Collapse All">
                                     <i class="fa-solid fa-compress-alt"></i>
                                 </button>
-                                <button type="button" id="expandAllGreetingsBtn" class="action-btn secondary small" title="Expand All">
+                                <button data-cl-i18n-title="ui.expand-all-29e0af9d" type="button" id="expandAllGreetingsBtn" class="action-btn secondary small" title="Expand All">
                                     <i class="fa-solid fa-expand-alt"></i>
                                 </button>
-                                <button type="button" id="addExpandedGreetingBtn" class="action-btn secondary small">
+                                <button data-cl-i18n-text="ui.add-greeting" type="button" id="addExpandedGreetingBtn" class="action-btn secondary small">
                                     <i class="fa-solid fa-plus"></i> Add Greeting
                                 </button>
                             </div>
                         </h3>
                         <div id="expandedAltGreetingsContainer" class="expanded-greetings-list">
-                            ${altGreetingsHtml || '<div class="no-alt-greetings">No alternate greetings yet. Click "Add Greeting" to create one.</div>'}
+                            ${altGreetingsHtml || "<div data-cl-i18n-text=\"ui.no-alternate-greetings-yet-click-add-ab4e6c06\" class=\"no-alt-greetings\">No alternate greetings yet. Click \"Add Greeting\" to create one.</div>"}
                         </div>
                     </div>
                 </div>
@@ -15301,16 +15364,16 @@ function openGreetingsModal() {
         const newGreetingHtml = `
             <div class="expanded-greeting-item" data-index="${idx}">
                 <div class="expanded-greeting-header">
-                    <button type="button" class="expanded-greeting-collapse-btn" title="Expand/Collapse">
+                    <button data-cl-i18n-title="ui.expand-collapse-deabff84" type="button" class="expanded-greeting-collapse-btn" title="Expand/Collapse">
                         <i class="fa-solid fa-chevron-down"></i>
                     </button>
                     <span class="expanded-greeting-num">#${idx + 1}</span>
-                    <span class="expanded-greeting-preview">Empty greeting</span>
-                    <button type="button" class="expanded-greeting-delete" title="Delete this greeting">
+                    <span data-cl-i18n-text="ui.empty-greeting-c354c2db" class="expanded-greeting-preview">Empty greeting</span>
+                    <button data-cl-i18n-title="ui.delete-this-greeting-27cfbdd6" type="button" class="expanded-greeting-delete" title="Delete this greeting">
                         <i class="fa-solid fa-trash"></i>
                     </button>
                 </div>
-                <textarea class="glass-input expanded-greeting-textarea" rows="6" placeholder="Alternate greeting message..."></textarea>
+                <textarea data-cl-i18n-placeholder="ui.alternate-greeting-message-fa31c303" class="glass-input expanded-greeting-textarea" rows="6" placeholder="Alternate greeting message..."></textarea>
             </div>
         `;
         container.insertAdjacentHTML('beforeend', newGreetingHtml);
@@ -15364,7 +15427,7 @@ function openGreetingsModal() {
         
         // Show "no greetings" message if empty
         if (items.length === 0) {
-            container.innerHTML = '<div class="no-alt-greetings">No alternate greetings yet. Click "Add Greeting" to create one.</div>';
+            container.innerHTML = "<div data-cl-i18n-text=\"ui.no-alternate-greetings-yet-click-add-ab4e6c06\" class=\"no-alt-greetings\">No alternate greetings yet. Click \"Add Greeting\" to create one.</div>";
         }
     }
     
@@ -15428,7 +15491,7 @@ function openGreetingsModal() {
         
         closeModal();
         document.removeEventListener('keydown', handleKeydown);
-        showToast('Greetings updated', 'success');
+        showToast((globalThis.clTranslateUi?.("ui.greetings-updated-53a4aad8") ?? 'Greetings updated'), 'success');
     };
 }
 
@@ -15440,7 +15503,7 @@ function openLorebookModal() {
     const lorebookContainer = document.getElementById('lorebookEntriesEdit');
     
     if (!lorebookContainer) {
-        showToast('Lorebook container not found', 'error');
+        showToast((globalThis.clTranslateUi?.("ui.lorebook-container-not-found") ?? 'Lorebook container not found'), 'error');
         return;
     }
     
@@ -15468,43 +15531,43 @@ function openLorebookModal() {
         <div id="lorebookExpandModal" class="modal-overlay">
             <div class="modal-glass section-expand-modal lorebook-expand-modal" id="lorebookExpandModalInner">
                 <div class="modal-header">
-                    <h2><i class="fa-solid fa-book"></i> Edit Lorebook</h2>
+                    <h2 data-cl-i18n-text="ui.edit-lorebook-9c905bce"><i class="fa-solid fa-book"></i> Edit Lorebook</h2>
                     <div class="modal-header-controls">
                         <div class="display-control-btns zoom-controls" id="lorebookZoomControls">
-                            <button type="button" class="display-control-btn" data-zoom="out" title="Zoom Out">
+                            <button data-cl-i18n-title="ui.zoom-out-40ec55e3" type="button" class="display-control-btn" data-zoom="out" title="Zoom Out">
                                 <i class="fa-solid fa-minus"></i>
                             </button>
                             <span class="zoom-level" id="lorebookZoomDisplay">100%</span>
-                            <button type="button" class="display-control-btn" data-zoom="in" title="Zoom In">
+                            <button data-cl-i18n-title="ui.zoom-in-28d88822" type="button" class="display-control-btn" data-zoom="in" title="Zoom In">
                                 <i class="fa-solid fa-plus"></i>
                             </button>
-                            <button type="button" class="display-control-btn" data-zoom="reset" title="Reset Zoom">
+                            <button data-cl-i18n-title="ui.reset-zoom-b6b5f5ac" type="button" class="display-control-btn" data-zoom="reset" title="Reset Zoom">
                                 <i class="fa-solid fa-rotate-left"></i>
                             </button>
                         </div>
                     </div>
                     <div class="modal-controls">
-                        <button id="lorebookModalSave" class="action-btn primary"><i class="fa-solid fa-check"></i> Apply All</button>
+                        <button data-cl-i18n-text="ui.apply-all-e5a51988" id="lorebookModalSave" class="action-btn primary"><i class="fa-solid fa-check"></i> Apply All</button>
                         <button class="close-btn" id="lorebookModalClose">&times;</button>
                     </div>
                 </div>
                 <div class="section-expand-body" id="lorebookExpandBody">
                     <div class="expanded-lorebook-header">
-                        <span id="expandedLorebookCount">${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}</span>
+                        <span id="expandedLorebookCount">${globalThis.clTranslateUi?.('ui.entry-count', { count: entries.length }) ?? `${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}`}</span>
                         <div class="expanded-lorebook-header-actions">
-                            <button type="button" id="collapseAllLorebookBtn" class="action-btn secondary small" title="Collapse All">
+                            <button data-cl-i18n-title="ui.collapse-all-7d3c02d1" type="button" id="collapseAllLorebookBtn" class="action-btn secondary small" title="Collapse All">
                                 <i class="fa-solid fa-compress-alt"></i>
                             </button>
-                            <button type="button" id="expandAllLorebookBtn" class="action-btn secondary small" title="Expand All">
+                            <button data-cl-i18n-title="ui.expand-all-29e0af9d" type="button" id="expandAllLorebookBtn" class="action-btn secondary small" title="Expand All">
                                 <i class="fa-solid fa-expand-alt"></i>
                             </button>
-                            <button type="button" id="addExpandedLorebookEntryBtn" class="action-btn secondary small">
+                            <button data-cl-i18n-text="ui.add-entry" type="button" id="addExpandedLorebookEntryBtn" class="action-btn secondary small">
                                 <i class="fa-solid fa-plus"></i> Add Entry
                             </button>
                         </div>
                     </div>
                     <div id="expandedLorebookContainer" class="expanded-lorebook-list">
-                        ${entriesHtml || '<div class="no-lorebook-entries">No lorebook entries yet. Click "Add Entry" to create one.</div>'}
+                        ${entriesHtml || "<div data-cl-i18n-text=\"ui.no-lorebook-entries-yet-click-add-40e45ed7\" class=\"no-lorebook-entries\">No lorebook entries yet. Click \"Add Entry\" to create one.</div>"}
                     </div>
                 </div>
             </div>
@@ -15653,7 +15716,7 @@ function openLorebookModal() {
         updateLorebookCount();
         closeModal();
         document.removeEventListener('keydown', handleKeydown);
-        showToast('Lorebook updated', 'success');
+        showToast((globalThis.clTranslateUi?.("ui.lorebook-updated") ?? 'Lorebook updated'), 'success');
     };
 }
 
@@ -15662,17 +15725,17 @@ function buildExpandedLorebookEntryHtml(entry, idx) {
     return `
         <div class="expanded-lorebook-entry${entry.enabled ? '' : ' disabled'}" data-index="${idx}">
             <div class="expanded-lorebook-entry-header">
-                <button type="button" class="expanded-lorebook-collapse-btn" title="Expand/Collapse">
+                <button data-cl-i18n-title="ui.expand-collapse-deabff84" type="button" class="expanded-lorebook-collapse-btn" title="Expand/Collapse">
                     <i class="fa-solid fa-chevron-down"></i>
                 </button>
-                <input type="text" class="glass-input expanded-lorebook-name" placeholder="Entry name/comment" value="${escapeHtml(entry.name)}">
+                <input data-cl-i18n-placeholder="ui.entry-name-comment-f7e1d60e" type="text" class="glass-input expanded-lorebook-name" placeholder="Entry name/comment" value="${escapeHtml(entry.name)}">
                 <span class="expanded-lorebook-preview"><i class="fa-solid fa-key"></i> ${escapeHtml(keysPreview)}</span>
                 <div class="expanded-lorebook-entry-controls">
-                    <label class="expanded-lorebook-toggle ${entry.enabled ? 'enabled' : 'disabled'}" title="Toggle enabled">
+                    <label data-cl-i18n-title="ui.toggle-enabled-db6be009" class="expanded-lorebook-toggle ${entry.enabled ? 'enabled' : 'disabled'}" title="Toggle enabled">
                         <input type="checkbox" class="expanded-lorebook-enabled" ${entry.enabled ? 'checked' : ''} style="display: none;">
-                        ${entry.enabled ? '<i class="fa-solid fa-toggle-on"></i> On' : '<i class="fa-solid fa-toggle-off"></i> Off'}
+                        ${entry.enabled ? ("<i class=\"fa-solid fa-toggle-on\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.on-2483239d", []) ?? "On") + "") : ("<i class=\"fa-solid fa-toggle-off\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.off-75cfe729", []) ?? "Off") + "")}
                     </label>
-                    <button type="button" class="expanded-lorebook-delete" title="Delete entry">
+                    <button data-cl-i18n-title="ui.delete-entry-d259adce" type="button" class="expanded-lorebook-delete" title="Delete entry">
                         <i class="fa-solid fa-trash"></i>
                     </button>
                 </div>
@@ -15680,37 +15743,37 @@ function buildExpandedLorebookEntryHtml(entry, idx) {
             <div class="expanded-lorebook-entry-body">
                 <div class="expanded-lorebook-row">
                     <div class="form-group flex-1">
-                        <label>Keys <span class="label-hint">(comma-separated)</span></label>
-                        <input type="text" class="glass-input expanded-lorebook-keys" placeholder="keyword1, keyword2" value="${escapeHtml(entry.keys)}">
+                        <label data-cl-i18n-text="ui.keys-7fb13aee">Keys <span data-cl-i18n-text="ui.comma-separated-ccc4f60f" class="label-hint">(comma-separated)</span></label>
+                        <input data-cl-i18n-placeholder="ui.keyword1-keyword2-acc1bf51" type="text" class="glass-input expanded-lorebook-keys" placeholder="keyword1, keyword2" value="${escapeHtml(entry.keys)}">
                     </div>
                 </div>
                 <div class="expanded-lorebook-row">
                     <div class="form-group flex-1">
-                        <label>Secondary Keys <span class="label-hint">(optional, for selective)</span></label>
-                        <input type="text" class="glass-input expanded-lorebook-secondary-keys" placeholder="secondary1, secondary2" value="${escapeHtml(entry.secondaryKeys)}">
+                        <label data-cl-i18n-text="ui.secondary-keys-acf849d2">Secondary Keys <span data-cl-i18n-text="ui.optional-for-selective-6d41c560" class="label-hint">(optional, for selective)</span></label>
+                        <input data-cl-i18n-placeholder="ui.secondary1-secondary2-3c8a0ba9" type="text" class="glass-input expanded-lorebook-secondary-keys" placeholder="secondary1, secondary2" value="${escapeHtml(entry.secondaryKeys)}">
                     </div>
                 </div>
                 <div class="expanded-lorebook-row">
                     <div class="form-group flex-1">
-                        <label>Content</label>
-                        <textarea class="glass-input expanded-lorebook-content" rows="5" placeholder="Lore content...">${escapeHtml(entry.content)}</textarea>
+                        <label data-cl-i18n-text="ui.content">Content</label>
+                        <textarea data-cl-i18n-placeholder="ui.lore-content-1dc891f5" class="glass-input expanded-lorebook-content" rows="5" placeholder="Lore content...">${escapeHtml(entry.content)}</textarea>
                     </div>
                 </div>
                 <div class="expanded-lorebook-options">
                     <label>
                         <input type="checkbox" class="expanded-lorebook-selective" ${entry.selective ? 'checked' : ''}>
-                        <span>Selective</span>
+                        <span data-cl-i18n-text="ui.selective-83d715d2">Selective</span>
                     </label>
                     <label>
                         <input type="checkbox" class="expanded-lorebook-constant" ${entry.constant ? 'checked' : ''}>
-                        <span>Constant</span>
+                        <span data-cl-i18n-text="ui.constant-48458199">Constant</span>
                     </label>
                     <div class="expanded-lorebook-number">
-                        <label>Order:</label>
+                        <label data-cl-i18n-text="ui.order-5bc4ae47">Order:</label>
                         <input type="number" class="glass-input expanded-lorebook-order" value="${entry.order}">
                     </div>
                     <div class="expanded-lorebook-number">
-                        <label>Priority:</label>
+                        <label data-cl-i18n-text="ui.priority-2b374f3f">Priority:</label>
                         <input type="number" class="glass-input expanded-lorebook-priority" value="${entry.priority}">
                     </div>
                 </div>
@@ -15749,7 +15812,7 @@ function setupExpandedLorebookEntryHandlers(entryEl) {
         const newEnabled = !isEnabled;
         checkbox.checked = newEnabled;
         toggleLabel.className = `expanded-lorebook-toggle ${newEnabled ? 'enabled' : 'disabled'}`;
-        toggleLabel.innerHTML = `<input type="checkbox" class="expanded-lorebook-enabled" ${newEnabled ? 'checked' : ''} style="display: none;">${newEnabled ? '<i class="fa-solid fa-toggle-on"></i> On' : '<i class="fa-solid fa-toggle-off"></i> Off'}`;
+        toggleLabel.innerHTML = `<input type="checkbox" class="expanded-lorebook-enabled" ${newEnabled ? 'checked' : ''} style="display: none;">${newEnabled ? ("<i class=\"fa-solid fa-toggle-on\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.on-2483239d", []) ?? "On") + "") : ("<i class=\"fa-solid fa-toggle-off\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.off-75cfe729", []) ?? "Off") + "")}`;
         entryEl.classList.toggle('disabled', !newEnabled);
     };
     
@@ -15773,7 +15836,7 @@ function renumberExpandedLorebookEntries() {
     
     // Show "no entries" message if empty
     if (entries.length === 0) {
-        container.innerHTML = '<div class="no-lorebook-entries">No lorebook entries yet. Click "Add Entry" to create one.</div>';
+        container.innerHTML = "<div data-cl-i18n-text=\"ui.no-lorebook-entries-yet-click-add-40e45ed7\" class=\"no-lorebook-entries\">No lorebook entries yet. Click \"Add Entry\" to create one.</div>";
     }
 }
 
@@ -15783,7 +15846,7 @@ function updateExpandedLorebookCount() {
     if (!container || !countEl) return;
     
     const count = container.querySelectorAll('.expanded-lorebook-entry').length;
-    countEl.textContent = `${count} ${count === 1 ? 'entry' : 'entries'}`;
+    countEl.textContent = `${globalThis.clTranslateUi?.('ui.entry-count', { count }) ?? `${count} ${count === 1 ? 'entry' : 'entries'}`}`;
 }
 
 /**
@@ -15792,7 +15855,7 @@ function updateExpandedLorebookCount() {
 function openExpandedFieldEditor(fieldId, fieldLabel) {
     const originalField = document.getElementById(fieldId);
     if (!originalField) {
-        showToast('Field not found', 'error');
+        showToast((globalThis.clTranslateUi?.("ui.field-not-found-88b610ed") ?? 'Field not found'), 'error');
         return;
     }
     
@@ -15813,7 +15876,7 @@ function openExpandedFieldEditor(fieldId, fieldLabel) {
     
     // Preview toggle button only for Creator's Notes
     const previewToggleHtml = isCreatorNotes ? `
-        <button id="expandFieldPreviewToggle" class="action-btn secondary" title="Toggle Preview">
+        <button data-cl-i18n-title="ui.toggle-preview-f4ab6539" data-cl-i18n-text="ui.preview" id="expandFieldPreviewToggle" class="action-btn secondary" title="Toggle Preview">
             <i class="fa-solid fa-eye"></i> Preview
         </button>
     ` : '';
@@ -15826,12 +15889,12 @@ function openExpandedFieldEditor(fieldId, fieldLabel) {
                     <h2><i class="${fieldIcon}"></i> ${escapeHtml(fieldLabel)}</h2>
                     <div class="modal-controls">
                         ${previewToggleHtml}
-                        <button id="expandFieldSave" class="action-btn primary"><i class="fa-solid fa-check"></i> Apply</button>
+                        <button data-cl-i18n-text="ui.apply-dc5436ce" id="expandFieldSave" class="action-btn primary"><i class="fa-solid fa-check"></i> Apply</button>
                         <button class="close-btn" id="expandFieldClose">&times;</button>
                     </div>
                 </div>
                 <div class="expand-field-body" id="expandFieldBody">
-                    <textarea id="expandFieldTextarea" class="glass-input expand-field-textarea" placeholder="Enter ${escapeHtml(fieldLabel.toLowerCase())}...">${escapeHtml(currentValue)}</textarea>
+                    <textarea id="expandFieldTextarea" class="glass-input expand-field-textarea" placeholder="${(globalThis.clTranslateMarkup?.("ui.enter-e270e890", [(escapeHtml(fieldLabel.toLowerCase()))]) ?? `Enter ${escapeHtml(fieldLabel.toLowerCase())}...`)}">${escapeHtml(currentValue)}</textarea>
                     ${isCreatorNotes ? '<div id="expandFieldPreview" class="expand-field-preview scrolling-text" style="display: none;"></div>' : ''}
                 </div>
             </div>
@@ -15867,14 +15930,14 @@ function openExpandedFieldEditor(fieldId, fieldLabel) {
                 expandTextarea.style.display = 'none';
                 previewDiv.style.display = 'block';
                 previewDiv.innerHTML = formatRichText(expandTextarea.value, 'Character', true);
-                previewToggle.innerHTML = '<i class="fa-solid fa-code"></i> Edit';
-                previewToggle.title = 'Switch to Edit Mode';
+                previewToggle.innerHTML = ("<i class=\"fa-solid fa-code\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.edit", []) ?? "Edit") + "");
+                previewToggle.title = (globalThis.clTranslateUi?.("ui.switch-to-edit-mode-3d295de7") ?? 'Switch to Edit Mode');
             } else {
                 // Switch to edit mode
                 expandTextarea.style.display = 'block';
                 previewDiv.style.display = 'none';
-                previewToggle.innerHTML = '<i class="fa-solid fa-eye"></i> Preview';
-                previewToggle.title = 'Toggle Preview';
+                previewToggle.innerHTML = ("<i class=\"fa-solid fa-eye\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.preview", []) ?? "Preview") + "");
+                previewToggle.title = (globalThis.clTranslateUi?.("ui.toggle-preview-f4ab6539") ?? 'Toggle Preview');
                 expandTextarea.focus();
             }
         };
@@ -15903,7 +15966,7 @@ function openExpandedFieldEditor(fieldId, fieldLabel) {
         
         closeExpandModal();
         document.removeEventListener('keydown', handleKeydown);
-        showToast('Changes applied to field', 'success');
+        showToast((globalThis.clTranslateUi?.("ui.changes-applied-to-field-84627ee4") ?? 'Changes applied to field'), 'success');
     };
 }
 
@@ -15913,7 +15976,7 @@ function openExpandedFieldEditor(fieldId, fieldLabel) {
 function openBrowseExpandedView(sectionId, label, iconClass) {
     const sectionEl = document.getElementById(sectionId);
     if (!sectionEl) {
-        showToast('Section not found', 'error');
+        showToast((globalThis.clTranslateUi?.("ui.section-not-found") ?? 'Section not found'), 'error');
         return;
     }
     
@@ -15974,25 +16037,25 @@ function openBrowseExpandedView(sectionId, label, iconClass) {
                     <h2><i class="${iconClass}"></i> ${escapeHtml(label)}</h2>
                     <div class="browse-expand-display-controls">
                         <div class="display-control-btns zoom-controls" id="chubExpandZoomControls">
-                            <button type="button" class="display-control-btn" data-zoom="out" title="Zoom Out">
+                            <button data-cl-i18n-title="ui.zoom-out-40ec55e3" type="button" class="display-control-btn" data-zoom="out" title="Zoom Out">
                                 <i class="fa-solid fa-minus"></i>
                             </button>
                             <span class="zoom-level" id="chubExpandZoomDisplay">100%</span>
-                            <button type="button" class="display-control-btn" data-zoom="in" title="Zoom In">
+                            <button data-cl-i18n-title="ui.zoom-in-28d88822" type="button" class="display-control-btn" data-zoom="in" title="Zoom In">
                                 <i class="fa-solid fa-plus"></i>
                             </button>
-                            <button type="button" class="display-control-btn" data-zoom="reset" title="Reset Zoom">
+                            <button data-cl-i18n-title="ui.reset-zoom-b6b5f5ac" type="button" class="display-control-btn" data-zoom="reset" title="Reset Zoom">
                                 <i class="fa-solid fa-rotate-left"></i>
                             </button>
                         </div>
                         <div class="display-control-btns" id="chubExpandSizeControls">
-                            <button type="button" class="display-control-btn" data-size="compact" title="Compact">
+                            <button data-cl-i18n-title="ui.compact" type="button" class="display-control-btn" data-size="compact" title="Compact">
                                 <i class="fa-solid fa-compress"></i>
                             </button>
-                            <button type="button" class="display-control-btn active" data-size="normal" title="Normal">
+                            <button data-cl-i18n-title="ui.normal-4c9f45d6" type="button" class="display-control-btn active" data-size="normal" title="Normal">
                                 <i class="fa-regular fa-window-maximize"></i>
                             </button>
-                            <button type="button" class="display-control-btn" data-size="wide" title="Wide">
+                            <button data-cl-i18n-title="ui.wide-b761fec0" type="button" class="display-control-btn" data-size="wide" title="Wide">
                                 <i class="fa-solid fa-expand"></i>
                             </button>
                         </div>
@@ -16140,66 +16203,66 @@ function initBrowseExpandButtons() {
 // ========================================
 
 const ADV_FILTER_FIELDS = {
-    name: { label: 'Name', type: 'text', operators: ['contains', 'not_contains', 'equals', 'starts_with', 'is_empty', 'is_not_empty'] },
-    listingName: { label: 'Listing Name', type: 'text', operators: ['contains', 'not_contains', 'equals', 'starts_with', 'is_empty', 'is_not_empty'] },
-    creator: { label: 'Creator', type: 'text', operators: ['contains', 'not_contains', 'equals', 'starts_with', 'is_empty', 'is_not_empty'] },
-    tags: { label: 'Tags', type: 'tag', operators: ['includes', 'excludes'] },
-    creatorNotes: { label: 'Creator Notes', type: 'text', operators: ['contains', 'not_contains', 'is_empty', 'is_not_empty'] },
-    favorite: { label: 'Favorite', type: 'boolean', operators: ['is_true', 'is_false'] },
-    providerLink: { label: 'Provider Link', type: 'provider', operators: ['is_linked', 'is_not_linked', 'linked_to', 'not_linked_to'] },
-    dateAdded: { label: 'Date Added', type: 'date', operators: ['before', 'after', 'in_the_last'] },
-    dateCreated: { label: 'Date Created', type: 'date', operators: ['before', 'after', 'in_the_last'] },
-    lastChat: { label: 'Last Chat', type: 'date', operators: ['before', 'after', 'in_the_last', 'never'] },
-    version: { label: 'Version', type: 'text', operators: ['contains', 'is_empty', 'is_not_empty'] },
-    tokens: { label: 'Token Count', type: 'number', operators: ['more_than', 'less_than', 'equals'] },
-    playlist: { label: 'Playlist', type: 'playlist', operators: ['in', 'not_in', 'in_any', 'not_in_any'] },
-    nameOverride: { label: 'Name Override', type: 'nameOverride', operators: ['has_override', 'no_override', 'set_to_card', 'set_to_listing'] },
+    name: { get label() { return (globalThis.clTranslateUi?.("smart.field.name") ?? 'Name'); }, type: 'text', operators: ['contains', 'not_contains', 'equals', 'starts_with', 'is_empty', 'is_not_empty'] },
+    listingName: { get label() { return (globalThis.clTranslateUi?.("ui.listing-name") ?? 'Listing Name'); }, type: 'text', operators: ['contains', 'not_contains', 'equals', 'starts_with', 'is_empty', 'is_not_empty'] },
+    creator: { get label() { return (globalThis.clTranslateUi?.("ui.creator") ?? 'Creator'); }, type: 'text', operators: ['contains', 'not_contains', 'equals', 'starts_with', 'is_empty', 'is_not_empty'] },
+    tags: { get label() { return (globalThis.clTranslateUi?.("ui.tags") ?? 'Tags'); }, type: 'tag', operators: ['includes', 'excludes'] },
+    creatorNotes: { get label() { return (globalThis.clTranslateUi?.("ui.creator-notes") ?? 'Creator Notes'); }, type: 'text', operators: ['contains', 'not_contains', 'is_empty', 'is_not_empty'] },
+    favorite: { get label() { return (globalThis.clTranslateUi?.("ui.favorite") ?? 'Favorite'); }, type: 'boolean', operators: ['is_true', 'is_false'] },
+    providerLink: { get label() { return (globalThis.clTranslateUi?.("ui.provider-link") ?? 'Provider Link'); }, type: 'provider', operators: ['is_linked', 'is_not_linked', 'linked_to', 'not_linked_to'] },
+    dateAdded: { get label() { return (globalThis.clTranslateUi?.("ui.date-added-eddc7186") ?? 'Date Added'); }, type: 'date', operators: ['before', 'after', 'in_the_last'] },
+    dateCreated: { get label() { return (globalThis.clTranslateUi?.("ui.date-created") ?? 'Date Created'); }, type: 'date', operators: ['before', 'after', 'in_the_last'] },
+    lastChat: { get label() { return (globalThis.clTranslateUi?.("ui.last-chat-e2ee6146") ?? 'Last Chat'); }, type: 'date', operators: ['before', 'after', 'in_the_last', 'never'] },
+    version: { get label() { return (globalThis.clTranslateUi?.("ui.version-e9659d14") ?? 'Version'); }, type: 'text', operators: ['contains', 'is_empty', 'is_not_empty'] },
+    tokens: { get label() { return (globalThis.clTranslateUi?.("ui.token-count-91a0ff4b") ?? 'Token Count'); }, type: 'number', operators: ['more_than', 'less_than', 'equals'] },
+    playlist: { get label() { return (globalThis.clTranslateUi?.("ui.playlist-ed4a7047") ?? 'Playlist'); }, type: 'playlist', operators: ['in', 'not_in', 'in_any', 'not_in_any'] },
+    nameOverride: { get label() { return (globalThis.clTranslateUi?.("ui.name-override-b14b23e8") ?? 'Name Override'); }, type: 'nameOverride', operators: ['has_override', 'no_override', 'set_to_card', 'set_to_listing'] },
 };
 
 const CHAT_ADV_FILTER_FIELDS = {
-    charName: { label: 'Character', type: 'text', operators: ['contains', 'not_contains', 'equals', 'starts_with'] },
-    chatName: { label: 'Chat Name', type: 'text', operators: ['contains', 'not_contains', 'equals', 'starts_with'] },
-    messageCount: { label: 'Messages', type: 'number', operators: ['more_than', 'less_than', 'equals'] },
-    lastMessage: { label: 'Last Message', type: 'date', operators: ['before', 'after', 'in_the_last'] },
-    isActive: { label: 'Active Chat', type: 'boolean', operators: ['is_true', 'is_false'] },
-    isGroupChat: { label: 'Group Chat', type: 'boolean', operators: ['is_true', 'is_false'] },
-    groupMember: { label: 'Group Member', type: 'text', operators: ['contains', 'not_contains', 'equals'] },
-    charFavorite: { label: 'Char Favorite', type: 'boolean', operators: ['is_true', 'is_false'] },
-    charTags: { label: 'Char Tags', type: 'tag', operators: ['includes', 'excludes'] },
-    charProviderLink: { label: 'Char Provider Link', type: 'provider', operators: ['is_linked', 'is_not_linked', 'linked_to', 'not_linked_to'] },
-    charPlaylist: { label: 'Char Playlist', type: 'playlist', operators: ['in', 'not_in', 'in_any', 'not_in_any'] },
-    chatLorebook: { label: 'Chat Lorebook', type: 'text', operators: ['is_not_empty', 'is_empty', 'contains', 'equals'] },
+    charName: { get label() { return (globalThis.clTranslateUi?.("ui.character-3dbc743c") ?? 'Character'); }, type: 'text', operators: ['contains', 'not_contains', 'equals', 'starts_with'] },
+    chatName: { get label() { return (globalThis.clTranslateUi?.("ui.chat-name-d27056dc") ?? 'Chat Name'); }, type: 'text', operators: ['contains', 'not_contains', 'equals', 'starts_with'] },
+    messageCount: { get label() { return (globalThis.clTranslateUi?.("ui.messages") ?? 'Messages'); }, type: 'number', operators: ['more_than', 'less_than', 'equals'] },
+    lastMessage: { get label() { return (globalThis.clTranslateUi?.("ui.last-message-68edb141") ?? 'Last Message'); }, type: 'date', operators: ['before', 'after', 'in_the_last'] },
+    isActive: { get label() { return (globalThis.clTranslateUi?.("ui.active-chat-ba0d5339") ?? 'Active Chat'); }, type: 'boolean', operators: ['is_true', 'is_false'] },
+    isGroupChat: { get label() { return (globalThis.clTranslateUi?.("ui.group-chat-8f958a1b") ?? 'Group Chat'); }, type: 'boolean', operators: ['is_true', 'is_false'] },
+    groupMember: { get label() { return (globalThis.clTranslateUi?.("ui.group-member-43fafbbc") ?? 'Group Member'); }, type: 'text', operators: ['contains', 'not_contains', 'equals'] },
+    charFavorite: { get label() { return (globalThis.clTranslateUi?.("ui.char-favorite-6b92a770") ?? 'Char Favorite'); }, type: 'boolean', operators: ['is_true', 'is_false'] },
+    charTags: { get label() { return (globalThis.clTranslateUi?.("ui.char-tags-be7affce") ?? 'Char Tags'); }, type: 'tag', operators: ['includes', 'excludes'] },
+    charProviderLink: { get label() { return (globalThis.clTranslateUi?.("ui.char-provider-link-aceb8788") ?? 'Char Provider Link'); }, type: 'provider', operators: ['is_linked', 'is_not_linked', 'linked_to', 'not_linked_to'] },
+    charPlaylist: { get label() { return (globalThis.clTranslateUi?.("ui.char-playlist-975b44a9") ?? 'Char Playlist'); }, type: 'playlist', operators: ['in', 'not_in', 'in_any', 'not_in_any'] },
+    chatLorebook: { get label() { return (globalThis.clTranslateUi?.("ui.chat-lorebook-a7798b24") ?? 'Chat Lorebook'); }, type: 'text', operators: ['is_not_empty', 'is_empty', 'contains', 'equals'] },
 };
 
 const ADV_FILTER_OP_LABELS = {
-    contains: 'contains',
-    not_contains: 'does not contain',
-    equals: 'equals',
-    starts_with: 'starts with',
-    is_empty: 'is empty',
-    is_not_empty: 'is not empty',
-    includes: 'includes',
-    excludes: 'excludes',
-    is_true: 'yes',
-    is_false: 'no',
-    is_linked: 'is linked',
-    is_not_linked: 'is not linked',
-    linked_to: 'linked to',
-    not_linked_to: 'not linked to',
-    before: 'before',
-    after: 'after',
-    in_the_last: 'in the last',
-    never: 'never',
-    more_than: 'more than',
-    less_than: 'less than',
-    in: 'in',
-    not_in: 'not in',
-    in_any: 'in any',
-    not_in_any: 'not in any',
-    has_override: 'yes',
-    no_override: 'no',
-    set_to_card: 'to card name',
-    set_to_listing: 'to listing name',
+    get contains() { return (globalThis.clTranslateUi?.("ui.contains-2a99bc98") ?? 'contains'); },
+    get not_contains() { return (globalThis.clTranslateUi?.("ui.does-not-contain-6d42bfb6") ?? 'does not contain'); },
+    get equals() { return (globalThis.clTranslateUi?.("ui.equals-0ff00aa9") ?? 'equals'); },
+    get starts_with() { return (globalThis.clTranslateUi?.("ui.starts-with-51b4de42") ?? 'starts with'); },
+    get is_empty() { return (globalThis.clTranslateUi?.("ui.is-empty-92badc9e") ?? 'is empty'); },
+    get is_not_empty() { return (globalThis.clTranslateUi?.("ui.is-not-empty-184d3542") ?? 'is not empty'); },
+    get includes() { return (globalThis.clTranslateUi?.("ui.includes-82c05c84") ?? 'includes'); },
+    get excludes() { return (globalThis.clTranslateUi?.("ui.excludes-b5e5b790") ?? 'excludes'); },
+    get is_true() { return (globalThis.clTranslateUi?.("ui.yes-9bd4fe30") ?? 'yes'); },
+    get is_false() { return (globalThis.clTranslateUi?.("ui.no-765a2415") ?? 'no'); },
+    get is_linked() { return (globalThis.clTranslateUi?.("ui.is-linked-8aabaf76") ?? 'is linked'); },
+    get is_not_linked() { return (globalThis.clTranslateUi?.("ui.is-not-linked-396e9622") ?? 'is not linked'); },
+    get linked_to() { return (globalThis.clTranslateUi?.("ui.linked-to-dd6ed232") ?? 'linked to'); },
+    get not_linked_to() { return (globalThis.clTranslateUi?.("ui.not-linked-to-7c904833") ?? 'not linked to'); },
+    get before() { return (globalThis.clTranslateUi?.("ui.before-c7241bfb") ?? 'before'); },
+    get after() { return (globalThis.clTranslateUi?.("ui.after-bd38c391") ?? 'after'); },
+    get in_the_last() { return (globalThis.clTranslateUi?.("ui.in-the-last-ce765c7d") ?? 'in the last'); },
+    get never() { return (globalThis.clTranslateUi?.("ui.never-7f04f815") ?? 'never'); },
+    get more_than() { return (globalThis.clTranslateUi?.("ui.more-than-b3754633") ?? 'more than'); },
+    get less_than() { return (globalThis.clTranslateUi?.("ui.less-than-2a9ce8f0") ?? 'less than'); },
+    get in() { return (globalThis.clTranslateUi?.("ui.in-0c0c301a") ?? 'in'); },
+    get not_in() { return (globalThis.clTranslateUi?.("ui.not-in-5459dfba") ?? 'not in'); },
+    get in_any() { return (globalThis.clTranslateUi?.("ui.in-any-f4ca02ba") ?? 'in any'); },
+    get not_in_any() { return (globalThis.clTranslateUi?.("ui.not-in-any-19f66845") ?? 'not in any'); },
+    get has_override() { return (globalThis.clTranslateUi?.("ui.yes-9bd4fe30") ?? 'yes'); },
+    get no_override() { return (globalThis.clTranslateUi?.("ui.no-765a2415") ?? 'no'); },
+    get set_to_card() { return (globalThis.clTranslateUi?.("ui.to-card-name-0d5195f2") ?? 'to card name'); },
+    get set_to_listing() { return (globalThis.clTranslateUi?.("ui.to-listing-name-1ac5676e") ?? 'to listing name'); },
 };
 
 const ADV_FILTER_NO_VALUE_OPS = new Set([
@@ -16210,7 +16273,7 @@ const ADV_FILTER_NO_VALUE_OPS = new Set([
 const ADV_FILTER_PROVIDERS = [
     { value: 'chub', label: 'ChubAI' },
     { value: 'janitorai', label: 'JanitorAI' },
-    { value: 'jannyai', label: 'JanitorAI (via JannyAI)' },
+    { value: 'jannyai', get label() { return (globalThis.clTranslateUi?.("ui.janitorai-via-jannyai-2ec0b3bc") ?? 'JanitorAI (via JannyAI)'); } },
     { value: 'chartavern', label: 'CharacterTavern' },
     { value: 'pygmalion', label: 'Pygmalion' },
     { value: 'wyvern', label: 'Wyvern' },
@@ -16266,7 +16329,7 @@ async function saveFilterPresets() {
         if (!resp.ok) throw new Error(resp.status);
     } catch (e) {
         console.error('[FilterPresets] Save failed:', e.message);
-        showToast('Failed to save filter presets', 'error');
+        showToast((globalThis.clTranslateUi?.("ui.failed-to-save-filter-presets-d79800de") ?? 'Failed to save filter presets'), 'error');
     } finally {
         _filterPresetsSaving = false;
         if (_filterPresetsSaveQueued) { _filterPresetsSaveQueued = false; saveFilterPresets(); }
@@ -16294,12 +16357,12 @@ async function saveCurrentAsFilterPreset(name) {
     if (!name) return;
     const rules = getAdvFilterRules();
     const activeRules = rules.filter(r => ADV_FILTER_NO_VALUE_OPS.has(r.operator) || !!r.value);
-    if (activeRules.length === 0) { showToast('No active filters to save', 'warning'); return; }
+    if (activeRules.length === 0) { showToast((globalThis.clTranslateUi?.("ui.no-active-filters-to-save") ?? 'No active filters to save'), 'warning'); return; }
     await loadFilterPresets();
     const key = currentView === 'chats' ? 'chat' : 'char';
     const nameLower = name.toLowerCase();
     if (_filterPresetsData[key].some(p => p.name.toLowerCase() === nameLower)) {
-        showToast(`A preset named "${name}" already exists`, 'warning');
+        showToast((globalThis.clTranslateUi?.("ui.a-preset-named-already-exists-9f704055", { p0: (name) }) ?? `A preset named "${name}" already exists`), 'warning');
         return;
     }
     const serialized = activeRules.map(({ field, operator, value }) => ({ field, operator, value }));
@@ -16308,7 +16371,7 @@ async function saveCurrentAsFilterPreset(name) {
     const input = document.getElementById('advFilterPresetNameInput');
     if (input) input.value = '';
     saveFilterPresets();
-    showToast(`Preset "${name}" saved`, 'success', 2000);
+    showToast((globalThis.clTranslateUi?.("ui.preset-saved-20568f7f", { p0: (name) }) ?? `Preset "${name}" saved`), 'success', 2000);
 }
 
 async function applyFilterPreset(uid, opts = {}) {
@@ -16321,7 +16384,7 @@ async function applyFilterPreset(uid, opts = {}) {
     triggerAdvFilterSearch();
     if (!opts.silent) {
         closeAdvFilterPresetsPanel();
-        showToast(`Loaded "${preset.name}"`, 'success', 2000);
+        showToast((globalThis.clTranslateUi?.("ui.loaded-200bb32a", { p0: (preset.name) }) ?? `Loaded "${preset.name}"`), 'success', 2000);
     }
     return preset;
 }
@@ -16334,7 +16397,7 @@ function populateDefaultFilterPresetSelect(selectEl, currentValue) {
     if (!selectEl) return;
     loadFilterPresets().then(() => {
         const presets = (_filterPresetsData && _filterPresetsData.char) || [];
-        const opts = ['<option value="" data-icon="fa-solid fa-ban">(None)</option>'];
+        const opts = ["<option data-cl-i18n-text=\"ui.none-2\" value=\"\" data-icon=\"fa-solid fa-ban\">(None)</option>"];
         for (const p of presets) {
             const safeName = (p.name || '').replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
             opts.push(`<option value="${p.uid}" data-icon="fa-solid fa-filter">${safeName}</option>`);
@@ -16389,8 +16452,8 @@ function rerenderAdvFilterPresets() {
     const filtered = query ? presets.filter(p => p.name.toLowerCase().includes(query)) : presets;
     if (filtered.length === 0) {
         list.innerHTML = presets.length === 0
-            ? `<div class="adv-filter-presets-empty">No saved presets</div>`
-            : `<div class="adv-filter-presets-empty">No match</div>`;
+            ? `<div data-cl-i18n-text="ui.no-saved-presets-61043d01" class="adv-filter-presets-empty">No saved presets</div>`
+            : `<div data-cl-i18n-text="ui.no-match-0cd9cfb5" class="adv-filter-presets-empty">No match</div>`;
         return;
     }
     list.innerHTML = filtered.map(p => `<div class="adv-filter-preset-item">
@@ -16398,7 +16461,7 @@ function rerenderAdvFilterPresets() {
             <i class="fa-regular fa-bookmark"></i>
             <span>${escapeHtml(p.name)}</span>
         </button>
-        <button class="adv-filter-preset-delete" data-uid="${escapeHtml(p.uid)}" title="Delete">
+        <button data-cl-i18n-title="ui.delete" class="adv-filter-preset-delete" data-uid="${escapeHtml(p.uid)}" title="Delete">
             <i class="fa-solid fa-xmark"></i>
         </button>
     </div>`).join('');
@@ -16531,7 +16594,7 @@ function buildAdvFilterRowHtml(rule, idx) {
         <select class="adv-filter-field" data-rule-id="${rule.id}">${fieldOptions}</select>
         <select class="adv-filter-operator" data-rule-id="${rule.id}">${opOptions}</select>
         ${valueHtml}
-        <button class="adv-filter-remove" data-rule-id="${rule.id}" title="Remove"><i class="fa-solid fa-xmark"></i></button>
+        <button data-cl-i18n-title="ui.remove" class="adv-filter-remove" data-rule-id="${rule.id}" title="Remove"><i class="fa-solid fa-xmark"></i></button>
     </div>`;
 }
 
@@ -16541,7 +16604,7 @@ function buildAdvFilterValueHtml(rule, fieldDef) {
     if (rule.operator === 'in_the_last') {
         return `<div class="adv-filter-value">
             <input type="number" class="adv-filter-input" data-rule-id="${rule.id}" min="1" value="${escapeHtml(rule.value || '7')}">
-            <span class="adv-filter-unit">days</span>
+            <span data-cl-i18n-text="ui.days-05f55780" class="adv-filter-unit">days</span>
         </div>`;
     }
 
@@ -16573,7 +16636,7 @@ function buildAdvFilterValueHtml(rule, fieldDef) {
     }
 
     return `<div class="adv-filter-value">
-        <input type="search" class="adv-filter-input" data-rule-id="${rule.id}" value="${escapeHtml(rule.value || '')}" placeholder="Value..." autocomplete="off">
+        <input data-cl-i18n-placeholder="ui.value-ae7ef2ef" type="search" class="adv-filter-input" data-rule-id="${rule.id}" value="${escapeHtml(rule.value || '')}" placeholder="Value..." autocomplete="off">
     </div>`;
 }
 
@@ -16773,7 +16836,7 @@ function setCollectionFilter(predicate, name = '', id = null) {
     const chip = document.getElementById('activeCollectionFilter');
     if (chip) {
         chip.classList.toggle('hidden', !predicate);
-        chip.textContent = predicate ? 'Collection: ' + name + ' ×' : '';
+        chip.textContent = predicate ? (globalThis.clTranslateUi ? globalThis.clTranslateUi?.("ui.collection-ee77fb24") + " " : ('Collection: ')) + name + ' ×' : '';
     }
     if (currentView === 'characters') performSearch();
 }
@@ -17056,7 +17119,7 @@ function filterLocalByCreator(creatorName) {
     // Trigger search
     performSearch();
     
-    showToast(`Filtering by creator: ${creatorName}`, 'info');
+    showToast((globalThis.clTranslateUi?.("ui.filtering-by-creator-aed0a395", { p0: (creatorName) }) ?? `Filtering by creator: ${creatorName}`), 'info');
 }
 
 // Debounced search for better performance (150ms delay)
@@ -17119,15 +17182,15 @@ function refreshNotificationsUI() {
             badge.classList.toggle('hidden', !text);
             badge.textContent = text;
         }
-        btn.title = warning.title || 'Attention needed';
+        btn.title = warning.title || (globalThis.clTranslateUi?.("ui.attention-needed-5c70d62e") ?? 'Attention needed');
     } else if (activity) {
         if (icon) icon.className = activity.icon || 'fa-solid fa-download';
         if (badge) badge.classList.add('hidden');
-        btn.title = activity.title || 'Working...';
+        btn.title = activity.title || (globalThis.clTranslateUi?.("ui.working-547b3e2f") ?? 'Working...');
     } else {
         if (icon) icon.className = 'fa-solid fa-bell';
         if (badge) badge.classList.add('hidden');
-        btn.title = 'Notifications';
+        btn.title = (globalThis.clTranslateUi?.("ui.notifications") ?? 'Notifications');
     }
 }
 
@@ -17784,8 +17847,8 @@ function addAltGreetingField(container, value = '', index = null) {
     wrapper.innerHTML = `
         <div style="display: flex; align-items: flex-start; gap: 8px;">
             <span style="color: var(--accent); font-weight: bold; padding-top: 8px;">#${idx + 1}</span>
-            <textarea class="glass-input alt-greeting-input" rows="3" placeholder="Alternate greeting message..." style="flex: 1;"></textarea>
-            <button type="button" class="remove-alt-greeting-btn" title="Remove this greeting">
+            <textarea data-cl-i18n-placeholder="ui.alternate-greeting-message-fa31c303" class="glass-input alt-greeting-input" rows="3" placeholder="Alternate greeting message..." style="flex: 1;"></textarea>
+            <button data-cl-i18n-title="ui.remove-this-greeting-e9261fbc" type="button" class="remove-alt-greeting-btn" title="Remove this greeting">
                 <i class="fa-solid fa-trash"></i>
             </button>
         </div>
@@ -17873,24 +17936,24 @@ function populateLorebookEditor(characterBook) {
             if (nameEl) { nameEl.textContent = linkedWorld; nameEl.title = linkedWorld; nameEl.classList.remove('is-unlinked'); }
             tileEl?.classList.remove('is-unlinked');
             if (metaEl) {
-                metaEl.textContent = 'Primary lorebook';
+                metaEl.textContent = (globalThis.clTranslateUi?.("ui.primary-lorebook-b0a3f0ae") ?? 'Primary lorebook');
                 metaEl.dataset.world = linkedWorld;
                 // Entry count rides the read-view's render cache (warm from modal open);
                 // gen + world checks drop stale resolutions after nav or a link change.
                 const gen = _modalOpenGen;
                 getRenderedWorldCached(linkedWorld).then(r => {
                     if (gen !== _modalOpenGen || metaEl.dataset.world !== linkedWorld) return;
-                    metaEl.textContent = `Primary lorebook · ${r.count} ${r.count === 1 ? 'entry' : 'entries'}`;
+                    metaEl.textContent = (globalThis.clTranslateUi?.("ui.primary-lorebook-entries-6eb27b32", { p0: (r.count) }) ?? `Primary lorebook · ${r.count} ${r.count === 1 ? 'entry' : 'entries'}`);
                 }).catch(() => { /* count stays off the meta line */ });
             }
-            if (linkLabel) linkLabel.textContent = 'Change';
+            if (linkLabel) linkLabel.textContent = (globalThis.clTranslateUi?.("ui.change-ca662935") ?? 'Change');
             manageBtn?.classList.remove('hidden');
             unlinkBtn?.classList.remove('hidden');
         } else {
-            if (nameEl) { nameEl.textContent = 'No lorebook linked'; nameEl.title = ''; nameEl.classList.add('is-unlinked'); }
+            if (nameEl) { nameEl.textContent = (globalThis.clTranslateUi?.("ui.no-lorebook-linked") ?? 'No lorebook linked'); nameEl.title = ''; nameEl.classList.add('is-unlinked'); }
             tileEl?.classList.add('is-unlinked');
-            if (metaEl) { metaEl.textContent = 'Link a standalone lorebook file'; delete metaEl.dataset.world; }
-            if (linkLabel) linkLabel.textContent = 'Link';
+            if (metaEl) { metaEl.textContent = (globalThis.clTranslateUi?.("ui.link-a-standalone-lorebook-file-41b2c435") ?? 'Link a standalone lorebook file'); delete metaEl.dataset.world; }
+            if (linkLabel) linkLabel.textContent = (globalThis.clTranslateUi?.("ui.link") ?? 'Link');
             manageBtn?.classList.add('hidden');
             unlinkBtn?.classList.add('hidden');
         }
@@ -17904,7 +17967,7 @@ function populateLorebookEditor(characterBook) {
     const entries = characterBook?.entries || [];
 
     if (countEl) {
-        countEl.textContent = `(${entries.length} ${entries.length === 1 ? 'entry' : 'entries'})`;
+        countEl.textContent = `(${globalThis.clTranslateUi?.('ui.entry-count', { count: entries.length }) ?? `${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}`})`;
     }
     
     entries.forEach((entry, index) => {
@@ -17945,13 +18008,13 @@ function addLorebookEntryField(container, entry = null, index = null) {
     
     wrapper.innerHTML = `
         <div class="lorebook-entry-header">
-            <input type="text" class="glass-input lorebook-entry-name-input" placeholder="Entry name/comment" style="flex: 1; font-weight: 600;">
+            <input data-cl-i18n-placeholder="ui.entry-name-comment-f7e1d60e" type="text" class="glass-input lorebook-entry-name-input" placeholder="Entry name/comment" style="flex: 1; font-weight: 600;">
             <div class="lorebook-entry-controls">
-                <label class="lorebook-entry-toggle ${enabled ? 'enabled' : 'disabled'}" title="Toggle enabled">
+                <label data-cl-i18n-title="ui.toggle-enabled-db6be009" class="lorebook-entry-toggle ${enabled ? 'enabled' : 'disabled'}" title="Toggle enabled">
                     <input type="checkbox" class="lorebook-enabled-checkbox" ${enabled ? 'checked' : ''} style="display: none;">
-                    ${enabled ? '<i class="fa-solid fa-toggle-on"></i> On' : '<i class="fa-solid fa-toggle-off"></i> Off'}
+                    ${enabled ? ("<i class=\"fa-solid fa-toggle-on\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.on-2483239d", []) ?? "On") + "") : ("<i class=\"fa-solid fa-toggle-off\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.off-75cfe729", []) ?? "Off") + "")}
                 </label>
-                <span class="lorebook-entry-delete" title="Delete entry">
+                <span data-cl-i18n-title="ui.delete-entry-d259adce" class="lorebook-entry-delete" title="Delete entry">
                     <i class="fa-solid fa-trash"></i>
                 </span>
             </div>
@@ -17959,37 +18022,37 @@ function addLorebookEntryField(container, entry = null, index = null) {
         <div class="lorebook-entry-fields">
             <div class="lorebook-entry-row">
                 <div class="form-group flex-1">
-                    <label>Keys <span class="label-hint">(comma-separated)</span></label>
-                    <input type="text" class="glass-input lorebook-keys-input" placeholder="keyword1, keyword2">
+                    <label data-cl-i18n-text="ui.keys-7fb13aee">Keys <span data-cl-i18n-text="ui.comma-separated-ccc4f60f" class="label-hint">(comma-separated)</span></label>
+                    <input data-cl-i18n-placeholder="ui.keyword1-keyword2-acc1bf51" type="text" class="glass-input lorebook-keys-input" placeholder="keyword1, keyword2">
                 </div>
             </div>
             <div class="lorebook-entry-row">
                 <div class="form-group flex-1">
-                    <label>Secondary Keys <span class="label-hint">(optional, for selective)</span></label>
-                    <input type="text" class="glass-input lorebook-secondary-keys-input" placeholder="secondary1, secondary2">
+                    <label data-cl-i18n-text="ui.secondary-keys-acf849d2">Secondary Keys <span data-cl-i18n-text="ui.optional-for-selective-6d41c560" class="label-hint">(optional, for selective)</span></label>
+                    <input data-cl-i18n-placeholder="ui.secondary1-secondary2-3c8a0ba9" type="text" class="glass-input lorebook-secondary-keys-input" placeholder="secondary1, secondary2">
                 </div>
             </div>
             <div class="lorebook-entry-row">
                 <div class="form-group flex-1">
-                    <label>Content</label>
-                    <textarea class="glass-input lorebook-content-input" rows="3" placeholder="Lore content..."></textarea>
+                    <label data-cl-i18n-text="ui.content">Content</label>
+                    <textarea data-cl-i18n-placeholder="ui.lore-content-1dc891f5" class="glass-input lorebook-content-input" rows="3" placeholder="Lore content..."></textarea>
                 </div>
             </div>
             <div class="lorebook-entry-row" style="gap: 15px;">
                 <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
                     <input type="checkbox" class="lorebook-selective-checkbox" ${selective ? 'checked' : ''}>
-                    <span style="font-size: 0.85em;">Selective</span>
+                    <span data-cl-i18n-text="ui.selective-83d715d2" style="font-size: 0.85em;">Selective</span>
                 </label>
                 <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
                     <input type="checkbox" class="lorebook-constant-checkbox" ${constant ? 'checked' : ''}>
-                    <span style="font-size: 0.85em;">Constant</span>
+                    <span data-cl-i18n-text="ui.constant-48458199" style="font-size: 0.85em;">Constant</span>
                 </label>
                 <div style="display: flex; align-items: center; gap: 6px;">
-                    <label style="font-size: 0.85em;">Order:</label>
+                    <label data-cl-i18n-text="ui.order-5bc4ae47" style="font-size: 0.85em;">Order:</label>
                     <input type="number" class="glass-input lorebook-order-input" style="width: 60px; padding: 4px 8px;">
                 </div>
                 <div style="display: flex; align-items: center; gap: 6px;">
-                    <label style="font-size: 0.85em;">Priority:</label>
+                    <label data-cl-i18n-text="ui.priority-2b374f3f" style="font-size: 0.85em;">Priority:</label>
                     <input type="number" class="glass-input lorebook-priority-input" style="width: 60px; padding: 4px 8px;">
                 </div>
             </div>
@@ -18029,7 +18092,7 @@ function addLorebookEntryField(container, entry = null, index = null) {
         const newEnabled = !isEnabled;
         checkbox.checked = newEnabled;
         toggleLabel.className = `lorebook-entry-toggle ${newEnabled ? 'enabled' : 'disabled'}`;
-        toggleLabel.innerHTML = `<input type="checkbox" class="lorebook-enabled-checkbox" ${newEnabled ? 'checked' : ''} style="display: none;">${newEnabled ? '<i class="fa-solid fa-toggle-on"></i> On' : '<i class="fa-solid fa-toggle-off"></i> Off'}`;
+        toggleLabel.innerHTML = `<input type="checkbox" class="lorebook-enabled-checkbox" ${newEnabled ? 'checked' : ''} style="display: none;">${newEnabled ? ("<i class=\"fa-solid fa-toggle-on\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.on-2483239d", []) ?? "On") + "") : ("<i class=\"fa-solid fa-toggle-off\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.off-75cfe729", []) ?? "Off") + "")}`;
         wrapper.classList.toggle('disabled', !newEnabled);
     });
     
@@ -18050,7 +18113,7 @@ function updateLorebookCount() {
     
     if (container && countEl) {
         const count = container.children.length;
-        countEl.textContent = `(${count} ${count === 1 ? 'entry' : 'entries'})`;
+        countEl.textContent = `(${globalThis.clTranslateUi?.('ui.entry-count', { count }) ?? `${count} ${count === 1 ? 'entry' : 'entries'}`})`;
     }
 }
 
@@ -18306,21 +18369,21 @@ function renderLorebookEntryHtml(entry, index) {
 
     // Build status indicators for expanded area (simple icon + text)
     let statusItems = [];
-    if (selective) statusItems.push('<span class="lb-stat-sel" title="Selective: triggers only when both primary AND secondary keys match"><i class="fa-solid fa-filter"></i>Selective</span>');
-    if (constant) statusItems.push('<span class="lb-stat-const" title="Constant: always injected into context"><i class="fa-solid fa-thumbtack"></i>Constant</span>');
-    statusItems.push(`<span class="${enabled ? 'lb-stat-on' : 'lb-stat-off'}" title="${enabled ? 'Entry is active' : 'Entry is disabled'}"><i class="fa-solid fa-${enabled ? 'circle-check' : 'circle-xmark'}"></i>${enabled ? 'Active' : 'Off'}</span>`);
+    if (selective) statusItems.push("<span data-cl-i18n-text=\"ui.selective-83d715d2\" data-cl-i18n-title=\"ui.selective-triggers-only-when-both-primary-3f674f56\" class=\"lb-stat-sel\" title=\"Selective: triggers only when both primary AND secondary keys match\"><i class=\"fa-solid fa-filter\"></i>Selective</span>");
+    if (constant) statusItems.push("<span data-cl-i18n-title=\"ui.constant-always-injected-into-context-70a1e261\" data-cl-i18n-text=\"ui.constant-48458199\" class=\"lb-stat-const\" title=\"Constant: always injected into context\"><i class=\"fa-solid fa-thumbtack\"></i>Constant</span>");
+    statusItems.push(`<span class="${enabled ? 'lb-stat-on' : 'lb-stat-off'}" title="${enabled ? (globalThis.clTranslateMarkup?.("ui.entry-is-active-ea6fcef1", []) ?? 'Entry is active') : (globalThis.clTranslateMarkup?.("ui.entry-is-disabled-45b44e53", []) ?? 'Entry is disabled')}"><i class="fa-solid fa-${enabled ? 'circle-check' : 'circle-xmark'}"></i>${enabled ? (globalThis.clTranslateMarkup?.("ui.active-e6d7938b", []) ?? 'Active') : (globalThis.clTranslateMarkup?.("ui.off-75cfe729", []) ?? 'Off')}</span>`);
     const statusRow = statusItems.join('<span style="color:#444"> · </span>');
     
     // Build key chips
     const keyChips = keyArr.length 
         ? keyArr.map(k => `<span class="lb-key-chip">${escapeHtml(k.trim())}</span>`).join('')
-        : '<span class="lb-empty-keys">no keys</span>';
+        : "<span data-cl-i18n-text=\"ui.no-keys-1c733b7a\" class=\"lb-empty-keys\">no keys</span>";
     
     const secondaryChips = secondaryKeyArr.length
         ? secondaryKeyArr.map(k => `<span class="lb-key-chip lb-secondary">${escapeHtml(k.trim())}</span>`).join('')
         : '';
     
-    return `<details class="lb-entry${enabled ? '' : ' lb-disabled'}"><summary><i class="fa-solid fa-caret-right lb-arrow"></i><i class="fa-solid fa-file-lines lb-icon"></i><span class="lb-name">${escapeHtml(name.trim())}</span></summary><div class="lb-entry-body"><div class="lb-status-row">${statusRow}</div><div class="lb-section"><div class="lb-section-header"><i class="fa-solid fa-key"></i> Keys</div><div class="lb-keys-list">${keyChips}</div></div>${secondaryChips ? `<div class="lb-section"><div class="lb-section-header"><i class="fa-solid fa-key"></i> Secondary Keys</div><div class="lb-keys-list">${secondaryChips}</div></div>` : ''}<div class="lb-section"><div class="lb-section-header"><i class="fa-solid fa-align-left"></i> Content</div><div class="lb-content-box">${escapeHtml(content.trim()) || '<em>No content</em>'}</div></div></div></details>`;
+    return `<details class="lb-entry${enabled ? '' : ' lb-disabled'}"><summary><i class="fa-solid fa-caret-right lb-arrow"></i><i class="fa-solid fa-file-lines lb-icon"></i><span class="lb-name">${escapeHtml(name.trim())}</span></summary><div class="lb-entry-body"><div class="lb-status-row">${statusRow}</div><div class="lb-section"><div data-cl-i18n-text="ui.keys-7fb13aee" class="lb-section-header"><i class="fa-solid fa-key"></i> Keys</div><div class="lb-keys-list">${keyChips}</div></div>${secondaryChips ? `<div class="lb-section"><div data-cl-i18n-text="ui.secondary-keys-acf849d2" class="lb-section-header"><i class="fa-solid fa-key"></i> Secondary Keys</div><div class="lb-keys-list">${secondaryChips}</div></div>` : ''}<div class="lb-section"><div data-cl-i18n-text="ui.content" class="lb-section-header"><i class="fa-solid fa-align-left"></i> Content</div><div class="lb-content-box">${escapeHtml(content.trim()) || "<em data-cl-i18n-text=\"ui.no-content-673539eb\">No content</em>"}</div></div></div></details>`;
 }
 
 /**
@@ -18393,7 +18456,7 @@ async function populateLinkedLorebookBox(char) {
     const nameEl = document.getElementById('linkedLorebookName');
     const countEl = document.getElementById('linkedLorebookEntryCount');
     const contentEl = document.getElementById('modalLinkedLorebookContent');
-    if (nameEl) nameEl.textContent = worldName || 'Additional only';
+    if (nameEl) nameEl.textContent = worldName || (globalThis.clTranslateUi?.("ui.additional-only-bc76a4d3") ?? 'Additional only');
 
     const primary = worldName ? await getRenderedWorldCached(worldName) : { count: 0, html: '' };
     if (stale()) return; // navigated away or superseded mid-fetch
@@ -18411,7 +18474,7 @@ async function populateLinkedLorebookBox(char) {
 
     const auxHtml = auxRendered.map(r => `
         <details class="detail-collapsible linked-aux-book">
-            <summary><i class="fa-solid fa-book"></i> ${escapeHtml(r.name)} (${r.count} ${r.count === 1 ? 'entry' : 'entries'}) <span class="linked-aux-tag">Additional</span></summary>
+            <summary><i class="fa-solid fa-book"></i> ${escapeHtml(r.name)} (${globalThis.clTranslateUi?.('ui.entry-count', { count: r.count }) ?? `${r.count} ${r.count === 1 ? 'entry' : 'entries'}`}) <span data-cl-i18n-text="ui.additional" class="linked-aux-tag">Additional</span></summary>
             <div class="detail-collapsible-body">${r.html}</div>
         </details>`).join('');
 
@@ -18452,7 +18515,11 @@ function safePurify(html, config) {
     if (typeof DOMPurify === 'undefined' || !DOMPurify || typeof DOMPurify.sanitize !== 'function') {
         return escapeHtml(String(html));
     }
-    let sanitized = DOMPurify.sanitize(html, config || {});
+    const localizationMarkers = ['data-cl-i18n', 'data-cl-i18n-text', 'data-cl-i18n-title',
+        'data-cl-i18n-aria-label', 'data-cl-i18n-placeholder', 'data-cl-i18n-alt', 'data-cl-i18n-data-tooltip'];
+    let sanitized = DOMPurify.sanitize(html, {
+        ...config, FORBID_ATTR: [...(config?.FORBID_ATTR || []), ...localizationMarkers],
+    });
     // Tab-nabbing post-pass: every <a target="..."> must have rel="noopener noreferrer"
     if (typeof sanitized === 'string' && sanitized.indexOf('<a') !== -1 && sanitized.indexOf('target') !== -1) {
         const tmp = document.createElement('div');
@@ -18682,13 +18749,13 @@ function formatRichText(text, charName = '', preserveHtml = false) {
         const src = m[1];
         const ext = (src.split(/[?#]/)[0].split('.').pop() || '').toLowerCase();
         const typeAttr = /^(mp3|wav|ogg|m4a|flac|aac)$/.test(ext) ? ` type="audio/${ext}"` : '';
-        return addPlaceholder(`<audio controls class="audio-player embedded-audio" preload="metadata"><source src="${src}"${typeAttr}>Your browser does not support audio.</audio>`);
+        return addPlaceholder(`<audio data-cl-i18n-text="ui.your-browser-does-not-support-audio-008bf660" controls class="audio-player embedded-audio" preload="metadata"><source src="${src}"${typeAttr}>Your browser does not support audio.</audio>`);
     });
     
     // 1c. Convert audio source tags to full audio players
     processedText = processedText.replace(/<source\s+[^>]*src=["']((?:https?:\/\/|\/)[^"']+\.(?:mp3|wav|ogg|m4a|flac|aac))["'][^>]*\/?>/gi, (match, src) => {
         const ext = src.split('.').pop().toLowerCase();
-        return addPlaceholder(`<audio controls class="audio-player embedded-audio" preload="metadata"><source src="${src}" type="audio/${ext}">Your browser does not support audio.</audio>`);
+        return addPlaceholder(`<audio data-cl-i18n-text="ui.your-browser-does-not-support-audio-008bf660" controls class="audio-player embedded-audio" preload="metadata"><source src="${src}" type="audio/${ext}">Your browser does not support audio.</audio>`);
     });
     
     // 2. Convert linked images: [![alt](img-url)](link-url)
@@ -18711,7 +18778,7 @@ function formatRichText(text, charName = '', preserveHtml = false) {
     // 3b. Convert markdown audio links: [any text](url.mp3) or [??](url.mp3)
     processedText = processedText.replace(/\[([^\]]*)\]\(((?:https?:\/\/|\/)[^)\s]+\.(?:mp3|wav|ogg|m4a|flac|aac))(?:\s+"[^"]*)?\)/gi, (match, text, src) => {
         const ext = src.split('.').pop().toLowerCase();
-        return addPlaceholder(`<audio controls class="audio-player embedded-audio" preload="metadata" title="${escapeHtml(text || 'Audio')}"><source src="${src}" type="audio/${ext}">Your browser does not support audio.</audio>`);
+        return addPlaceholder(`<audio data-cl-i18n-text="ui.your-browser-does-not-support-audio-008bf660" controls class="audio-player embedded-audio" preload="metadata" title="${escapeHtml(text || (globalThis.clTranslateUi?.("ui.audio-694d42db") ?? 'Audio'))}"><source src="${src}" type="audio/${ext}">Your browser does not support audio.</audio>`);
     });
     
     // 4. Convert markdown links: [text](url)
@@ -18842,7 +18909,7 @@ async function uploadImages(files) {
     if (_qualityLocalOnlyOpen) return;
     if (!activeChar) {
         console.warn('[Gallery] No active character for image upload');
-        showToast('No character selected', 'error');
+        showToast((globalThis.clTranslateUi?.("ui.no-character-selected") ?? 'No character selected'), 'error');
         return;
     }
     
@@ -18886,11 +18953,11 @@ async function uploadImages(files) {
     }
     
     if (uploadedCount > 0) {
-        showToast(`Uploaded ${uploadedCount} file(s)`, 'success');
+        showToast((globalThis.clTranslateUi?.("ui.uploaded-file-s-3409516b", { p0: (uploadedCount) }) ?? `Uploaded ${uploadedCount} file(s)`), 'success');
         // Refresh the gallery - pass character object for unique folder support
         fetchCharacterImages(activeChar);
     } else if (errorCount > 0) {
-        showToast(`Upload failed for ${errorCount} file(s)`, 'error');
+        showToast((globalThis.clTranslateUi?.("ui.upload-failed-for-file-s-f6f3ef33", { p0: (errorCount) }) ?? `Upload failed for ${errorCount} file(s)`), 'error');
     }
 }
 
@@ -18949,7 +19016,7 @@ importBtn?.addEventListener('click', () => {
     importProgress.classList.add('hidden');
     importLog.innerHTML = '';
     startImportBtn.disabled = false;
-    startImportBtn.innerHTML = '<i class="fa-solid fa-download"></i> Import';
+    startImportBtn.innerHTML = ("<i class=\"fa-solid fa-download\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.import", []) ?? "Import") + "");
     startImportBtn.classList.remove('success', 'cancelled', 'cancellable');
     syncImportAutoDownloadGallery();
     syncImportAutoDownloadMedia();
@@ -18979,12 +19046,12 @@ function syncImportAutoDownloadMedia() {
 closeImportModal?.addEventListener('click', async () => {
     if (isImporting) {
         const confirmClose = await showConfirm({
-            title: 'Cancel import?',
-            message: 'Import is still running. Cancel and close?',
+            title: (globalThis.clTranslateUi?.("ui.cancel-import-0279ac51") ?? 'Cancel import?'),
+            message: (globalThis.clTranslateUi?.("ui.import-is-still-running-cancel-and-0a5d8314") ?? 'Import is still running. Cancel and close?'),
             icon: 'fa-solid fa-triangle-exclamation',
             iconColor: 'var(--cl-warning-bright)',
-            confirmLabel: 'Cancel Import',
-            cancelLabel: 'Keep Importing',
+            confirmLabel: (globalThis.clTranslateUi?.("ui.cancel-import-04944216") ?? 'Cancel Import'),
+            cancelLabel: (globalThis.clTranslateUi?.("ui.keep-importing-1c7c24f5") ?? 'Keep Importing'),
             danger: true,
         });
         if (!confirmClose) return;
@@ -18997,12 +19064,12 @@ importModal?.addEventListener('click', async (e) => {
     if (e.target !== importModal) return;
     if (isImporting) {
         const confirmClose = await showConfirm({
-            title: 'Cancel import?',
-            message: 'Import is still running. Cancel and close?',
+            title: (globalThis.clTranslateUi?.("ui.cancel-import-0279ac51") ?? 'Cancel import?'),
+            message: (globalThis.clTranslateUi?.("ui.import-is-still-running-cancel-and-0a5d8314") ?? 'Import is still running. Cancel and close?'),
             icon: 'fa-solid fa-triangle-exclamation',
             iconColor: 'var(--cl-warning-bright)',
-            confirmLabel: 'Cancel Import',
-            cancelLabel: 'Keep Importing',
+            confirmLabel: (globalThis.clTranslateUi?.("ui.cancel-import-04944216") ?? 'Cancel Import'),
+            cancelLabel: (globalThis.clTranslateUi?.("ui.keep-importing-1c7c24f5") ?? 'Keep Importing'),
             danger: true,
         });
         if (!confirmClose) return;
@@ -19032,9 +19099,9 @@ function switchImportSource(source) {
     // Update info hint
     if (importInfoHint) {
         if (source === 'url') {
-            importInfoHint.innerHTML = '<i class="fa-solid fa-info-circle"></i><span>Supports URLs from any registered provider. Characters will be imported as PNG files.</span>';
+            importInfoHint.innerHTML = "<i class=\"fa-solid fa-info-circle\"></i><span data-cl-i18n-text=\"ui.supports-urls-from-any-registered-provider-characters\">Supports URLs from any registered provider. Characters will be imported as PNG files.</span>";
         } else {
-            importInfoHint.innerHTML = '<i class="fa-solid fa-info-circle"></i><span>Import V2 character card PNG files directly. Card metadata will be preserved.</span>';
+            importInfoHint.innerHTML = "<i class=\"fa-solid fa-info-circle\"></i><span data-cl-i18n-text=\"ui.import-v2-character-card-png-files-fde88abc\">Import V2 character card PNG files directly. Card metadata will be preserved.</span>";
         }
     }
 }
@@ -19069,7 +19136,7 @@ function addImportLocalFiles(files) {
     const bundle = [...files].find(f => f.name.toLowerCase().endsWith('.zip'));
     if (bundle) {
         if (files.length > 1) {
-            showToast('Importing the bundle; other dropped files were ignored', 'info');
+            showToast((globalThis.clTranslateUi?.("ui.importing-the-bundle-other-dropped-files-fabceab0") ?? 'Importing the bundle; other dropped files were ignored'), 'info');
         }
         importModal?.classList.remove('visible');
         window.openBatchImportReview?.(bundle);
@@ -19078,7 +19145,7 @@ function addImportLocalFiles(files) {
     for (const file of files) {
         // Only accept PNG files
         if (!file.name.toLowerCase().endsWith('.png')) {
-            showToast(`Skipped "${file.name}" — only PNG files are supported`, 'warning');
+            showToast((globalThis.clTranslateUi?.("ui.skipped-only-png-files-are-supported-dfde85fd", { p0: (file.name) }) ?? `Skipped "${file.name}" — only PNG files are supported`), 'warning');
             continue;
         }
         // Deduplicate by name + size
@@ -19131,14 +19198,14 @@ function renderImportFileList() {
             <i class="fa-solid fa-file-image"></i>
             <span class="import-file-name" title="${escapeHtml(file.name)}">${escapeHtml(file.name)}</span>
             <span class="import-file-size">${formatImportFileSize(file.size)}</span>
-            <button class="import-file-remove" data-index="${idx}" title="Remove file">
+            <button data-cl-i18n-title="ui.remove-file-6f406ba1" class="import-file-remove" data-index="${idx}" title="Remove file">
                 <i class="fa-solid fa-xmark"></i>
             </button>
         </div>
     `).join('');
     
     if (importFileCountText) {
-        importFileCountText.textContent = `${importLocalFiles.length} file${importLocalFiles.length !== 1 ? 's' : ''} selected`;
+        importFileCountText.textContent = (globalThis.clTranslateUi?.("ui.files-selected-f27229d5", { p0: (importLocalFiles.length) }) ?? `${importLocalFiles.length} file${importLocalFiles.length !== 1 ? 's' : ''} selected`);
     }
     
     // Attach remove handlers
@@ -19753,7 +19820,7 @@ startImportBtn?.addEventListener('click', async () => {
     if (importSourceMode === 'url') {
         const text = importUrlsInput.value.trim();
         if (!text) {
-            showToast('Please enter at least one URL', 'warning');
+            showToast((globalThis.clTranslateUi?.("ui.please-enter-at-least-one-url-8eabc22c") ?? 'Please enter at least one URL'), 'warning');
             return;
         }
         
@@ -19782,17 +19849,17 @@ startImportBtn?.addEventListener('click', async () => {
 
         if (importItems.length === 0) {
             showToast(skippedDirectCandidates > 0
-                ? `No recognized provider for ${skippedDirectCandidates === 1 ? 'that link' : 'those links'}. To import plain file links (catbox, Discord, etc.), turn on Direct Downloads in Settings > General > Imports.`
-                : 'No valid character URLs found. Make sure a provider supports the URL format.', 'error');
+                ? (globalThis.clTranslateUi?.("ui.no-recognized-provider-for-to-import-36cf151a", { p0: (skippedDirectCandidates === 1 ? 'that link' : 'those links') }) ?? `No recognized provider for ${skippedDirectCandidates === 1 ? 'that link' : 'those links'}. To import plain file links (catbox, Discord, etc.), turn on Direct Downloads in Settings > General > Imports.`)
+                : (globalThis.clTranslateUi?.("ui.no-valid-character-urls-found-make-sure") ?? 'No valid character URLs found. Make sure a provider supports the URL format.'), 'error');
             return;
         }
         if (skippedDirectCandidates > 0) {
-            showToast(`${skippedDirectCandidates} unrecognized link${skippedDirectCandidates === 1 ? '' : 's'} skipped. Turn on Direct Downloads in Settings > General > Imports to import plain file links.`, 'info');
+            showToast((globalThis.clTranslateUi?.("ui.unrecognized-links-skipped-enable-direct-downloads-b7ba3d58", { p0: (skippedDirectCandidates) }) ?? `${skippedDirectCandidates} unrecognized link${skippedDirectCandidates === 1 ? '' : 's'} skipped. Turn on Direct Downloads in Settings > General > Imports to import plain file links.`), 'info');
         }
     } else {
         // Local PNG mode
         if (importLocalFiles.length === 0) {
-            showToast('Please select at least one PNG file', 'warning');
+            showToast((globalThis.clTranslateUi?.("ui.please-select-at-least-one-png-bdc17ed1") ?? 'Please select at least one PNG file'), 'warning');
             return;
         }
         
@@ -19814,7 +19881,7 @@ startImportBtn?.addEventListener('click', async () => {
     
     // Show Cancel button (not disabled — clickable to cancel)
     startImportBtn.disabled = false;
-    startImportBtn.innerHTML = '<i class="fa-solid fa-stop"></i> Cancel';
+    startImportBtn.innerHTML = ("<i class=\"fa-solid fa-stop\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.cancel", []) ?? "Cancel") + "");
     startImportBtn.classList.add('cancellable');
     if (importSourceMode === 'url') {
         importUrlsInput.disabled = true;
@@ -20184,11 +20251,11 @@ startImportBtn?.addEventListener('click', async () => {
     // Set button to final state
     if (wasCancelled) {
         startImportBtn.disabled = false;
-        startImportBtn.innerHTML = '<i class="fa-solid fa-ban"></i> Cancelled';
+        startImportBtn.innerHTML = ("<i class=\"fa-solid fa-ban\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.cancelled-0ec9befc", []) ?? "Cancelled") + "");
         startImportBtn.classList.add('cancelled');
     } else {
         startImportBtn.disabled = false;
-        startImportBtn.innerHTML = '<i class="fa-solid fa-check"></i> Done';
+        startImportBtn.innerHTML = ("<i class=\"fa-solid fa-check\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.done", []) ?? "Done") + "");
         startImportBtn.classList.add('success');
     }
     
@@ -20245,9 +20312,9 @@ startImportBtn?.addEventListener('click', async () => {
             }
         }
     } else if (!wasCancelled) {
-        showToast(`Import failed: ${errorCount} error${errorCount > 1 ? 's' : ''}`, 'error');
+        showToast((globalThis.clTranslateUi?.("ui.import-failed-errors-e85cee8a", { p0: (errorCount) }) ?? `Import failed: ${errorCount} error${errorCount > 1 ? 's' : ''}`), 'error');
     } else {
-        showToast('Import cancelled', 'info');
+        showToast((globalThis.clTranslateUi?.("ui.import-cancelled-f06d83dc") ?? 'Import cancelled'), 'info');
     }
 });
 
@@ -20290,12 +20357,12 @@ function resetImportSummaryDownloads() {
 async function handleImportSummaryCloseRequest() {
     if (importSummaryDownloadState.active) {
         const confirmClose = await showConfirm({
-            title: 'Stop downloads?',
-            message: 'Downloads are still running. Stop and close?',
+            title: (globalThis.clTranslateUi?.("ui.stop-downloads-1f86c20e") ?? 'Stop downloads?'),
+            message: (globalThis.clTranslateUi?.("ui.downloads-are-still-running-stop-and-4c889e1a") ?? 'Downloads are still running. Stop and close?'),
             icon: 'fa-solid fa-triangle-exclamation',
             iconColor: 'var(--cl-warning-bright)',
-            confirmLabel: 'Stop Downloads',
-            cancelLabel: 'Keep Downloading',
+            confirmLabel: (globalThis.clTranslateUi?.("ui.stop-downloads-f9adcc8f") ?? 'Stop Downloads'),
+            cancelLabel: (globalThis.clTranslateUi?.("ui.keep-downloading-7f568897") ?? 'Keep Downloading'),
             danger: true,
         });
         if (!confirmClose) return;
@@ -20379,7 +20446,7 @@ function showImportSummaryModal({ galleryCharacters = [], mediaCharacters = [] }
     if (getSetting('importMediaAction') === 'background') {
         const queued = queueImportMediaJobs({ galleryCharacters, mediaCharacters });
         if (queued > 0) {
-            showToast(`Media downloads queued in background (${queued} character${queued === 1 ? '' : 's'})`, 'info');
+            showToast((globalThis.clTranslateUi?.("ui.media-downloads-queued-characters-b516a012", { p0: (queued) }) ?? `Media downloads queued in background (${queued} character${queued === 1 ? '' : 's'})`), 'info');
         }
         return;
     }
@@ -20416,19 +20483,19 @@ function showImportSummaryModal({ galleryCharacters = [], mediaCharacters = [] }
     if (galleryCharacters.length > 0 && galleryRow) {
         const galleryTitle = document.getElementById('importSummaryGalleryTitle');
         const providerName = galleryCharacters[0]?.provider?.name || 'Provider';
-        if (galleryTitle) galleryTitle.textContent = `${providerName} Gallery`;
+        if (galleryTitle) galleryTitle.textContent = (globalThis.clTranslateUi?.("ui.gallery-d5b68c76", { p0: (providerName) }) ?? `${providerName} Gallery`);
 
         if (galleryCharacters.length === 1) {
             if (galleryDesc) {
                 galleryDesc.textContent = includeProviderGallery
-                    ? `Additional artwork available from ${providerName}`
-                    : `Additional artwork available from ${providerName} (disabled in settings)`;
+                    ? (globalThis.clTranslateUi?.("ui.additional-artwork-available-from-b10c8948", { p0: (providerName) }) ?? `Additional artwork available from ${providerName}`)
+                    : (globalThis.clTranslateUi?.("ui.additional-artwork-available-from-disabled-in-110e4e7a", { p0: (providerName) }) ?? `Additional artwork available from ${providerName} (disabled in settings)`);
             }
         } else {
             if (galleryDesc) {
                 galleryDesc.textContent = includeProviderGallery
-                    ? `${galleryCharacters.length} characters have gallery images`
-                    : `${galleryCharacters.length} characters have gallery images (disabled in settings)`;
+                    ? (globalThis.clTranslateUi?.("ui.characters-have-gallery-images-11fbac26", { p0: (galleryCharacters.length) }) ?? `${galleryCharacters.length} characters have gallery images`)
+                    : (globalThis.clTranslateUi?.("ui.characters-have-gallery-images-disabled-in-b7dda463", { p0: (galleryCharacters.length) }) ?? `${galleryCharacters.length} characters have gallery images (disabled in settings)`);
             }
         }
         galleryRow.classList.toggle('disabled', !includeProviderGallery);
@@ -20445,8 +20512,8 @@ function showImportSummaryModal({ galleryCharacters = [], mediaCharacters = [] }
             if (mediaBadge) mediaBadge.textContent = totalFiles;
             if (mediaDesc) {
                 mediaDesc.textContent = totalFiles === 1
-                    ? 'Image referenced in the card text'
-                    : `${totalFiles} images and files referenced in the card`;
+                    ? (globalThis.clTranslateUi?.("ui.image-referenced-in-the-card-text-fce4e21d") ?? 'Image referenced in the card text')
+                    : (globalThis.clTranslateUi?.("ui.images-and-files-referenced-in-the-855b7ea0", { p0: (totalFiles) }) ?? `${totalFiles} images and files referenced in the card`);
             }
             mediaRow.classList.remove('hidden');
         }
@@ -20461,8 +20528,8 @@ function showImportSummaryModal({ galleryCharacters = [], mediaCharacters = [] }
                     extGalleryDesc.textContent = sources.join(', ');
                 } else {
                     extGalleryDesc.textContent = totalExtGalleries === 1
-                        ? 'Gallery page linked in the card'
-                        : `${totalExtGalleries} gallery pages linked in the card`;
+                        ? (globalThis.clTranslateUi?.("ui.gallery-page-linked-in-the-card-e23eebaf") ?? 'Gallery page linked in the card')
+                        : (globalThis.clTranslateUi?.("ui.gallery-pages-linked-in-the-card-770e60d3", { p0: (totalExtGalleries) }) ?? `${totalExtGalleries} gallery pages linked in the card`);
                 }
             }
             extGalleryRow.classList.remove('hidden');
@@ -20472,14 +20539,14 @@ function showImportSummaryModal({ galleryCharacters = [], mediaCharacters = [] }
     // Reset Download All button
     if (downloadAllBtn) {
         downloadAllBtn.disabled = false;
-        downloadAllBtn.innerHTML = '<i class="fa-solid fa-download"></i> Download All';
+        downloadAllBtn.innerHTML = ("<i class=\"fa-solid fa-download\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.download-all", []) ?? "Download All") + "");
         downloadAllBtn.classList.remove('success');
     }
 
     if (progressWrap && progressFill && progressLabel && progressCount) {
         progressWrap.classList.add('hidden');
         progressFill.style.width = '0%';
-        progressLabel.textContent = 'Preparing downloads...';
+        progressLabel.textContent = (globalThis.clTranslateUi?.("ui.preparing-downloads") ?? 'Preparing downloads...');
         progressCount.textContent = '0/0';
     }
 
@@ -20509,12 +20576,12 @@ on('importSummaryDownloadAllBtn', 'click', async () => {
     const hasMedia = pendingMediaCharacters.length > 0;
     
     if (!hasGallery && !hasMedia) {
-        showToast('Nothing to download', 'info');
+        showToast((globalThis.clTranslateUi?.("ui.nothing-to-download") ?? 'Nothing to download'), 'info');
         return;
     }
     
     btn.disabled = true;
-    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Downloading...';
+    btn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.downloading-a1dc6a6c", []) ?? "Downloading...") + "");
 
     importSummaryDownloadState.active = true;
     importSummaryDownloadState.abort = false;
@@ -20568,11 +20635,11 @@ on('importSummaryDownloadAllBtn', 'click', async () => {
     importSummaryDownloadState.active = false;
     importSummaryDownloadState.controller = null;
     if (wasAborted) {
-        showToast('Downloads cancelled', 'info');
+        showToast((globalThis.clTranslateUi?.("ui.downloads-cancelled-5dc3b99a") ?? 'Downloads cancelled'), 'info');
         if (progressWrap && progressFill && progressLabel && progressCount) {
             progressWrap.classList.add('hidden');
             progressFill.style.width = '0%';
-            progressLabel.textContent = 'Preparing downloads...';
+            progressLabel.textContent = (globalThis.clTranslateUi?.("ui.preparing-downloads") ?? 'Preparing downloads...');
             progressCount.textContent = '0/0';
         }
         resetImportSummaryDownloads();
@@ -20580,21 +20647,21 @@ on('importSummaryDownloadAllBtn', 'click', async () => {
     }
     
     btn.disabled = false;
-    btn.innerHTML = '<i class="fa-solid fa-check"></i> Done';
+    btn.innerHTML = ("<i class=\"fa-solid fa-check\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.done", []) ?? "Done") + "");
     btn.classList.add('success');
     
     const totalDownloaded = totalGallerySuccess + totalMediaSuccess + totalExtGallerySuccess;
     if (totalDownloaded > 0) {
-        showToast(`Downloaded ${totalDownloaded} file${totalDownloaded > 1 ? 's' : ''}`, 'success');
+        showToast((globalThis.clTranslateUi?.("ui.files-downloaded-0a921caa", { p0: (totalDownloaded) }) ?? `Downloaded ${totalDownloaded} file${totalDownloaded > 1 ? 's' : ''}`), 'success');
         fetchCharacters(true);
     } else {
-        showToast('All files already exist', 'info');
+        showToast((globalThis.clTranslateUi?.("ui.all-files-already-exist") ?? 'All files already exist'), 'info');
     }
 
     if (progressWrap && progressFill && progressLabel && progressCount) {
         progressWrap.classList.add('hidden');
         progressFill.style.width = '0%';
-        progressLabel.textContent = 'Preparing downloads...';
+        progressLabel.textContent = (globalThis.clTranslateUi?.("ui.preparing-downloads") ?? 'Preparing downloads...');
         progressCount.textContent = '0/0';
     }
 
@@ -20623,7 +20690,7 @@ function setProviderLinkIndicatorLoading() {
     if (!indicator) return;
     indicator.classList.remove('linked');
     indicator.style.pointerEvents = 'none';
-    indicator.title = 'Loading link status...';
+    indicator.title = (globalThis.clTranslateUi?.("ui.loading-link-status-8767a1fa") ?? 'Loading link status...');
     delete indicator.dataset.providerId;
     const textSpan = indicator.querySelector('.provider-link-text');
     if (textSpan) textSpan.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
@@ -20643,18 +20710,18 @@ function updateProviderLinkIndicator(char) {
     if (result) {
         const { provider, linkInfo } = result;
         indicator.classList.add('linked');
-        indicator.title = `Linked to ${provider.name}: ${linkInfo.fullPath}`;
+        indicator.title = (globalThis.clTranslateUi?.("ui.linked-to-694bf198", { p0: (provider.name), p1: (linkInfo.fullPath) }) ?? `Linked to ${provider.name}: ${linkInfo.fullPath}`);
         indicator.dataset.providerId = provider.id;
-        const lockIcon = locked ? ' <i class="fa-solid fa-lock provider-link-lock-icon" title="Updates locked"></i>' : '';
+        const lockIcon = locked ? " <i data-cl-i18n-title=\"ui.updates-locked-acf0ab26\" class=\"fa-solid fa-lock provider-link-lock-icon\" title=\"Updates locked\"></i>" : '';
         if (textSpan) {
             textSpan.innerHTML = `<i class="provider-link-icon ${escapeHtml(provider.icon)}"></i><span class="provider-link-name">${escapeHtml(provider.name)}</span> <i class="fa-solid fa-check"></i>${lockIcon}`;
         }
     } else {
         indicator.classList.remove('linked');
-        indicator.title = 'Click to link to a provider';
+        indicator.title = (globalThis.clTranslateUi?.("ui.click-to-link-to-a-provider") ?? 'Click to link to a provider');
         delete indicator.dataset.providerId;
         if (textSpan) {
-            textSpan.innerHTML = '<span class="provider-link-name">Link</span>';
+            textSpan.innerHTML = "<span data-cl-i18n-text=\"ui.link\" class=\"provider-link-name\">Link</span>";
         }
     }
     
@@ -20692,10 +20759,10 @@ function updateNamePreferenceToggle(char) {
     toggle.classList.toggle('active', isListing);
     const hasOverride = !!(prefs[char.avatar]) && prefs[char.avatar] !== (getSetting('displayNamePreference') || 'card');
     toggle.classList.toggle('override', hasOverride);
-    if (label) label.textContent = isListing ? 'Listing' : 'Card';
+    if (label) label.textContent = isListing ? (globalThis.clTranslateUi?.("ui.listing-12dbb718") ?? 'Listing') : (globalThis.clTranslateUi?.("ui.card-9cdf134d") ?? 'Card');
     toggle.title = isListing
-        ? `Showing listing name "${listingName}". Click to use card name "${cardName}".`
-        : `Showing card name. Click to use listing name "${listingName}".`;
+        ? (globalThis.clTranslateUi?.("ui.showing-listing-name-click-to-use-f0ad941c", { p0: (listingName), p1: (cardName) }) ?? `Showing listing name "${listingName}". Click to use card name "${cardName}".`)
+        : (globalThis.clTranslateUi?.("ui.showing-card-name-click-to-use-b915041c", { p0: (listingName) }) ?? `Showing card name. Click to use listing name "${listingName}".`);
 }
 
 let _isTogglingNamePref = false;
@@ -20781,7 +20848,7 @@ function openProviderLinkModal(char) {
         // ── Linked state ──
         linkedState.classList.remove('hidden');
         unlinkedState.classList.add('hidden');
-        titleEl.textContent = `${provider.name} Link`;
+        titleEl.textContent = (globalThis.clTranslateUi?.("ui.link-b63893c1", { p0: (provider.name) }) ?? `${provider.name} Link`);
         
         if (statusIcon) {
             statusIcon.className = 'provider-link-status-icon linked';
@@ -20805,7 +20872,7 @@ function openProviderLinkModal(char) {
         
         if (viewBtn) {
             viewBtn.classList.remove('hidden');
-            viewBtn.innerHTML = `<i class="fa-solid fa-eye"></i> View on ${escapeHtml(provider.name)}`;
+            viewBtn.innerHTML = `<i class="fa-solid fa-eye"></i> ${(globalThis.clTranslateMarkup?.("ui.view-on-cda3c77d", [(escapeHtml(provider.name))]) ?? `View on ${escapeHtml(provider.name)}`)}`;
         }
         if (galleryBtn) galleryBtn.classList.toggle('hidden', !provider.supportsGallery);
         if (versionsBtn) versionsBtn.classList.remove('hidden');
@@ -20838,7 +20905,7 @@ function openProviderLinkModal(char) {
         // ── Unlinked state ──
         linkedState.classList.add('hidden');
         unlinkedState.classList.remove('hidden');
-        titleEl.textContent = 'Link to Provider';
+        titleEl.textContent = (globalThis.clTranslateUi?.("ui.link-to-provider-6e3fc26d") ?? 'Link to Provider');
         linkModalActiveProvider = null;
         
         if (statusIcon) {
@@ -20866,7 +20933,7 @@ function openProviderLinkModal(char) {
             if (linkSearchSourceFilter !== 'all' && !searchable.some(p => p.id === linkSearchSourceFilter)) {
                 linkSearchSourceFilter = 'all';
             }
-            sourceSelect.innerHTML = '<option value="all">All providers</option>'
+            sourceSelect.innerHTML = "<option data-cl-i18n-text=\"ui.all-providers\" value=\"all\">All providers</option>"
                 + searchable.map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join('');
             sourceSelect.value = linkSearchSourceFilter;
             sourceSelect._customSelect?.refresh?.();
@@ -20886,11 +20953,11 @@ async function searchProvidersForLink(name, creator) {
     if (!resultsContainer) return;
     
     if (!name.trim()) {
-        resultsContainer.innerHTML = '<div class="provider-link-search-empty">Enter a character name to search</div>';
+        resultsContainer.innerHTML = "<div data-cl-i18n-text=\"ui.enter-a-character-name-to-search-0da0b22e\" class=\"provider-link-search-empty\">Enter a character name to search</div>";
         return;
     }
     
-    resultsContainer.innerHTML = '<div class="provider-link-search-loading"><i class="fa-solid fa-spinner fa-spin"></i> Searching...</div>';
+    resultsContainer.innerHTML = "<div data-cl-i18n-text=\"ui.searching-6896c255\" class=\"provider-link-search-loading\"><i class=\"fa-solid fa-spinner fa-spin\"></i> Searching...</div>";
     
     try {
         const registry = window.ProviderRegistry;
@@ -20900,7 +20967,7 @@ async function searchProvidersForLink(name, creator) {
             && (linkSearchSourceFilter === 'all' || p.id === linkSearchSourceFilter)) : [];
 
         if (providers.length === 0) {
-            resultsContainer.innerHTML = '<div class="provider-link-search-empty"><i class="fa-solid fa-exclamation-triangle"></i> No providers available</div>';
+            resultsContainer.innerHTML = "<div data-cl-i18n-text=\"ui.no-providers-available-853c1df2\" class=\"provider-link-search-empty\"><i class=\"fa-solid fa-exclamation-triangle\"></i> No providers available</div>";
             return;
         }
         
@@ -20919,7 +20986,7 @@ async function searchProvidersForLink(name, creator) {
         let allResults = allProviderResults.flat();
         
         if (allResults.length === 0) {
-            resultsContainer.innerHTML = '<div class="provider-link-search-empty"><i class="fa-solid fa-search"></i> No characters found</div>';
+            resultsContainer.innerHTML = "<div data-cl-i18n-text=\"ui.no-characters-found-2\" class=\"provider-link-search-empty\"><i class=\"fa-solid fa-search\"></i> No characters found</div>";
             return;
         }
         
@@ -20949,10 +21016,10 @@ async function searchProvidersForLink(name, creator) {
                     <img class="provider-link-search-result-avatar" src="${avatarUrl}" alt="" onerror="this.src='data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect fill=%22%23333%22 width=%22100%22 height=%22100%22/><text x=%2250%22 y=%2255%22 text-anchor=%22middle%22 fill=%22%23666%22 font-size=%2240%22>?</text></svg>'">
                     <div class="provider-link-search-result-info">
                         <div class="provider-link-search-result-name">${escapeHtml(result.name || result.fullPath.split('/').pop())}</div>
-                        <div class="provider-link-search-result-creator">by ${escapeHtml(creator)} · ${escapeHtml(result.providerName)}</div>
+                        <div class="provider-link-search-result-creator">${(globalThis.clTranslateMarkup?.("ui.by-ff1d5f34", [(escapeHtml(creator)), (escapeHtml(result.providerName))]) ?? `by ${escapeHtml(creator)} · ${escapeHtml(result.providerName)}`)}</div>
                         <div class="provider-link-search-result-stats">${statsHtml}</div>
                     </div>
-                    <button class="action-btn primary small provider-link-search-result-btn">
+                    <button data-cl-i18n-text="ui.link" class="action-btn primary small provider-link-search-result-btn">
                         <i class="fa-solid fa-link"></i> Link
                     </button>
                 </div>
@@ -20961,7 +21028,7 @@ async function searchProvidersForLink(name, creator) {
         
     } catch (error) {
         console.error('[LinkSearch] Search error:', error);
-        resultsContainer.innerHTML = `<div class="provider-link-search-empty"><i class="fa-solid fa-exclamation-triangle"></i> Search failed: ${error.message}</div>`;
+        resultsContainer.innerHTML = `<div class="provider-link-search-empty"><i class="fa-solid fa-exclamation-triangle"></i> ${(globalThis.clTranslateMarkup?.("ui.search-failed-d5060a8a", [(error.message)]) ?? ` Search failed: ${error.message}`)}</div>`;
     }
 }
 
@@ -20977,7 +21044,7 @@ async function linkToSearchResult(btn) {
     const providerId = resultEl.dataset.providerId;
     
     if (!providerId) {
-        showToast('No provider specified for this result', 'error');
+        showToast((globalThis.clTranslateUi?.("ui.no-provider-specified-for-this-result") ?? 'No provider specified for this result'), 'error');
         return;
     }
     
@@ -20985,7 +21052,7 @@ async function linkToSearchResult(btn) {
     const provider = registry?.getProvider(providerId);
     
     if (!provider) {
-        showToast('Provider not found', 'error');
+        showToast((globalThis.clTranslateUi?.("ui.provider-not-found-126e2fcf") ?? 'Provider not found'), 'error');
         return;
     }
     
@@ -21005,16 +21072,16 @@ async function linkToSearchResult(btn) {
         
         await saveProviderLink(activeChar, provider, { id: resultId, fullPath, pageName });
         
-        showToast(`Linked to ${fullPath} (${provider.name})`, 'success');
+        showToast((globalThis.clTranslateUi?.("ui.linked-to-1965af14", { p0: (fullPath), p1: (provider.name) }) ?? `Linked to ${fullPath} (${provider.name})`), 'success');
         
         updateProviderLinkIndicator(activeChar);
         hideModal('providerLinkModal');
         
     } catch (error) {
         console.error('[LinkSearch] Link error:', error);
-        showToast('Failed to save link', 'error');
+        showToast((globalThis.clTranslateUi?.("ui.failed-to-save-link-52ba0081") ?? 'Failed to save link'), 'error');
         btn.disabled = false;
-        btn.innerHTML = '<i class="fa-solid fa-link"></i> Link';
+        btn.innerHTML = ("<i class=\"fa-solid fa-link\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.link", []) ?? "Link") + "");
     }
 }
 
@@ -21037,7 +21104,7 @@ async function linkToProviderUrl(url) {
     const parsedPath = matchedProvider?.parseUrl?.(url) || null;
 
     if (!matchedProvider || !parsedPath) {
-        showToast('URL not recognized by any provider', 'error');
+        showToast((globalThis.clTranslateUi?.("ui.url-not-recognized-by-any-provider") ?? 'URL not recognized by any provider'), 'error');
         return;
     }
     
@@ -21064,7 +21131,7 @@ async function linkToProviderUrl(url) {
         if (activeChar !== char) return;
         await saveProviderLink(char, matchedProvider, { id: resultId, fullPath: parsedPath, pageName, tagline });
 
-        showToast(`Linked to ${parsedPath} (${matchedProvider.name})`, 'success');
+        showToast((globalThis.clTranslateUi?.("ui.linked-to-1965af14", { p0: (parsedPath), p1: (matchedProvider.name) }) ?? `Linked to ${parsedPath} (${matchedProvider.name})`), 'success');
         if (activeChar === char) {
             updateProviderLinkIndicator(char);
             hideModal('providerLinkModal');
@@ -21072,11 +21139,11 @@ async function linkToProviderUrl(url) {
         
     } catch (error) {
         console.error('[LinkSearch] URL link error:', error);
-        showToast(`Failed to link: ${error.message}`, 'error');
+        showToast((globalThis.clTranslateUi?.("ui.failed-to-link-9f8f365a", { p0: (error.message) }) ?? `Failed to link: ${error.message}`), 'error');
     } finally {
         if (btn) {
             btn.disabled = false;
-            btn.innerHTML = '<i class="fa-solid fa-link"></i> Link';
+            btn.innerHTML = ("<i class=\"fa-solid fa-link\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.link", []) ?? "Link") + "");
         }
     }
 }
@@ -21101,7 +21168,7 @@ async function unlinkFromProvider() {
         if (provider.id === 'spicychat') {
             const char = activeChar;
             await unlinkSpicyChat(char, provider);
-            showToast(`Unlinked from ${provider.name}`, 'info');
+            showToast((globalThis.clTranslateUi?.("ui.unlinked-from-f10208fe", { p0: (provider.name) }) ?? `Unlinked from ${provider.name}`), 'info');
             if (activeChar === char) {
                 updateProviderLinkIndicator(char);
                 openProviderLinkModal();
@@ -21146,18 +21213,18 @@ async function unlinkFromProvider() {
         }
 
         refreshSourcePresence();
-        showToast(`Unlinked from ${provider.name}`, 'info');
+        showToast((globalThis.clTranslateUi?.("ui.unlinked-from-f10208fe", { p0: (provider.name) }) ?? `Unlinked from ${provider.name}`), 'info');
 
         updateProviderLinkIndicator(activeChar);
         openProviderLinkModal();
         
     } catch (error) {
         console.error('[Link] Unlink error:', error);
-        showToast('Failed to unlink', 'error');
+        showToast((globalThis.clTranslateUi?.("ui.failed-to-unlink") ?? 'Failed to unlink'), 'error');
     } finally {
         if (btn) {
             btn.disabled = false;
-            btn.innerHTML = '<i class="fa-solid fa-unlink"></i> Unlink';
+            btn.innerHTML = ("<i class=\"fa-solid fa-unlink\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.unlink", []) ?? "Unlink") + "");
         }
     }
 }
@@ -21177,25 +21244,25 @@ async function viewOnLinkedProvider() {
     const linkInfo = match?.linkInfo;
     
     if (!provider || !linkInfo?.fullPath) {
-        showToast('Not linked to any provider', 'error');
+        showToast((globalThis.clTranslateUi?.("ui.not-linked-to-any-provider") ?? 'Not linked to any provider'), 'error');
         return;
     }
     
     if (!provider.supportsInAppPreview) {
         const url = provider.getCharacterUrl?.(linkInfo);
         if (url) window.open(url, '_blank');
-        else showToast(`No URL available for ${provider.name}`, 'error');
+        else showToast((globalThis.clTranslateUi?.("ui.no-url-available-for-3d8efcd2", { p0: (provider.name) }) ?? `No URL available for ${provider.name}`), 'error');
         return;
     }
     
     hideModal('providerLinkModal');
     hideModal('charModal');
-    showToast(`Loading character from ${provider.name}...`, 'info');
+    showToast((globalThis.clTranslateUi?.("ui.loading-character-from-06bc3835", { p0: (provider.name) }) ?? `Loading character from ${provider.name}...`), 'info');
     
     try {
         const previewObj = await provider.buildPreviewObject(activeChar, linkInfo);
         if (!previewObj) {
-            showToast(`Character not found on ${provider.name}`, 'error');
+            showToast((globalThis.clTranslateUi?.("ui.character-not-found-on-e8099d42", { p0: (provider.name) }) ?? `Character not found on ${provider.name}`), 'error');
             return;
         }
 
@@ -21212,7 +21279,7 @@ async function viewOnLinkedProvider() {
         });
     } catch (error) {
         console.error(`[${provider.id}] Failed to open preview:`, error);
-        showToast(`Failed to load ${provider.name} character preview`, 'error');
+        showToast((globalThis.clTranslateUi?.("ui.failed-to-load-character-preview-9c98fd33", { p0: (provider.name) }) ?? `Failed to load ${provider.name} character preview`), 'error');
     }
 }
 
@@ -21237,14 +21304,14 @@ async function downloadLinkedGallery() {
     }
     
     if (!galleryProvider || !linkInfo) {
-        showToast('Not linked to any provider with gallery support', 'error');
+        showToast((globalThis.clTranslateUi?.("ui.not-linked-to-any-provider-with-gallery") ?? 'Not linked to any provider with gallery support'), 'error');
         return;
     }
     
     const btn = document.getElementById('providerLinkGalleryBtn');
     if (btn) {
         btn.disabled = true;
-        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Downloading...';
+        btn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.downloading-a1dc6a6c", []) ?? "Downloading...") + "");
     }
     
     try {
@@ -21254,22 +21321,22 @@ async function downloadLinkedGallery() {
         const result = await galleryProvider.downloadGallery(linkInfo, folderName, {});
         
         if (result.success > 0) {
-            showToast(`Downloaded ${result.success} gallery image${result.success > 1 ? 's' : ''}`, 'success');
+            showToast((globalThis.clTranslateUi?.("ui.gallery-images-downloaded-f9255a34", { p0: (result.success) }) ?? `Downloaded ${result.success} gallery image${result.success > 1 ? 's' : ''}`), 'success');
             // Refresh gallery - pass character object for unique folder support
             fetchCharacterImages(activeChar);
         } else if (result.skipped > 0) {
-            showToast('All gallery images already exist', 'info');
+            showToast((globalThis.clTranslateUi?.("ui.all-gallery-images-already-exist-cc1745ae") ?? 'All gallery images already exist'), 'info');
         } else {
-            showToast('No gallery images found', 'info');
+            showToast((globalThis.clTranslateUi?.("ui.no-gallery-images-found") ?? 'No gallery images found'), 'info');
         }
         
     } catch (error) {
         console.error('[ChubLink] Gallery download error:', error);
-        showToast('Failed to download gallery', 'error');
+        showToast((globalThis.clTranslateUi?.("ui.failed-to-download-gallery-13ff37ad") ?? 'Failed to download gallery'), 'error');
     } finally {
         if (btn) {
             btn.disabled = false;
-            btn.innerHTML = '<i class="fa-solid fa-images"></i> Download Gallery';
+            btn.innerHTML = ("<i class=\"fa-solid fa-images\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.download-gallery", []) ?? "Download Gallery") + "");
         }
     }
 }
@@ -21336,7 +21403,7 @@ on('providerLinkUrlBtn', 'click', () => {
     if (url.trim()) {
         linkToProviderUrl(url.trim());
     } else {
-        showToast('Please enter a character URL', 'info');
+        showToast((globalThis.clTranslateUi?.("ui.please-enter-a-character-url-31126d5e") ?? 'Please enter a character URL'), 'info');
     }
 });
 
@@ -21366,7 +21433,7 @@ function updateLockToggleUI(locked) {
     if (!btn) return;
     const statusSpan = btn.querySelector('.update-lock-status');
     const toggleIcon = btn.querySelector('.update-lock-toggle-icon');
-    if (statusSpan) statusSpan.textContent = locked ? 'Locked' : 'Unlocked';
+    if (statusSpan) statusSpan.textContent = locked ? (globalThis.clTranslateUi?.("ui.locked") ?? 'Locked') : (globalThis.clTranslateUi?.("ui.unlocked") ?? 'Unlocked');
     if (toggleIcon) {
         toggleIcon.className = locked
             ? 'fa-solid fa-toggle-on update-lock-toggle-icon'
@@ -21382,10 +21449,10 @@ on('providerLinkUpdateLockBtn', 'click', async () => {
         await setUpdateLocked(activeChar.avatar, newState);
         updateLockToggleUI(newState);
         updateProviderLinkIndicator(activeChar);
-        showToast(newState ? 'Updates locked for this character' : 'Updates unlocked', newState ? 'info' : 'success');
+        showToast(newState ? (globalThis.clTranslateUi?.("ui.updates-locked-for-this-character") ?? 'Updates locked for this character') : (globalThis.clTranslateUi?.("ui.updates-unlocked") ?? 'Updates unlocked'), newState ? 'info' : 'success');
     } catch (err) {
         console.error('[UpdateLock] Failed to toggle:', err);
-        showToast('Failed to save update lock', 'error');
+        showToast((globalThis.clTranslateUi?.("ui.failed-to-save-update-lock-d6d12170") ?? 'Failed to save update lock'), 'error');
     }
 });
 
@@ -21427,9 +21494,9 @@ function openBulkAutoLinkModal() {
     document.getElementById('moreOptionsMenu')?.classList.add('hidden');
 
     const registry = window.ProviderRegistry;
-    if (!registry) { showToast('Provider system not loaded', 'error'); return; }
+    if (!registry) { showToast((globalThis.clTranslateUi?.("ui.provider-system-not-loaded-130a6aba") ?? 'Provider system not loaded'), 'error'); return; }
     const providers = registry.getAllProviders().filter(p => p.supportsBulkLink);
-    if (providers.length === 0) { showToast('No provider supports auto-linking', 'error'); return; }
+    if (providers.length === 0) { showToast((globalThis.clTranslateUi?.("ui.no-provider-supports-auto-linking") ?? 'No provider supports auto-linking'), 'error'); return; }
     
     const modal = document.getElementById('bulkAutoLinkModal');
     const scanningPhase = document.getElementById('bulkAutoLinkScanning');
@@ -21467,11 +21534,11 @@ function openBulkAutoLinkModal() {
             if (!bulkAutoLinkScanState.scanComplete) {
                 const remaining = currentUnlinkedCount - bulkAutoLinkScanState.scannedAvatars.size;
                 if (remaining > 0) {
-                    cancelBtn.innerHTML = '<i class="fa-solid fa-play"></i> Resume';
+                    cancelBtn.innerHTML = ("<i class=\"fa-solid fa-play\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.resume-d9e55cee", []) ?? "Resume") + "");
                     cancelBtn.onclick = () => {
                         // Reset abort flag and resume scanning
                         bulkAutoLinkAborted = false;
-                        cancelBtn.innerHTML = '<i class="fa-solid fa-stop"></i> Stop';
+                        cancelBtn.innerHTML = ("<i class=\"fa-solid fa-stop\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.stop", []) ?? "Stop") + "");
                         cancelBtn.onclick = null; // Remove custom handler
                         
                         // Show scanning UI
@@ -21488,7 +21555,7 @@ function openBulkAutoLinkModal() {
             scanningPhase.classList.remove('hidden');
             resultsPhase.classList.add('hidden');
             applyBtn.classList.add('hidden');
-            cancelBtn.innerHTML = '<i class="fa-solid fa-stop"></i> Stop';
+            cancelBtn.innerHTML = ("<i class=\"fa-solid fa-stop\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.stop", []) ?? "Stop") + "");
         }
     } else {
         // Fresh start - reset everything
@@ -21500,12 +21567,12 @@ function openBulkAutoLinkModal() {
         scanningPhase.classList.remove('hidden');
         resultsPhase.classList.add('hidden');
         applyBtn.classList.add('hidden');
-        cancelBtn.innerHTML = '<i class="fa-solid fa-stop"></i> Stop';
+        cancelBtn.innerHTML = ("<i class=\"fa-solid fa-stop\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.stop", []) ?? "Stop") + "");
         cancelBtn.onclick = null;
         
         document.getElementById('bulkAutoLinkScanAvatar').src = '';
-        document.getElementById('bulkAutoLinkScanName').textContent = 'Preparing...';
-        document.getElementById('bulkAutoLinkScanStatus').textContent = 'Scanning library for unlinked characters...';
+        document.getElementById('bulkAutoLinkScanName').textContent = (globalThis.clTranslateUi?.("ui.preparing") ?? 'Preparing...');
+        document.getElementById('bulkAutoLinkScanStatus').textContent = (globalThis.clTranslateUi?.("ui.scanning-library-for-unlinked-characters-a6b215c3") ?? 'Scanning library for unlinked characters...');
         document.getElementById('bulkAutoLinkScanProgress').textContent = '0/0';
         document.getElementById('bulkAutoLinkScanFill').style.width = '0%';
         document.getElementById('bulkAutoLinkConfidentCount').textContent = '0';
@@ -21535,8 +21602,8 @@ async function runBulkAutoLinkScan() {
     });
     
     if (unlinkedChars.length === 0) {
-        document.getElementById('bulkAutoLinkScanStatus').textContent = 'All characters are already linked!';
-        document.getElementById('bulkAutoLinkCancelBtn').innerHTML = '<i class="fa-solid fa-check"></i> Done';
+        document.getElementById('bulkAutoLinkScanStatus').textContent = (globalThis.clTranslateUi?.("ui.all-characters-are-already-linked-09a4d402") ?? 'All characters are already linked!');
+        document.getElementById('bulkAutoLinkCancelBtn').innerHTML = ("<i class=\"fa-solid fa-check\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.done", []) ?? "Done") + "");
         bulkAutoLinkIsScanning = false;
         bulkAutoLinkScanState.scanComplete = true;
         return;
@@ -21572,7 +21639,7 @@ async function runBulkAutoLinkScan() {
         // Update UI
         document.getElementById('bulkAutoLinkScanAvatar').src = getCharacterAvatarStThumbUrl(char.avatar);
         document.getElementById('bulkAutoLinkScanName').textContent = charName;
-        document.getElementById('bulkAutoLinkScanStatus').textContent = `Searching ${providers.length} providers for "${charName}"...`;
+        document.getElementById('bulkAutoLinkScanStatus').textContent = (globalThis.clTranslateUi?.("ui.searching-providers-for-17d864e0", { p0: (providers.length), p1: (charName) }) ?? `Searching ${providers.length} providers for "${charName}"...`);
         document.getElementById('bulkAutoLinkScanProgress').textContent = `${currentProgress}/${total}`;
         document.getElementById('bulkAutoLinkScanFill').style.width = `${(currentProgress / total) * 100}%`;
         
@@ -21646,8 +21713,8 @@ async function runBulkAutoLinkScan() {
         showBulkAutoLinkResults();
     } else {
         // Nothing found at all
-        document.getElementById('bulkAutoLinkScanStatus').textContent = bulkAutoLinkAborted ? 'Scan stopped - no matches found yet' : 'Scan complete - no matches found';
-        document.getElementById('bulkAutoLinkCancelBtn').innerHTML = '<i class="fa-solid fa-times"></i> Close';
+        document.getElementById('bulkAutoLinkScanStatus').textContent = bulkAutoLinkAborted ? (globalThis.clTranslateUi?.("ui.scan-stopped-no-matches-found-yet") ?? 'Scan stopped - no matches found yet') : (globalThis.clTranslateUi?.("ui.scan-complete-no-matches-found") ?? 'Scan complete - no matches found');
+        document.getElementById('bulkAutoLinkCancelBtn').innerHTML = ("<i class=\"fa-solid fa-times\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.close", []) ?? "Close") + "");
     }
 }
 
@@ -21885,10 +21952,10 @@ function showBulkAutoLinkResults() {
     
     if (!bulkAutoLinkScanState.scanComplete && remaining > 0) {
         // Scan was stopped - offer resume option
-        cancelBtn.innerHTML = `<i class="fa-solid fa-play"></i> Resume (${remaining} left)`;
+        cancelBtn.innerHTML = `<i class="fa-solid fa-play"></i> ${(globalThis.clTranslateMarkup?.("ui.resume-left-02b9fe62", [(remaining)]) ?? `Resume (${remaining} left)`)}`;
         cancelBtn.onclick = () => {
             bulkAutoLinkAborted = false;
-            cancelBtn.innerHTML = '<i class="fa-solid fa-stop"></i> Stop';
+            cancelBtn.innerHTML = ("<i class=\"fa-solid fa-stop\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.stop", []) ?? "Stop") + "");
             cancelBtn.onclick = null;
             
             scanningPhase.classList.remove('hidden');
@@ -21898,7 +21965,7 @@ function showBulkAutoLinkResults() {
             runBulkAutoLinkScan();
         };
     } else {
-        cancelBtn.innerHTML = '<i class="fa-solid fa-times"></i> Close';
+        cancelBtn.innerHTML = ("<i class=\"fa-solid fa-times\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.close", []) ?? "Close") + "");
         cancelBtn.onclick = null;
     }
     
@@ -21927,7 +21994,7 @@ function renderBulkAutoLinkConfidentList() {
     const registry = window.ProviderRegistry;
     
     if (bulkAutoLinkResults.confident.length === 0) {
-        container.innerHTML = '<div class="bulk-auto-link-empty"><i class="fa-solid fa-search"></i>No confident matches found</div>';
+        container.innerHTML = "<div data-cl-i18n-text=\"ui.no-confident-matches-found-41ce22f3\" class=\"bulk-auto-link-empty\"><i class=\"fa-solid fa-search\"></i>No confident matches found</div>";
         return;
     }
     
@@ -21951,7 +22018,7 @@ function renderBulkAutoLinkConfidentList() {
                 <div class="bulk-auto-link-option${isSelected ? ' selected' : ''}" data-item-idx="${idx}" data-opt-idx="${optIdx}">
                     <img src="${optAvatarUrl}" alt="" onerror="this.src='data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect fill=%22%23333%22 width=%22100%22 height=%22100%22/></svg>'">
                     <div class="bulk-auto-link-option-info">
-                        <span class="bulk-auto-link-option-name">${escapeHtml(opt.name || opt.fullPath.split('/').pop())}${isConfidentMatch ? ' <span class="confident-badge">Exact Match</span>' : ''}</span>
+                        <span class="bulk-auto-link-option-name">${escapeHtml(opt.name || opt.fullPath.split('/').pop())}${isConfidentMatch ? " <span data-cl-i18n-text=\"ui.exact-match-8068f29a\" class=\"confident-badge\">Exact Match</span>" : ''}</span>
                         <span class="bulk-auto-link-option-path">${escapeHtml(opt.fullPath)} · ${escapeHtml(optProvider?.name || opt.providerId)}</span>
                     </div>
                     <span class="bulk-auto-link-option-stats"><i class="fa-solid fa-star"></i> ${rating} | <i class="fa-solid fa-heart"></i> ${stars}</span>
@@ -21967,7 +22034,7 @@ function renderBulkAutoLinkConfidentList() {
                         <img src="${getCharacterAvatarStThumbUrl(item.char.avatar)}" alt="" onerror="this.src='data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect fill=%22%23333%22 width=%22100%22 height=%22100%22/></svg>'">
                         <div class="bulk-auto-link-item-local-info">
                             <span class="bulk-auto-link-item-local-name" title="${escapeHtml(charName)}">${escapeHtml(charName)}</span>
-                            <span class="bulk-auto-link-item-local-creator">${charCreator ? 'by ' + escapeHtml(charCreator) : 'No creator'}</span>
+                            <span class="bulk-auto-link-item-local-creator">${charCreator ? ((globalThis.clTranslateMarkup?.('ui.by-0d5228c8', []) ?? 'by') + ' ') + escapeHtml(charCreator) : (globalThis.clTranslateMarkup?.("ui.no-creator-c52c13d6", []) ?? 'No creator')}</span>
                         </div>
                     </div>
                     <i class="fa-solid fa-arrow-right bulk-auto-link-item-arrow"></i>
@@ -21978,7 +22045,7 @@ function renderBulkAutoLinkConfidentList() {
                             <span class="bulk-auto-link-item-remote-path">${escapeHtml(selectedOpt.fullPath)}</span>
                         </div>
                     </div>
-                    <span class="bulk-auto-link-item-confidence high">Exact Match</span>
+                    <span data-cl-i18n-text="ui.exact-match-8068f29a" class="bulk-auto-link-item-confidence high">Exact Match</span>
                     <i class="fa-solid fa-chevron-down expand-icon"></i>
                 </div>
                 <div class="bulk-auto-link-item-options">
@@ -21997,7 +22064,7 @@ function renderBulkAutoLinkUncertainList() {
     const registry = window.ProviderRegistry;
     
     if (bulkAutoLinkResults.uncertain.length === 0) {
-        container.innerHTML = '<div class="bulk-auto-link-empty"><i class="fa-solid fa-check-circle"></i>No uncertain matches</div>';
+        container.innerHTML = "<div data-cl-i18n-text=\"ui.no-uncertain-matches-b88a7e5c\" class=\"bulk-auto-link-empty\"><i class=\"fa-solid fa-check-circle\"></i>No uncertain matches</div>";
         return;
     }
     
@@ -22033,17 +22100,17 @@ function renderBulkAutoLinkUncertainList() {
                         <img src="${getCharacterAvatarStThumbUrl(item.char.avatar)}" alt="" onerror="this.src='data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect fill=%22%23333%22 width=%22100%22 height=%22100%22/></svg>'">
                         <div class="bulk-auto-link-item-local-info">
                             <span class="bulk-auto-link-item-local-name" title="${escapeHtml(charName)}">${escapeHtml(charName)}</span>
-                            <span class="bulk-auto-link-item-local-creator">${charCreator ? 'by ' + escapeHtml(charCreator) : 'No creator'}</span>
+                            <span class="bulk-auto-link-item-local-creator">${charCreator ? ((globalThis.clTranslateMarkup?.('ui.by-0d5228c8', []) ?? 'by') + ' ') + escapeHtml(charCreator) : (globalThis.clTranslateMarkup?.("ui.no-creator-c52c13d6", []) ?? 'No creator')}</span>
                         </div>
                     </div>
                     <i class="fa-solid fa-arrow-right bulk-auto-link-item-arrow"></i>
                     <div class="bulk-auto-link-item-remote">
                         ${hasSelection 
                             ? `<span>${escapeHtml(item.options[item.selectedOption].fullPath)}</span>` 
-                            : `<span style="color: var(--text-muted);">${item.options.length} possible matches - click to select</span>`
+                            : `<span style="color: var(--text-muted);">${(globalThis.clTranslateMarkup?.("ui.possible-matches-click-to-select-9b80adf5", [(item.options.length)]) ?? `${item.options.length} possible matches - click to select`)}</span>`
                         }
                     </div>
-                    <span class="bulk-auto-link-item-confidence medium">${item.options.length} Options</span>
+                    <span class="bulk-auto-link-item-confidence medium">${(globalThis.clTranslateMarkup?.("ui.options-ab0d5a3e", [(item.options.length)]) ?? `${item.options.length} Options`)}</span>
                     <i class="fa-solid fa-chevron-down expand-icon"></i>
                 </div>
                 <div class="bulk-auto-link-item-options">
@@ -22061,7 +22128,7 @@ function renderBulkAutoLinkNoMatchList() {
     const container = document.getElementById('bulkAutoLinkNoMatchList');
     
     if (bulkAutoLinkResults.nomatch.length === 0) {
-        container.innerHTML = '<div class="bulk-auto-link-empty"><i class="fa-solid fa-check-circle"></i>All characters had potential matches!</div>';
+        container.innerHTML = "<div data-cl-i18n-text=\"ui.all-characters-had-potential-matches-84659920\" class=\"bulk-auto-link-empty\"><i class=\"fa-solid fa-check-circle\"></i>All characters had potential matches!</div>";
         return;
     }
     
@@ -22075,12 +22142,12 @@ function renderBulkAutoLinkNoMatchList() {
                     <img src="${getCharacterAvatarStThumbUrl(item.char.avatar)}" alt="" onerror="this.src='data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect fill=%22%23333%22 width=%22100%22 height=%22100%22/></svg>'">
                     <div class="bulk-auto-link-item-local-info">
                         <span class="bulk-auto-link-item-local-name" title="${escapeHtml(charName)}">${escapeHtml(charName)}</span>
-                        <span class="bulk-auto-link-item-local-creator">${charCreator ? 'by ' + escapeHtml(charCreator) : 'No creator'}</span>
+                        <span class="bulk-auto-link-item-local-creator">${charCreator ? ((globalThis.clTranslateMarkup?.('ui.by-0d5228c8', []) ?? 'by') + ' ') + escapeHtml(charCreator) : (globalThis.clTranslateMarkup?.("ui.no-creator-c52c13d6", []) ?? 'No creator')}</span>
                     </div>
                 </div>
                 <i class="fa-solid fa-arrow-right bulk-auto-link-item-arrow" style="opacity: 0.3;"></i>
                 <div class="bulk-auto-link-item-remote">
-                    <span><i class="fa-solid fa-times-circle"></i> No matches found</span>
+                    <span data-cl-i18n-text="ui.no-matches-found-fcec4cc1"><i class="fa-solid fa-times-circle"></i> No matches found</span>
                 </div>
             </div>
         `;
@@ -22351,7 +22418,7 @@ async function setUpdateLocked(avatar, locked) {
 async function applyBulkAutoLinks() {
     const applyBtn = document.getElementById('bulkAutoLinkApplyBtn');
     applyBtn.disabled = true;
-    applyBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Linking...';
+    applyBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.linking-250a30d9", []) ?? "Linking...") + "");
     
     const registry = window.ProviderRegistry;
     let successCount = 0;
@@ -22428,11 +22495,11 @@ async function applyBulkAutoLinks() {
     
     // Show result
     if (errorCount > 0) {
-        showToast(`Linked ${successCount} characters (${errorCount} errors)`, 'info');
+        showToast((globalThis.clTranslateUi?.("ui.linked-characters-errors-119402ac", { p0: (successCount), p1: (errorCount) }) ?? `Linked ${successCount} characters (${errorCount} errors)`), 'info');
     } else if (successCount > 0) {
-        showToast(`Successfully linked ${successCount} characters!`, 'success');
+        showToast((globalThis.clTranslateUi?.("ui.successfully-linked-characters-108c86d9", { p0: (successCount) }) ?? `Successfully linked ${successCount} characters!`), 'success');
     } else {
-        showToast('No characters were linked', 'info');
+        showToast((globalThis.clTranslateUi?.("ui.no-characters-were-linked") ?? 'No characters were linked'), 'info');
     }
     
     // Close modal
@@ -22447,7 +22514,7 @@ async function applyBulkAutoLinks() {
     
     // Reset button state in case modal is reopened
     applyBtn.disabled = false;
-    applyBtn.innerHTML = '<i class="fa-solid fa-link"></i> Link Selected (<span id="bulkAutoLinkSelectedCount">0</span>)';
+    applyBtn.innerHTML = ("<i class=\"fa-solid fa-link\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.link-selected-0c0c3fcb", []) ?? "Link Selected (") + "" + "<span id=\"bulkAutoLinkSelectedCount\">0</span>)");
 }
 
 // Event handlers for Bulk Auto-Link
@@ -22479,7 +22546,7 @@ document.getElementById('bulkAutoLinkCancelBtn')?.addEventListener('click', () =
     } else {
         // Scanning phase - just set abort flag, scan loop will handle showing results
         bulkAutoLinkAborted = true;
-        document.getElementById('bulkAutoLinkScanStatus').textContent = 'Stopping...';
+        document.getElementById('bulkAutoLinkScanStatus').textContent = (globalThis.clTranslateUi?.("ui.stopping") ?? 'Stopping...');
     }
 });
 document.getElementById('bulkAutoLinkApplyBtn')?.addEventListener('click', applyBulkAutoLinks);
@@ -24245,10 +24312,10 @@ charLocalizeToggle?.addEventListener('change', async () => {
         if (status.hasOverride) {
             const overrideType = status.isEnabled ? 'ENABLED' : 'DISABLED';
             const globalStatus = status.globalEnabled ? 'enabled' : 'disabled';
-            localizeToggleLabel.title = `Override: ${overrideType} for this character (global is ${globalStatus})`;
+            localizeToggleLabel.title = (globalThis.clTranslateUi?.("ui.override-for-this-character-global-is-f9bbe9e3", { p0: (overrideType), p1: (globalStatus) }) ?? `Override: ${overrideType} for this character (global is ${globalStatus})`);
         } else {
             const globalStatus = status.globalEnabled ? 'enabled' : 'disabled';
-            localizeToggleLabel.title = `Using global setting (${globalStatus})`;
+            localizeToggleLabel.title = (globalThis.clTranslateUi?.("ui.using-global-setting-11a454af", { p0: (globalStatus) }) ?? `Using global setting (${globalStatus})`);
         }
     }
     
@@ -24263,11 +24330,11 @@ charLocalizeToggle?.addEventListener('change', async () => {
         const creatorNotes = activeChar.creator_notes || (activeChar.data ? activeChar.data.creator_notes : "") || "";
         
         await applyMediaLocalizationToModal(activeChar, desc, firstMes, altGreetings, creatorNotes);
-        showToast('Media localization enabled for this character', 'success');
+        showToast((globalThis.clTranslateUi?.("ui.media-localization-enabled-for-this-character") ?? 'Media localization enabled for this character'), 'success');
     } else {
         // Refresh without localization - reload the modal content
         openModal(activeChar);
-        showToast('Media localization disabled for this character', 'info');
+        showToast((globalThis.clTranslateUi?.("ui.media-localization-disabled-for-this-character") ?? 'Media localization disabled for this character'), 'info');
     }
 });
 
@@ -24283,13 +24350,13 @@ closeLocalizeBtn?.addEventListener('click', closeLocalizeModalHandler);
 // Localize Media button click handler (embedded media + linked provider gallery)
 localizeMediaBtn?.addEventListener('click', async () => {
     if (!activeChar) {
-        showToast('No character selected', 'error');
+        showToast((globalThis.clTranslateUi?.("ui.no-character-selected") ?? 'No character selected'), 'error');
         return;
     }
     
     // Show modal
     localizeModal.classList.add('visible');
-    localizeStatus.textContent = 'Scanning character...';
+    localizeStatus.textContent = (globalThis.clTranslateUi?.("ui.scanning-character") ?? 'Scanning character...');
     localizeLog.innerHTML = '';
     localizeProgressFill.style.width = '0%';
     localizeProgressCount.textContent = '0/0';
@@ -24320,20 +24387,20 @@ localizeMediaBtn?.addEventListener('click', async () => {
                 phaseTotal.embedded = ctx.count;
                 totalUrlCount += ctx.count;
                 addLocalizeLogEntry(`Embedded Media (${ctx.count} URL(s) found)`, 'info');
-                localizeStatus.textContent = `Downloading ${ctx.count} embedded media file(s)...`;
+                localizeStatus.textContent = (globalThis.clTranslateUi?.("ui.downloading-embedded-media-file-s-31cfc8aa", { p0: (ctx.count) }) ?? `Downloading ${ctx.count} embedded media file(s)...`);
                 updateProgressBar();
             } else if (phase === 'lorebook') {
                 phaseTotal.lorebook = ctx.count;
                 totalUrlCount += ctx.count;
                 addLocalizeLogEntry(`Lorebook Media (${ctx.count} URL(s) found)`, 'info');
-                localizeStatus.textContent = `Downloading ${ctx.count} lorebook media file(s)...`;
+                localizeStatus.textContent = (globalThis.clTranslateUi?.("ui.downloading-lorebook-media-file-s-18b30b42", { p0: (ctx.count) }) ?? `Downloading ${ctx.count} lorebook media file(s)...`);
                 updateProgressBar();
             } else if (phase === 'providerGallery') {
                 addLocalizeLogEntry(`${ctx.provider} Gallery (${ctx.linkInfo?.fullPath || ctx.linkInfo?.id || ''})`, 'info');
-                localizeStatus.textContent = `Downloading ${ctx.provider} gallery...`;
+                localizeStatus.textContent = (globalThis.clTranslateUi?.("ui.downloading-gallery-fddf2a47", { p0: (ctx.provider) }) ?? `Downloading ${ctx.provider} gallery...`);
             } else if (phase === 'extGallery') {
                 addLocalizeLogEntry(`External Galleries (${ctx.count} URL(s) found)`, 'info');
-                localizeStatus.textContent = 'Extracting external gallery images...';
+                localizeStatus.textContent = (globalThis.clTranslateUi?.("ui.extracting-external-gallery-images-16527007") ?? 'Extracting external gallery images...');
             }
         },
         onPhaseEnd: (phase, phaseResult) => {
@@ -24400,9 +24467,9 @@ localizeMediaBtn?.addEventListener('click', async () => {
     localizeAbortController = null;
 
     if (result.aborted) {
-        localizeStatus.textContent = 'Stopped.';
+        localizeStatus.textContent = (globalThis.clTranslateUi?.("ui.stopped") ?? 'Stopped.');
         if (result.totals.success > 0) {
-            showToast(`Stopped. Downloaded ${result.totals.success} file(s) before stopping.`, 'warning');
+            showToast((globalThis.clTranslateUi?.("ui.stopped-downloaded-file-s-before-stopping-982ab48b", { p0: (result.totals.success) }) ?? `Stopped. Downloaded ${result.totals.success} file(s) before stopping.`), 'warning');
             if (activeChar?.avatar) clearMediaLocalizationCache(activeChar.avatar);
             if (activeChar) fetchCharacterImages(activeChar);
         }
@@ -24416,7 +24483,7 @@ localizeMediaBtn?.addEventListener('click', async () => {
     if (totalRenamed > 0) statusMsg += (statusMsg ? ', ' : '') + `renamed ${totalRenamed} file(s)`;
     if (totals.skipped > 0) statusMsg += (statusMsg ? ', ' : '') + `${totals.skipped} existed`;
     if (totals.errors > 0) statusMsg += (statusMsg ? ', ' : '') + `${totals.errors} failed`;
-    localizeStatus.textContent = statusMsg || 'No new files to download.';
+    localizeStatus.textContent = statusMsg || (globalThis.clTranslateUi?.("ui.no-new-files-to-download-7087a594") ?? 'No new files to download.');
     
     if (totals.success > 0 || totalRenamed > 0) {
         const msg = totalRenamed > 0
@@ -24426,9 +24493,9 @@ localizeMediaBtn?.addEventListener('click', async () => {
         if (activeChar?.avatar) clearMediaLocalizationCache(activeChar.avatar);
         if (activeChar) fetchCharacterImages(activeChar);
     } else if (totals.skipped > 0 && totals.errors === 0) {
-        showToast('All files already exist', 'info');
+        showToast((globalThis.clTranslateUi?.("ui.all-files-already-exist") ?? 'All files already exist'), 'info');
     } else if (totals.errors > 0) {
-        showToast('Some downloads failed', 'error');
+        showToast((globalThis.clTranslateUi?.("ui.some-downloads-failed") ?? 'Some downloads failed'), 'error');
     }
     
     if (totals.errors === 0 && activeChar?.avatar) {
@@ -24485,7 +24552,7 @@ closeBulkLocalizeModal?.addEventListener('click', () => {
 cancelBulkLocalizeBtn?.addEventListener('click', () => {
     bulkLocalizeAborted = true;
     bulkLocalizeAbortController?.abort();
-    cancelBulkLocalizeBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Stopping...';
+    cancelBulkLocalizeBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.stopping", []) ?? "Stopping...") + "");
     cancelBulkLocalizeBtn.disabled = true;
 });
 
@@ -24598,7 +24665,7 @@ function restoreBulkSummaryModalState() {
 function openCharFromBulkSummary(avatar) {
     const char = allCharacters.find(c => c.avatar === avatar);
     if (!char) {
-        showToast('Character not found', 'error');
+        showToast((globalThis.clTranslateUi?.("ui.character-not-found") ?? 'Character not found'), 'error');
         return;
     }
     
@@ -24625,7 +24692,7 @@ function renderBulkSummaryList() {
     const pageResults = filtered.slice(startIdx, startIdx + BULK_SUMMARY_PAGE_SIZE);
     
     if (pageResults.length === 0) {
-        bulkSummaryList.innerHTML = '<div class="bulk-summary-empty"><i class="fa-solid fa-filter-circle-xmark"></i><br>No characters match the current filter</div>';
+        bulkSummaryList.innerHTML = "<div data-cl-i18n-text=\"ui.no-characters-match-the-current-filter-d658c714\" class=\"bulk-summary-empty\"><i class=\"fa-solid fa-filter-circle-xmark\"></i><br>No characters match the current filter</div>";
     } else {
         bulkSummaryList.innerHTML = pageResults.map(r => {
             const hasGalleryStats = r.galleryDownloaded > 0 || r.gallerySkipped > 0 || r.galleryErrors > 0;
@@ -24638,40 +24705,40 @@ function renderBulkSummaryList() {
             let embeddedHtml = '';
             if (hasEmbeddedStats) {
                 const parts = [];
-                if (r.downloaded > 0) parts.push(`<span class="downloaded" title="${r.downloaded} new file(s) downloaded"><i class="fa-solid fa-download"></i>${r.downloaded}</span>`);
-                if (r.skipped > 0) parts.push(`<span class="skipped" title="${r.filenameSkipped > 0 ? `${r.skipped} already local (${r.filenameSkipped} by filename)` : `${r.skipped} file(s) already local`}"><i class="fa-solid fa-check"></i>${r.skipped}</span>`);
-                if (r.errors > 0) parts.push(`<span class="errors" title="${r.errors} file(s) failed"><i class="fa-solid fa-xmark"></i>${r.errors}</span>`);
-                if (bulkSummaryShowRenamed && r.renamed > 0) parts.push(`<span class="renamed" title="${r.renamed} file(s) renamed"><i class="fa-solid fa-file-pen"></i>${r.renamed}</span>`);
-                embeddedHtml = `<div class="media-source-group embedded" title="Embedded media from character data"><i class="fa-solid fa-file-code source-icon"></i>${parts.join('')}</div>`;
+                if (r.downloaded > 0) parts.push(`<span class="downloaded" title="${(globalThis.clTranslateMarkup?.("ui.new-file-s-downloaded-a0e604c1", [(r.downloaded)]) ?? `${r.downloaded} new file(s) downloaded`)}"><i class="fa-solid fa-download"></i>${r.downloaded}</span>`);
+                if (r.skipped > 0) parts.push(`<span class="skipped" title="${r.filenameSkipped > 0 ? (globalThis.clTranslateMarkup?.("ui.already-local-by-filename-4a30831f", [r.skipped, r.filenameSkipped]) ?? `${r.skipped} already local (${r.filenameSkipped} by filename)`) : (globalThis.clTranslateMarkup?.("ui.file-s-already-local-a040eb13", [r.skipped]) ?? `${r.skipped} file(s) already local`)}"><i class="fa-solid fa-check"></i>${r.skipped}</span>`);
+                if (r.errors > 0) parts.push(`<span class="errors" title="${(globalThis.clTranslateMarkup?.("ui.file-s-failed-f0ab58f9", [(r.errors)]) ?? `${r.errors} file(s) failed`)}"><i class="fa-solid fa-xmark"></i>${r.errors}</span>`);
+                if (bulkSummaryShowRenamed && r.renamed > 0) parts.push(`<span class="renamed" title="${(globalThis.clTranslateMarkup?.("ui.file-s-renamed-fcce3ffd", [(r.renamed)]) ?? `${r.renamed} file(s) renamed`)}"><i class="fa-solid fa-file-pen"></i>${r.renamed}</span>`);
+                embeddedHtml = `<div data-cl-i18n-title="ui.embedded-media-from-character-data-6c7236f9" class="media-source-group embedded" title="Embedded media from character data"><i class="fa-solid fa-file-code source-icon"></i>${parts.join('')}</div>`;
             }
             
             // Build provider gallery stats section
             let galleryHtml = '';
             if (hasGalleryStats) {
                 const parts = [];
-                if (r.galleryDownloaded > 0) parts.push(`<span class="downloaded" title="${r.galleryDownloaded} gallery image(s) downloaded"><i class="fa-solid fa-download"></i>${r.galleryDownloaded}</span>`);
-                if (r.gallerySkipped > 0) parts.push(`<span class="skipped" title="${r.galleryFilenameSkipped > 0 ? `${r.gallerySkipped} already local (${r.galleryFilenameSkipped} by filename)` : `${r.gallerySkipped} gallery image(s) already local`}"><i class="fa-solid fa-check"></i>${r.gallerySkipped}</span>`);
-                if (r.galleryErrors > 0) parts.push(`<span class="errors" title="${r.galleryErrors} gallery image(s) failed"><i class="fa-solid fa-xmark"></i>${r.galleryErrors}</span>`);
-                galleryHtml = `<div class="media-source-group gallery" title="Provider gallery images"><i class="fa-solid fa-images source-icon"></i>${parts.join('')}</div>`;
+                if (r.galleryDownloaded > 0) parts.push(`<span class="downloaded" title="${(globalThis.clTranslateMarkup?.("ui.gallery-image-s-downloaded-299df456", [(r.galleryDownloaded)]) ?? `${r.galleryDownloaded} gallery image(s) downloaded`)}"><i class="fa-solid fa-download"></i>${r.galleryDownloaded}</span>`);
+                if (r.gallerySkipped > 0) parts.push(`<span class="skipped" title="${r.galleryFilenameSkipped > 0 ? (globalThis.clTranslateMarkup?.("ui.already-local-by-filename-4a30831f", [r.gallerySkipped, r.galleryFilenameSkipped]) ?? `${r.gallerySkipped} already local (${r.galleryFilenameSkipped} by filename)`) : (globalThis.clTranslateMarkup?.("ui.gallery-image-s-already-local-83e77c50", [r.gallerySkipped]) ?? `${r.gallerySkipped} gallery image(s) already local`)}"><i class="fa-solid fa-check"></i>${r.gallerySkipped}</span>`);
+                if (r.galleryErrors > 0) parts.push(`<span class="errors" title="${(globalThis.clTranslateMarkup?.("ui.gallery-image-s-failed-4821dfe6", [(r.galleryErrors)]) ?? `${r.galleryErrors} gallery image(s) failed`)}"><i class="fa-solid fa-xmark"></i>${r.galleryErrors}</span>`);
+                galleryHtml = `<div data-cl-i18n-title="ui.provider-gallery-images-f9435b89" class="media-source-group gallery" title="Provider gallery images"><i class="fa-solid fa-images source-icon"></i>${parts.join('')}</div>`;
             }
             
             let extGalleryHtml = '';
             if (hasExtGalleryStats) {
                 const parts = [];
-                if (r.extGalleryDownloaded > 0) parts.push(`<span class="downloaded" title="${r.extGalleryDownloaded} image(s) downloaded from external galleries"><i class="fa-solid fa-download"></i>${r.extGalleryDownloaded}</span>`);
-                if (r.extGallerySkipped > 0) parts.push(`<span class="skipped" title="${r.extGallerySkipped} external gallery image(s) already local"><i class="fa-solid fa-check"></i>${r.extGallerySkipped}</span>`);
-                if (r.extGalleryErrors > 0) parts.push(`<span class="errors" title="${r.extGalleryErrors} external gallery image(s) failed"><i class="fa-solid fa-xmark"></i>${r.extGalleryErrors}</span>`);
-                extGalleryHtml = `<div class="media-source-group ext-gallery" title="External gallery pages (Imgchest, ImgBB, etc.)"><i class="fa-solid fa-globe source-icon"></i>${parts.join('')}</div>`;
+                if (r.extGalleryDownloaded > 0) parts.push(`<span class="downloaded" title="${(globalThis.clTranslateMarkup?.("ui.image-s-downloaded-from-external-galleries-8228dd1b", [(r.extGalleryDownloaded)]) ?? `${r.extGalleryDownloaded} image(s) downloaded from external galleries`)}"><i class="fa-solid fa-download"></i>${r.extGalleryDownloaded}</span>`);
+                if (r.extGallerySkipped > 0) parts.push(`<span class="skipped" title="${(globalThis.clTranslateMarkup?.("ui.external-gallery-image-s-already-local-2f61aec0", [(r.extGallerySkipped)]) ?? `${r.extGallerySkipped} external gallery image(s) already local`)}"><i class="fa-solid fa-check"></i>${r.extGallerySkipped}</span>`);
+                if (r.extGalleryErrors > 0) parts.push(`<span class="errors" title="${(globalThis.clTranslateMarkup?.("ui.external-gallery-image-s-failed-31544d4e", [(r.extGalleryErrors)]) ?? `${r.extGalleryErrors} external gallery image(s) failed`)}"><i class="fa-solid fa-xmark"></i>${r.extGalleryErrors}</span>`);
+                extGalleryHtml = `<div data-cl-i18n-title="ui.external-gallery-pages-imgchest-imgbb-etc-c144f0b2" class="media-source-group ext-gallery" title="External gallery pages (Imgchest, ImgBB, etc.)"><i class="fa-solid fa-globe source-icon"></i>${parts.join('')}</div>`;
             }
             
             return `
             <div class="bulk-summary-item${r.incomplete ? ' incomplete' : ''}">
                 <img src="${getCharacterAvatarStThumbUrl(r.avatar)}" alt="" onerror="this.src='data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect fill=%22%23333%22 width=%22100%22 height=%22100%22/><text x=%2250%22 y=%2255%22 text-anchor=%22middle%22 fill=%22%23666%22 font-size=%2240%22>?</text></svg>'">
-                <a class="char-name-link" href="#" data-avatar="${escapeHtml(r.avatar)}" title="Click to view ${escapeHtml(r.name)}">${escapeHtml(r.name)}</a>
+                <a class="char-name-link" href="#" data-avatar="${escapeHtml(r.avatar)}" title="${(globalThis.clTranslateMarkup?.("ui.click-to-view-e3515ed4", [(escapeHtml(r.name))]) ?? `Click to view ${escapeHtml(r.name)}`)}">${escapeHtml(r.name)}</a>
                 <div class="char-stats">
-                    ${r.incomplete ? '<span class="incomplete-badge" title="Has errors or was interrupted"><i class="fa-solid fa-exclamation-triangle"></i></span>' : ''}
+                    ${r.incomplete ? "<span data-cl-i18n-title=\"ui.has-errors-or-was-interrupted-59c499c2\" class=\"incomplete-badge\" title=\"Has errors or was interrupted\"><i class=\"fa-solid fa-exclamation-triangle\"></i></span>" : ''}
                     ${!hasAnyMedia 
-                        ? '<span class="none" title="Character has no embedded remote media URLs and no linked provider gallery"><i class="fa-solid fa-minus"></i> No media</span>'
+                        ? "<span data-cl-i18n-title=\"ui.character-has-no-embedded-remote-media-e031b867\" data-cl-i18n-text=\"ui.no-media-f3d58bdf\" class=\"none\" title=\"Character has no embedded remote media URLs and no linked provider gallery\"><i class=\"fa-solid fa-minus\"></i> No media</span>"
                         : `${embeddedHtml}${galleryHtml}${extGalleryHtml}`
                     }
                 </div>
@@ -24680,7 +24747,7 @@ function renderBulkSummaryList() {
     }
     
     // Update pagination
-    bulkSummaryPageInfo.textContent = `Page ${bulkSummaryCurrentPage} of ${totalPages}`;
+    bulkSummaryPageInfo.textContent = (globalThis.clTranslateUi?.("ui.page-of-fb7bbfd0", { p0: (bulkSummaryCurrentPage), p1: (totalPages) }) ?? `Page ${bulkSummaryCurrentPage} of ${totalPages}`);
     bulkSummaryPrevBtn.disabled = bulkSummaryCurrentPage <= 1;
     bulkSummaryNextBtn.disabled = bulkSummaryCurrentPage >= totalPages;
 }
@@ -24727,15 +24794,15 @@ function showBulkSummary(wasAborted = false, skippedCompleted = 0) {
                 <span class="stat-label"><i class="fa-solid fa-user"></i> ${wasAborted ? 'Processed' : 'Scanned'}</span>
             </div>
             ${skippedCompleted > 0 ? `
-            <div class="bulk-summary-stat previously-done" title="Characters skipped because media was already localized in a previous run">
+            <div data-cl-i18n-title="ui.characters-skipped-because-media-was-already-3a39e245" class="bulk-summary-stat previously-done" title="Characters skipped because media was already localized in a previous run">
                 <span class="stat-value">${skippedCompleted}</span>
-                <span class="stat-label"><i class="fa-solid fa-check-double"></i> Previously Done</span>
+                <span data-cl-i18n-text="ui.previously-done-6c388956" class="stat-label"><i class="fa-solid fa-check-double"></i> Previously Done</span>
             </div>
             ` : ''}
             ${totals.incomplete > 0 ? `
-            <div class="bulk-summary-stat incomplete" title="Characters that had download errors or were interrupted mid-process">
+            <div data-cl-i18n-title="ui.characters-that-had-download-errors-or-4b65ec5b" class="bulk-summary-stat incomplete" title="Characters that had download errors or were interrupted mid-process">
                 <span class="stat-value">${totals.incomplete}</span>
-                <span class="stat-label"><i class="fa-solid fa-exclamation-triangle"></i> Incomplete</span>
+                <span data-cl-i18n-text="ui.incomplete-f1c4bb56" class="stat-label"><i class="fa-solid fa-exclamation-triangle"></i> Incomplete</span>
             </div>
             ` : ''}
         </div>
@@ -24766,14 +24833,14 @@ function showBulkSummary(wasAborted = false, skippedCompleted = 0) {
                         <span class="label">Failed</span>
                     </div>
                     ${totals.renamed > 0 ? `
-                    <div class="source-stat renamed" title="Existing gallery files that were renamed to their correct prefix format for proper hash-based lookup">
+                    <div data-cl-i18n-title="ui.existing-gallery-files-that-were-renamed-bbb5b969" class="source-stat renamed" title="Existing gallery files that were renamed to their correct prefix format for proper hash-based lookup">
                         <i class="fa-solid fa-file-pen"></i>
                         <span class="value">${totals.renamed}</span>
-                        <span class="label">Renamed</span>
+                        <span data-cl-i18n-text="ui.renamed-5bc24375" class="label">Renamed</span>
                     </div>
                     ` : ''}
                 </div>
-                ${!hasEmbedded ? '<div class="source-empty">No embedded media found</div>' : ''}
+                ${!hasEmbedded ? "<div data-cl-i18n-text=\"ui.no-embedded-media-found-dba3972b\" class=\"source-empty\">No embedded media found</div>" : ''}
             </div>
             
             <!-- Provider Gallery Column -->
@@ -24800,8 +24867,8 @@ function showBulkSummary(wasAborted = false, skippedCompleted = 0) {
                         <span class="label">Failed</span>
                     </div>
                 </div>
-                ${!hasGallery ? '<div class="source-empty">No provider galleries processed</div>' : ''}
-                ${hasGallery ? `<div class="source-footer">${totals.withGallery} character${totals.withGallery !== 1 ? 's' : ''} with gallery</div>` : ''}
+                ${!hasGallery ? "<div data-cl-i18n-text=\"ui.no-provider-galleries-processed-1d73e3ae\" class=\"source-empty\">No provider galleries processed</div>" : ''}
+                ${hasGallery ? `<div class="source-footer">${(globalThis.clTranslateMarkup?.("ui.characters-with-galleries-b33c2971", [(totals.withGallery)]) ?? `${totals.withGallery} character${totals.withGallery !== 1 ? 's' : ''} with gallery`)}</div>` : ''}
             </div>
             
             <!-- External Gallery Column -->
@@ -24809,27 +24876,27 @@ function showBulkSummary(wasAborted = false, skippedCompleted = 0) {
             <div class="bulk-summary-source ext-gallery">
                 <div class="source-header">
                     <i class="fa-solid fa-globe"></i>
-                    <span>External Galleries</span>
-                    <span class="source-hint" title="Images from external gallery pages (Imgchest, ImgBB) found in character card text fields.">?</span>
+                    <span data-cl-i18n-text="ui.external-galleries">External Galleries</span>
+                    <span data-cl-i18n-title="ui.images-from-external-gallery-pages-imgchest-c1f17866" class="source-hint" title="Images from external gallery pages (Imgchest, ImgBB) found in character card text fields.">?</span>
                 </div>
                 <div class="source-stats">
-                    <div class="source-stat downloaded" title="New images downloaded from external gallery pages">
+                    <div data-cl-i18n-title="ui.new-images-downloaded-from-external-gallery-b5c754b6" class="source-stat downloaded" title="New images downloaded from external gallery pages">
                         <i class="fa-solid fa-download"></i>
                         <span class="value">${totals.extGalleryDownloaded}</span>
-                        <span class="label">Downloaded</span>
+                        <span data-cl-i18n-text="ui.downloaded-74c10348" class="label">Downloaded</span>
                     </div>
-                    <div class="source-stat skipped" title="External gallery images already present locally">
+                    <div data-cl-i18n-title="ui.external-gallery-images-already-present-locally-b55cbbe7" class="source-stat skipped" title="External gallery images already present locally">
                         <i class="fa-solid fa-check"></i>
                         <span class="value">${totals.extGallerySkipped}</span>
-                        <span class="label">Already Local</span>
+                        <span data-cl-i18n-text="ui.already-local-d9201473" class="label">Already Local</span>
                     </div>
-                    <div class="source-stat errors" title="External gallery images that failed to download">
+                    <div data-cl-i18n-title="ui.external-gallery-images-that-failed-to-2be5fb33" class="source-stat errors" title="External gallery images that failed to download">
                         <i class="fa-solid fa-xmark"></i>
                         <span class="value">${totals.extGalleryErrors}</span>
-                        <span class="label">Failed</span>
+                        <span data-cl-i18n-text="ui.failed-0e750759" class="label">Failed</span>
                     </div>
                 </div>
-                <div class="source-footer">${totals.withExtGallery} character${totals.withExtGallery !== 1 ? 's' : ''} with ext galleries</div>
+                <div class="source-footer">${(globalThis.clTranslateMarkup?.("ui.characters-with-external-galleries-b9862cda", [(totals.withExtGallery)]) ?? `${totals.withExtGallery} character${totals.withExtGallery !== 1 ? 's' : ''} with ext galleries`)}</div>
             </div>
             ` : ''}
         </div>
@@ -24970,16 +25037,16 @@ async function runBulkLocalization() {
     // Reset UI
     bulkLocalizeModal.classList.add('visible');
     bulkLocalizeCharAvatar.src = '';
-    bulkLocalizeCharName.textContent = 'Preparing...';
-    bulkLocalizeStatus.textContent = 'Scanning library...';
+    bulkLocalizeCharName.textContent = (globalThis.clTranslateUi?.("ui.preparing") ?? 'Preparing...');
+    bulkLocalizeStatus.textContent = (globalThis.clTranslateUi?.("ui.scanning-library") ?? 'Scanning library...');
     bulkLocalizeProgressFill.style.width = '0%';
     bulkLocalizeFileFill.style.width = '0%';
-    bulkLocalizeProgressCount.textContent = '0/0 characters';
-    bulkLocalizeFileCount.textContent = '0/0 files';
+    bulkLocalizeProgressCount.textContent = (globalThis.clTranslateUi?.("ui.0-0-characters-f35a1856") ?? '0/0 characters');
+    bulkLocalizeFileCount.textContent = (globalThis.clTranslateUi?.("ui.0-0-files-316ee1e0") ?? '0/0 files');
     bulkStatDownloaded.textContent = '0';
     bulkStatSkipped.textContent = '0';
     bulkStatErrors.textContent = '0';
-    cancelBulkLocalizeBtn.innerHTML = '<i class="fa-solid fa-stop"></i> Stop';
+    cancelBulkLocalizeBtn.innerHTML = ("<i class=\"fa-solid fa-stop\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.stop", []) ?? "Stop") + "");
     cancelBulkLocalizeBtn.disabled = false;
     
     let totalDownloaded = 0;
@@ -24990,13 +25057,13 @@ async function runBulkLocalization() {
     const characters = [...allCharacters];
     const totalChars = characters.length;
     
-    bulkLocalizeStatus.textContent = `Processing ${totalChars} characters...`;
+    bulkLocalizeStatus.textContent = (globalThis.clTranslateUi?.("ui.processing-characters-421d1e1e", { p0: (totalChars) }) ?? `Processing ${totalChars} characters...`);
     
     let skippedCompleted = 0;
     
     for (let i = 0; i < characters.length; i++) {
         if (bulkLocalizeAborted) {
-            bulkLocalizeStatus.textContent = 'Stopping...';
+            bulkLocalizeStatus.textContent = (globalThis.clTranslateUi?.("ui.stopping") ?? 'Stopping...');
             break;
         }
         
@@ -25008,14 +25075,14 @@ async function runBulkLocalization() {
         // Skip characters that already completed successfully in previous runs
         if (char.avatar && completedAvatars.has(char.avatar)) {
             skippedCompleted++;
-            bulkLocalizeProgressCount.textContent = `${i + 1}/${totalChars} characters (${skippedCompleted} previously done)`;
+            bulkLocalizeProgressCount.textContent = (globalThis.clTranslateUi?.("ui.characters-previously-done-7ec68b12", { p0: (i + 1), p1: (totalChars), p2: (skippedCompleted) }) ?? `${i + 1}/${totalChars} characters (${skippedCompleted} previously done)`);
             bulkLocalizeProgressFill.style.width = `${((i + 1) / totalChars) * 100}%`;
             continue;
         }
         
         bulkLocalizeCharAvatar.src = getCharacterAvatarStThumbUrl(char.avatar);
         bulkLocalizeCharName.textContent = charName;
-        bulkLocalizeProgressCount.textContent = `${i + 1}/${totalChars} characters`;
+        bulkLocalizeProgressCount.textContent = (globalThis.clTranslateUi?.("ui.characters-fc23e0c4", { p0: (i + 1), p1: (totalChars) }) ?? `${i + 1}/${totalChars} characters`);
         bulkLocalizeProgressFill.style.width = `${((i + 1) / totalChars) * 100}%`;
         
         // Hydrate slim character — findCharacterMediaUrls reads description/first_mes/etc.
@@ -25041,7 +25108,7 @@ async function runBulkLocalization() {
         const updateFileProgress = () => {
             const allDone = filePhaseDone.embedded + filePhaseDone.lorebook + filePhaseDone.providerGallery + filePhaseDone.extGallery;
             bulkLocalizeFileFill.style.width = `${fileTotalCount > 0 ? (allDone / fileTotalCount) * 100 : 0}%`;
-            bulkLocalizeFileCount.textContent = `${allDone}/${fileTotalCount} files`;
+            bulkLocalizeFileCount.textContent = (globalThis.clTranslateUi?.("ui.files-654c1451", { p0: (allDone), p1: (fileTotalCount) }) ?? `${allDone}/${fileTotalCount} files`);
         };
         
         const pipelineResult = await downloadCharacterMedia(char, folderName, {
@@ -25054,9 +25121,9 @@ async function runBulkLocalization() {
                     updateFileProgress();
                 } else if (phase === 'providerGallery') {
                     currentPhaseLabel = ctx.provider || 'Provider';
-                    bulkLocalizeFileCount.textContent = `Fetching ${currentPhaseLabel} gallery...`;
+                    bulkLocalizeFileCount.textContent = (globalThis.clTranslateUi?.("ui.fetching-gallery-4ba30b03", { p0: (currentPhaseLabel) }) ?? `Fetching ${currentPhaseLabel} gallery...`);
                 } else if (phase === 'extGallery') {
-                    bulkLocalizeFileCount.textContent = 'Extracting external galleries...';
+                    bulkLocalizeFileCount.textContent = (globalThis.clTranslateUi?.("ui.extracting-external-galleries-3ce2c2bc") ?? 'Extracting external galleries...');
                 }
             },
             onProgress: (phase, current, total) => {
@@ -25106,7 +25173,7 @@ async function runBulkLocalization() {
         }
         
         if (fileTotalCount === 0 && !pipelineResult.providerGallery.providerName) {
-            bulkLocalizeFileCount.textContent = 'No remote media';
+            bulkLocalizeFileCount.textContent = (globalThis.clTranslateUi?.("ui.no-remote-media-2") ?? 'No remote media');
             bulkLocalizeFileFill.style.width = '100%';
         }
         
@@ -25128,9 +25195,9 @@ async function runBulkLocalization() {
     // Show toast
     const renamedMsg = totalRenamed > 0 ? `, renamed ${totalRenamed}` : '';
     if (bulkLocalizeAborted) {
-        showToast(`Bulk localization stopped. Downloaded ${totalDownloaded} files${renamedMsg}.`, 'info');
+        showToast((globalThis.clTranslateUi?.("ui.bulk-localization-stopped-downloaded-files-188ded04", { p0: (totalDownloaded), p1: (renamedMsg) }) ?? `Bulk localization stopped. Downloaded ${totalDownloaded} files${renamedMsg}.`), 'info');
     } else {
-        showToast(`Bulk localization complete. Downloaded ${totalDownloaded} files${renamedMsg}.`, 'success');
+        showToast((globalThis.clTranslateUi?.("ui.bulk-localization-complete-downloaded-files-b0a68b62", { p0: (totalDownloaded), p1: (renamedMsg) }) ?? `Bulk localization complete. Downloaded ${totalDownloaded} files${renamedMsg}.`), 'success');
     }
 }
 
@@ -25139,7 +25206,7 @@ document.getElementById('bulkLocalizeBtn')?.addEventListener('click', async () =
     document.getElementById('gallerySettingsModal')?.classList.remove('visible');
 
     if (allCharacters.length === 0) {
-        showToast('No characters loaded', 'error');
+        showToast((globalThis.clTranslateUi?.("ui.no-characters-loaded") ?? 'No characters loaded'), 'error');
         return;
     }
 
@@ -25167,13 +25234,13 @@ document.getElementById('clearBulkLocalizeHistoryBtn')?.addEventListener('click'
     const count = completedAvatars.size;
     
     if (count === 0) {
-        showToast('No processed history to clear', 'info');
+        showToast((globalThis.clTranslateUi?.("ui.no-processed-history-to-clear") ?? 'No processed history to clear'), 'info');
         return;
     }
     
-    if (confirm(`This will clear the history of ${count} processed characters.\n\nThe next bulk localize will scan all characters again. Continue?`)) {
+    if (confirm((globalThis.clTranslateUi?.("ui.this-will-clear-the-history-of-51f0fbe7", { p0: (count) }) ?? `This will clear the history of ${count} processed characters.\n\nThe next bulk localize will scan all characters again. Continue?`))) {
         clearCompletedMediaLocalizations();
-        showToast(`Cleared history of ${count} processed characters`, 'success');
+        showToast((globalThis.clTranslateUi?.("ui.cleared-history-of-processed-characters-1513b014", { p0: (count) }) ?? `Cleared history of ${count} processed characters`), 'success');
     }
 });
 
@@ -26336,7 +26403,7 @@ async function findCharacterDuplicates(forceRefresh = false) {
 
     // Phase 1: Build normalized data (show progress)
     if (statusEl) {
-        statusEl.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Preparing character data...';
+        statusEl.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.preparing-character-data-1ebf32bc", []) ?? "Preparing character data...") + "");
     }
 
     // Yield to UI
@@ -26348,7 +26415,7 @@ async function findCharacterDuplicates(forceRefresh = false) {
     if (allCharacters.length > 0) {
         try {
             if (statusEl) {
-                statusEl.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Fetching full character data for deep comparison...';
+                statusEl.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.fetching-full-character-data-for-deep-06eb11de", []) ?? "Fetching full character data for deep comparison...") + "");
             }
             const response = await apiRequest(ENDPOINTS.CHARACTERS_ALL, 'POST', {});
             if (!response.ok) {
@@ -26376,7 +26443,7 @@ async function findCharacterDuplicates(forceRefresh = false) {
     fullDataMap = null; // Release full data - normalizedData has extracted what it needs
     
     if (statusEl) {
-        statusEl.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Comparing characters (0%)...';
+        statusEl.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.comparing-characters-0-b892088f", []) ?? "Comparing characters (0%)...") + "");
     }
     
     // The index only skips pairs that cannot pass the existing name gate.
@@ -26452,7 +26519,7 @@ async function findCharacterDuplicates(forceRefresh = false) {
         if (i % CHUNK_SIZE === 0 && i > 0) {
             const percent = Math.round((i / normalizedData.length) * 100);
             if (statusEl) {
-                statusEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Comparing characters (${percent}%)...`;
+                statusEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> ${(globalThis.clTranslateMarkup?.("ui.comparing-characters-645d7dde", [(percent)]) ?? `Comparing characters (${percent}%)...`)}`;
             }
             await new Promise(r => setTimeout(r, 0)); // Yield to UI
             if (scanCancelled()) return null;
@@ -26464,7 +26531,7 @@ async function findCharacterDuplicates(forceRefresh = false) {
     // individually and re-score with full content for accurate results.
     if (!hadFullData && groups.length > 0) {
         if (statusEl) {
-            statusEl.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Refining scores with full data...';
+            statusEl.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.refining-scores-with-full-data-011579ba", []) ?? "Refining scores with full data...") + "");
         }
         await new Promise(r => setTimeout(r, 0));
         if (scanCancelled()) return null;
@@ -26924,8 +26991,8 @@ function renderFieldDiff(fieldName, valueA, valueB, labelA = 'Keep', labelB = 'D
     
     // Identical content (after normalization) - show once
     if (isSame) {
-        const wsNote = normalizedAway ? '<span class="diff-ws-note" title="The raw text differs only in whitespace (spaces, tabs, line endings)"><i class="fa-solid fa-asterisk"></i> whitespace differs</span>' : '';
-        const html = `<div class="char-dup-diff-section"><div class="char-dup-diff-label"><i class="${icon}"></i> ${escapeHtml(fieldName)} ${wsNote}</div><div class="char-dup-diff-content same"><div class="char-dup-diff-content-label">Both versions identical</div><div class="diff-text-content">${escapeHtml(normA)}</div></div></div>`;
+        const wsNote = normalizedAway ? "<span data-cl-i18n-title=\"ui.the-raw-text-differs-only-in-6776e3ab\" data-cl-i18n-text=\"ui.whitespace-differs-c4ba35bb\" class=\"diff-ws-note\" title=\"The raw text differs only in whitespace (spaces, tabs, line endings)\"><i class=\"fa-solid fa-asterisk\"></i> whitespace differs</span>" : '';
+        const html = `<div class="char-dup-diff-section"><div class="char-dup-diff-label"><i class="${icon}"></i> ${escapeHtml(fieldName)} ${wsNote}</div><div class="char-dup-diff-content same"><div data-cl-i18n-text="ui.both-versions-identical-b83e6046" class="char-dup-diff-content-label">Both versions identical</div><div class="diff-text-content">${escapeHtml(normA)}</div></div></div>`;
         return { html, isSame: true, isEmpty: false, normalizedAway };
     }
     
@@ -26933,11 +27000,11 @@ function renderFieldDiff(fieldName, valueA, valueB, labelA = 'Keep', labelB = 'D
     let keepHtml, dupHtml;
     
     if (!normA) {
-        keepHtml = '<span class="diff-empty">(empty)</span>';
+        keepHtml = "<span data-cl-i18n-text=\"ui.empty-aca12bc3\" class=\"diff-empty\">(empty)</span>";
         dupHtml = `<span class="diff-added">${escapeHtml(normB)}</span>`;
     } else if (!normB) {
         keepHtml = `<span class="diff-removed">${escapeHtml(normA)}</span>`;
-        dupHtml = '<span class="diff-empty">(empty)</span>';
+        dupHtml = "<span data-cl-i18n-text=\"ui.empty-aca12bc3\" class=\"diff-empty\">(empty)</span>";
     } else {
         // Both have content - find and highlight differences
         const diffStart = findFirstDifference(normA, normB);
@@ -26993,9 +27060,9 @@ function renderTagsDiff(tagsA, tagsB) {
         const tagPills = arrA.map(t => renderTagPill(t)).join('');
         const html = `
             <div class="char-dup-diff-section">
-                <div class="char-dup-diff-label"><i class="${icon}"></i> Tags (${arrA.length})</div>
+                <div class="char-dup-diff-label"><i class="${icon}"></i> ${(globalThis.clTranslateMarkup?.("ui.tags-dd0dc0b8", [(arrA.length)]) ?? ` Tags (${arrA.length})`)}</div>
                 <div class="char-dup-diff-content same">
-                    <div class="char-dup-diff-content-label">Both versions identical</div>
+                    <div data-cl-i18n-text="ui.both-versions-identical-b83e6046" class="char-dup-diff-content-label">Both versions identical</div>
                     <div class="dup-tags-container">${tagPills}</div>
                 </div>
             </div>`;
@@ -27004,11 +27071,11 @@ function renderTagsDiff(tagsA, tagsB) {
     
     // Tags differ - show comparison
     const keepTagsHtml = arrA.length === 0 
-        ? '<span class="diff-empty">(no tags)</span>'
+        ? "<span data-cl-i18n-text=\"ui.no-tags-cee14838\" class=\"diff-empty\">(no tags)</span>"
         : arrA.map(t => renderTagPill(t, setB.has(t) ? 'dup-tag-same' : 'dup-tag-removed')).join('');
     
     const dupTagsHtml = arrB.length === 0
-        ? '<span class="diff-empty">(no tags)</span>'
+        ? "<span data-cl-i18n-text=\"ui.no-tags-cee14838\" class=\"diff-empty\">(no tags)</span>"
         : arrB.map(t => renderTagPill(t, setA.has(t) ? 'dup-tag-same' : 'dup-tag-added')).join('');
     
     // Summary of differences
@@ -27019,15 +27086,15 @@ function renderTagsDiff(tagsA, tagsB) {
     
     const html = `
         <div class="char-dup-diff-section">
-            <div class="char-dup-diff-label"><i class="${icon}"></i> Tags <span class="dup-diff-summary">(${diffSummary.join(', ')})</span></div>
+            <div data-cl-i18n-text="ui.tags" class="char-dup-diff-label"><i class="${icon}"></i> Tags <span class="dup-diff-summary">(${diffSummary.join(', ')})</span></div>
             <div class="char-dup-diff-container">
                 <div class="char-dup-diff-stack">
                     <div class="char-dup-diff-content keep">
-                        <div class="char-dup-diff-content-label">Keep (${arrA.length})</div>
+                        <div class="char-dup-diff-content-label">${(globalThis.clTranslateMarkup?.("ui.keep-ff68cacd", [(arrA.length)]) ?? `Keep (${arrA.length})`)}</div>
                         <div class="dup-tags-container">${keepTagsHtml}</div>
                     </div>
                     <div class="char-dup-diff-content duplicate">
-                        <div class="char-dup-diff-content-label">Duplicate (${arrB.length})</div>
+                        <div class="char-dup-diff-content-label">${(globalThis.clTranslateMarkup?.("ui.duplicate-f80bb822", [(arrB.length)]) ?? `Duplicate (${arrB.length})`)}</div>
                         <div class="dup-tags-container">${dupTagsHtml}</div>
                     </div>
                 </div>
@@ -27134,14 +27201,14 @@ function renderCharDupCard(char, type, charIdx = 0, diffs = null) {
     let diffBadges = '';
     if (diffs && !isReference) {
         const badges = [];
-        if (diffs.isNewer) badges.push('<span class="diff-badge newer" title="This version is newer"><i class="fa-solid fa-arrow-up"></i> Newer</span>');
-        if (diffs.isOlder) badges.push('<span class="diff-badge older" title="This version is older"><i class="fa-solid fa-arrow-down"></i> Older</span>');
-        if (diffs.hasMoreTokens) badges.push('<span class="diff-badge more-tokens" title="Has more content"><i class="fa-solid fa-plus"></i> More</span>');
-        if (diffs.hasLessTokens) badges.push('<span class="diff-badge less-tokens" title="Has less content"><i class="fa-solid fa-minus"></i> Less</span>');
-        if (diffs.description) badges.push('<span class="diff-badge content-diff" title="Description differs"><i class="fa-solid fa-file-alt"></i> Desc</span>');
-        if (diffs.firstMessage) badges.push('<span class="diff-badge content-diff" title="First message differs"><i class="fa-solid fa-comment"></i> 1st Msg</span>');
-        if (diffs.personality) badges.push('<span class="diff-badge content-diff" title="Personality differs"><i class="fa-solid fa-brain"></i> Pers</span>');
-        if (diffs.scenario) badges.push('<span class="diff-badge content-diff" title="Scenario differs"><i class="fa-solid fa-map"></i> Scen</span>');
+        if (diffs.isNewer) badges.push("<span data-cl-i18n-title=\"ui.this-version-is-newer-b724e000\" data-cl-i18n-text=\"ui.newer-02c0d2b0\" class=\"diff-badge newer\" title=\"This version is newer\"><i class=\"fa-solid fa-arrow-up\"></i> Newer</span>");
+        if (diffs.isOlder) badges.push("<span data-cl-i18n-title=\"ui.this-version-is-older-e5437b40\" data-cl-i18n-text=\"ui.older-a6ad1a40\" class=\"diff-badge older\" title=\"This version is older\"><i class=\"fa-solid fa-arrow-down\"></i> Older</span>");
+        if (diffs.hasMoreTokens) badges.push("<span data-cl-i18n-title=\"ui.has-more-content-57597884\" data-cl-i18n-text=\"ui.more\" class=\"diff-badge more-tokens\" title=\"Has more content\"><i class=\"fa-solid fa-plus\"></i> More</span>");
+        if (diffs.hasLessTokens) badges.push("<span data-cl-i18n-title=\"ui.has-less-content-26404030\" data-cl-i18n-text=\"ui.less-c48c121d\" class=\"diff-badge less-tokens\" title=\"Has less content\"><i class=\"fa-solid fa-minus\"></i> Less</span>");
+        if (diffs.description) badges.push("<span data-cl-i18n-text=\"ui.desc-16c9aad6\" data-cl-i18n-title=\"ui.description-differs-fb5b33d1\" class=\"diff-badge content-diff\" title=\"Description differs\"><i class=\"fa-solid fa-file-alt\"></i> Desc</span>");
+        if (diffs.firstMessage) badges.push("<span data-cl-i18n-text=\"ui.1st-msg-e661f806\" data-cl-i18n-title=\"ui.first-message-differs-9758a6eb\" class=\"diff-badge content-diff\" title=\"First message differs\"><i class=\"fa-solid fa-comment\"></i> 1st Msg</span>");
+        if (diffs.personality) badges.push("<span data-cl-i18n-title=\"ui.personality-differs-fa438479\" data-cl-i18n-text=\"ui.pers-8a1aef2d\" class=\"diff-badge content-diff\" title=\"Personality differs\"><i class=\"fa-solid fa-brain\"></i> Pers</span>");
+        if (diffs.scenario) badges.push("<span data-cl-i18n-title=\"ui.scenario-differs-f5494890\" data-cl-i18n-text=\"ui.scen-bdf9aee2\" class=\"diff-badge content-diff\" title=\"Scenario differs\"><i class=\"fa-solid fa-map\"></i> Scen</span>");
         if (diffs.tags) {
             let tagTooltip;
             if (diffs.tagDiff > 0) {
@@ -27152,7 +27219,7 @@ function renderCharDupCard(char, type, charIdx = 0, diffs = null) {
                 // Same count but different tags - show breakdown
                 tagTooltip = `${diffs.tagsOnlyInDup} unique here, ${diffs.tagsOnlyInKeep} unique in Keep`;
             }
-            badges.push(`<span class="diff-badge tags-diff" title="${tagTooltip}"><i class="fa-solid fa-tags"></i> Tags</span>`);
+            badges.push(`<span data-cl-i18n-text="ui.tags" class="diff-badge tags-diff" title="${tagTooltip}"><i class="fa-solid fa-tags"></i> Tags</span>`);
         }
         
         if (badges.length > 0) {
@@ -27175,23 +27242,23 @@ function renderCharDupCard(char, type, charIdx = 0, diffs = null) {
                 <img class="char-dup-card-avatar" src="${avatarPath}" alt="${escapeHtml(name)}" loading="lazy" onerror="this.src='data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect fill=%22%23333%22 width=%22100%22 height=%22100%22/><text x=%2250%22 y=%2255%22 text-anchor=%22middle%22 fill=%22%23666%22 font-size=%2240%22>?</text></svg>'">
                 <div class="char-dup-card-title">
                     <div class="char-dup-card-name">${escapeHtml(name)}</div>
-                    <div class="char-dup-card-creator">by ${escapeHtml(creator)}</div>
+                    <div class="char-dup-card-creator">${(globalThis.clTranslateMarkup?.("ui.by-ca9d85e5", [(escapeHtml(creator))]) ?? `by ${escapeHtml(creator)}`)}</div>
                 </div>
             </div>
             <div class="char-dup-card-meta">
                 <div class="char-dup-card-meta-item ${dateClass}"><i class="fa-solid fa-calendar"></i> ${dateStr}</div>
-                <div class="char-dup-card-meta-item ${tokenClass}"><i class="fa-solid fa-code"></i> ~${tokens} tokens</div>
-                <div class="char-dup-card-meta-item gallery-count-item" id="${galleryCountId}" data-avatar="${escapeHtml(char.avatar)}" title="Gallery images"><i class="fa-solid fa-images"></i> <span class="gallery-count-value">...</span></div>
-                <div class="char-dup-card-meta-item chat-count-item" id="${chatCountId}" data-avatar="${escapeHtml(char.avatar)}" title="Chat sessions"><i class="fa-solid fa-comments"></i> <span class="chat-count-value">...</span></div>
+                <div class="char-dup-card-meta-item ${tokenClass}"><i class="fa-solid fa-code"></i> ${(globalThis.clTranslateMarkup?.("ui.tokens-f09e4779", [(tokens)]) ?? `~${tokens} tokens`)}</div>
+                <div data-cl-i18n-title="ui.gallery-images-961b0801" class="char-dup-card-meta-item gallery-count-item" id="${galleryCountId}" data-avatar="${escapeHtml(char.avatar)}" title="Gallery images"><i class="fa-solid fa-images"></i> <span class="gallery-count-value">...</span></div>
+                <div data-cl-i18n-title="ui.chat-sessions-a6ae71e2" class="char-dup-card-meta-item chat-count-item" id="${chatCountId}" data-avatar="${escapeHtml(char.avatar)}" title="Chat sessions"><i class="fa-solid fa-comments"></i> <span class="chat-count-value">...</span></div>
             </div>
             <div class="char-dup-card-actions">
-                <button class="action-btn secondary small dup-view-btn">
+                <button data-cl-i18n-text="ui.view-3bb42fe0" class="action-btn secondary small dup-view-btn">
                     <i class="fa-solid fa-eye"></i> View
                 </button>
-                <button class="action-btn secondary small dup-playlist-btn" title="Add to Playlist">
+                <button data-cl-i18n-text="ui.playlist-ed4a7047" data-cl-i18n-title="ui.add-to-playlist-9b35a3bd" class="action-btn secondary small dup-playlist-btn" title="Add to Playlist">
                     <i class="fa-solid fa-list"></i> Playlist
                 </button>
-                <button class="action-btn danger-hover small dup-delete-btn">
+                <button data-cl-i18n-text="ui.delete" class="action-btn danger-hover small dup-delete-btn">
                     <i class="fa-solid fa-trash"></i> Delete
                 </button>
             </div>
@@ -27214,11 +27281,11 @@ function showDupPlaylistSelectionMenu(anchorBtn, groups) {
     menu.style.position = 'absolute';
     menu.style.zIndex = '1001';
     menu.innerHTML = `
-        <div class="dropdown-section-title">Add to Playlist</div>
-        <button class="dropdown-item" data-selection="newest">
+        <div data-cl-i18n-text="ui.add-to-playlist-9b35a3bd" class="dropdown-section-title">Add to Playlist</div>
+        <button data-cl-i18n-text="ui.select-all-newest-e249fd13" class="dropdown-item" data-selection="newest">
             <i class="fa-solid fa-arrow-up"></i> Select all newest
         </button>
-        <button class="dropdown-item" data-selection="oldest">
+        <button data-cl-i18n-text="ui.select-all-oldest-0b7e5b55" class="dropdown-item" data-selection="oldest">
             <i class="fa-solid fa-arrow-down"></i> Select all oldest
         </button>
     `;
@@ -27271,7 +27338,7 @@ async function renderDuplicateGroups(groups) {
     const statusEl = document.getElementById('charDuplicatesScanStatus');
     
     if (groups.length === 0) {
-        statusEl.innerHTML = '<i class="fa-solid fa-check-circle"></i> No duplicates found in your library!';
+        statusEl.innerHTML = ("<i class=\"fa-solid fa-check-circle\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.no-duplicates-found-in-your-library-256d2465", []) ?? "No duplicates found in your library!") + "");
         statusEl.className = 'char-duplicates-status no-results';
         resultsEl.innerHTML = '';
         return;
@@ -27287,8 +27354,8 @@ async function renderDuplicateGroups(groups) {
     
     let totalDuplicates = groups.reduce((sum, g) => sum + g.duplicates.length, 0);
     const isExactMode = (getSetting('duplicateMinScore') || 35) >= 120;
-    statusEl.innerHTML = `<i class="fa-solid fa-exclamation-triangle"></i> Found ${totalDuplicates} potential duplicate(s) in ${groups.length} group(s)`
-        + (isExactMode ? `<button class="action-btn secondary small dup-playlist-all-btn" style="margin-left:auto" title="Add newest or oldest from each group to a playlist"><i class="fa-solid fa-list-ul"></i> Add to Playlist</button>` : '');
+    statusEl.innerHTML = `<i class="fa-solid fa-exclamation-triangle"></i> ${(globalThis.clTranslateMarkup?.("ui.found-potential-duplicate-s-in-group-ddc3d592", [(totalDuplicates), (groups.length)]) ?? `Found ${totalDuplicates} potential duplicate(s) in ${groups.length} group(s)`)}`
+        + (isExactMode ? `<button data-cl-i18n-title="ui.add-newest-or-oldest-from-each-b61f5410" data-cl-i18n-text="ui.add-to-playlist-9b35a3bd" class="action-btn secondary small dup-playlist-all-btn" style="margin-left:auto" title="Add newest or oldest from each group to a playlist"><i class="fa-solid fa-list-ul"></i> Add to Playlist</button>` : '');
     statusEl.className = 'char-duplicates-status complete';
     
     let html = '';
@@ -27353,7 +27420,7 @@ async function renderDuplicateGroups(groups) {
                     <div class="char-dup-group-info">
                         <div class="char-dup-group-name">${escapeHtml(refName)}</div>
                         <div class="char-dup-group-meta">
-                            <span>${group.duplicates.length} potential duplicate(s)</span>
+                            <span>${(globalThis.clTranslateMarkup?.("ui.potential-duplicate-s-83c08593", [(group.duplicates.length)]) ?? `${group.duplicates.length} potential duplicate(s)`)}</span>
                             <span style="opacity: 0.7;">\u2022 ${headerLabel}</span>
                         </div>
                     </div>
@@ -27399,27 +27466,27 @@ async function renderDuplicateGroups(groups) {
                 
                 const metaDiffs = [];
                 if (refAvatar !== dupAvatar) {
-                    metaDiffs.push(`<div class="meta-diff-item"><i class="fa-solid fa-file-image"></i> <strong>Different files:</strong> <code>${escapeHtml(refAvatar)}</code> vs <code>${escapeHtml(dupAvatar)}</code></div>`);
+                    metaDiffs.push(`<div data-cl-i18n-text="ui.vs-a971bff6" class="meta-diff-item"><i class="fa-solid fa-file-image"></i> <strong data-cl-i18n-text="ui.different-files-8f0f2c75">Different files:</strong> <code>${escapeHtml(refAvatar)}</code> vs <code>${escapeHtml(dupAvatar)}</code></div>`);
                 }
                 if (refDate && dupDate && refDate.getTime() !== dupDate.getTime()) {
                     const formatDate = (d) => d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
-                    metaDiffs.push(`<div class="meta-diff-item"><i class="fa-solid fa-calendar"></i> <strong>Added:</strong> ${formatDate(refDate)} vs ${formatDate(dupDate)}</div>`);
+                    metaDiffs.push(`<div class="meta-diff-item"><i class="fa-solid fa-calendar"></i> <strong data-cl-i18n-text="ui.added-9cffaa98">Added:</strong> ${(globalThis.clTranslateMarkup?.("ui.vs-9d0edbb4", [(formatDate(refDate)), (formatDate(dupDate))]) ?? `${formatDate(refDate)} vs ${formatDate(dupDate)}`)}</div>`);
                 }
                 
                 // Note about whitespace differences
                 const wsNote = wsNormalizedCount > 0 
-                    ? `<div class="ws-diff-note"><i class="fa-solid fa-asterisk"></i> ${wsNormalizedCount} field${wsNormalizedCount !== 1 ? 's have' : ' has'} minor whitespace differences (extra spaces, line endings)</div>` 
+                    ? `<div class="ws-diff-note"><i class="fa-solid fa-asterisk"></i> ${(globalThis.clTranslateMarkup?.("ui.fields-with-only-whitespace-differences-de6b9754", [(wsNormalizedCount)]) ?? `${wsNormalizedCount} field${wsNormalizedCount !== 1 ? 's have' : ' has'} minor whitespace differences (extra spaces, line endings)`)}</div>`
                     : '';
                 
                 diffSummary = `
                     <div class="char-dup-identical-notice">
-                        <div class="identical-notice-header">
+                        <div data-cl-i18n-text="ui.these-are-duplicate-files-with-the-a770ce80" class="identical-notice-header">
                             <i class="fa-solid fa-clone"></i>
-                            <strong>Content Identical</strong> — These are duplicate files with the same character data
+                            <strong data-cl-i18n-text="ui.content-identical-3416d1a4">Content Identical</strong> — These are duplicate files with the same character data
                         </div>
                         ${wsNote}
                         ${metaDiffs.length > 0 ? `<div class="meta-diffs">${metaDiffs.join('')}</div>` : ''}
-                        <div class="identical-notice-hint">
+                        <div data-cl-i18n-text="ui.you-can-safely-delete-one-check-85d20bd2" class="identical-notice-hint">
                             <i class="fa-solid fa-lightbulb"></i>
                             You can safely delete one. Check chat sessions and gallery images before deciding which to keep.
                         </div>
@@ -27432,7 +27499,7 @@ async function renderDuplicateGroups(groups) {
                     ${renderCharDupCard(ref, 'reference')}
                     <div class="char-dup-divider">
                         <i class="fa-solid fa-arrows-left-right"></i>
-                        <div class="char-dup-group-confidence ${dup.confidence} match-score" title="${dup.score || 0} pts">
+                        <div class="char-dup-group-confidence ${dup.confidence} match-score" title="${(globalThis.clTranslateMarkup?.("ui.pts-d0c012be", [(dup.score || 0)]) ?? `${dup.score || 0} pts`)}">
                             ${scoreLabel}
                         </div>
                         <div class="match-reason">
@@ -27447,7 +27514,7 @@ async function renderDuplicateGroups(groups) {
                     <div class="char-dup-diff-container">
                         <div class="char-dup-diff differs">
                             <details open>
-                                <summary>
+                                <summary data-cl-i18n-text="ui.different-fields-ef1dd74d">
                                     <i class="fa-solid fa-triangle-exclamation"></i> 
                                     Different Fields
                                     <span class="diff-count">${differentCount}</span>
@@ -27461,7 +27528,7 @@ async function renderDuplicateGroups(groups) {
                     <div class="char-dup-diff-container">
                         <div class="char-dup-diff identical">
                             <details>
-                                <summary>
+                                <summary data-cl-i18n-text="ui.identical-fields-c9fae58b">
                                     <i class="fa-solid fa-check-circle"></i> 
                                     Identical Fields
                                     <span class="diff-count">${identicalCount}</span>
@@ -27506,38 +27573,38 @@ async function viewDupCharGallery(el) {
 
     const char = allCharacters.find(c => c.avatar === avatar);
     if (!char) {
-        showToast('Character not found', 'error');
+        showToast((globalThis.clTranslateUi?.("ui.character-not-found") ?? 'Character not found'), 'error');
         return;
     }
 
     const countValue = el.querySelector('.gallery-count-value');
     const count = parseInt(countValue?.textContent, 10);
     if (!count || count <= 0) {
-        showToast('No gallery images for this character', 'info');
+        showToast((globalThis.clTranslateUi?.("ui.no-gallery-images-for-this-character") ?? 'No gallery images for this character'), 'info');
         return;
     }
 
     try {
         const info = await getCharacterGalleryInfo(char);
         if (!info.files || info.files.length === 0) {
-            showToast('No gallery images found', 'info');
+            showToast((globalThis.clTranslateUi?.("ui.no-gallery-images-found") ?? 'No gallery images found'), 'info');
             return;
         }
 
         const images = buildGalleryViewerMedia(info.files, info.folder);
         if (!images.length) {
-            showToast('No viewable media found', 'info');
+            showToast((globalThis.clTranslateUi?.("ui.no-viewable-media-found") ?? 'No viewable media found'), 'info');
             return;
         }
 
         if (window.openGalleryViewerWithImages) {
             window.openGalleryViewerWithImages(images, 0, char.name || 'Gallery', info.folder);
         } else {
-            showToast('Gallery viewer not available', 'error');
+            showToast((globalThis.clTranslateUi?.("ui.gallery-viewer-not-available-cb910b96") ?? 'Gallery viewer not available'), 'error');
         }
     } catch (err) {
         console.error('[Duplicates] Error opening gallery:', err);
-        showToast('Failed to load gallery', 'error');
+        showToast((globalThis.clTranslateUi?.("ui.failed-to-load-gallery-6571a5b4") ?? 'Failed to load gallery'), 'error');
     }
 }
 
@@ -27589,9 +27656,9 @@ async function loadDuplicateGalleryCounts(groups) {
                         // Highlight if has images (yellow for warning about deletion)
                         if (galleryInfo.count > 0) {
                             countEl.classList.add('has-images');
-                            countEl.title = `${galleryInfo.count} gallery image${galleryInfo.count !== 1 ? 's' : ''} - will be deleted if character is removed`;
+                            countEl.title = (globalThis.clTranslateUi?.("ui.images-deleted-when-the-character-is-312900a6", { p0: (galleryInfo.count) }) ?? `${galleryInfo.count} gallery image${galleryInfo.count !== 1 ? 's' : ''} - will be deleted if character is removed`);
                         } else {
-                            countEl.title = 'No gallery images';
+                            countEl.title = (globalThis.clTranslateUi?.("ui.no-gallery-images-fe62dbd0") ?? 'No gallery images');
                         }
                     }
                 }
@@ -27626,9 +27693,9 @@ async function loadDuplicateChatCounts(groups) {
                         countValue.textContent = count.toString();
                         if (count > 0) {
                             countEl.classList.add('has-chats');
-                            countEl.title = `${count} chat session${count !== 1 ? 's' : ''} tied to this card`;
+                            countEl.title = (globalThis.clTranslateUi?.("ui.chat-sessions-tied-to-this-card-8b5d8322", { p0: (count) }) ?? `${count} chat session${count !== 1 ? 's' : ''} tied to this card`);
                         } else {
-                            countEl.title = 'No chat sessions';
+                            countEl.title = (globalThis.clTranslateUi?.("ui.no-chat-sessions-9b200ea8") ?? 'No chat sessions');
                         }
                     }
                 }
@@ -27778,7 +27845,7 @@ async function deleteDuplicateChar(avatar) {
             <div class="dup-delete-transfer-section">
                 <div class="dup-delete-transfer-header">
                     <i class="fa-solid fa-images"></i>
-                    <strong>Gallery Contains ${galleryInfo.count} File${galleryInfo.count !== 1 ? 's' : ''}</strong>
+                    <strong>${(globalThis.clTranslateMarkup?.("ui.files-in-the-gallery-a4c5ba62", [(galleryInfo.count)]) ?? `Gallery Contains ${galleryInfo.count} File${galleryInfo.count !== 1 ? 's' : ''}`)}</strong>
                 </div>
                 <div class="dup-delete-image-options">
                     <label class="dup-delete-option-radio selected" data-action="transfer">
@@ -27786,8 +27853,8 @@ async function deleteDuplicateChar(avatar) {
                         <div class="option-content">
                             <i class="fa-solid fa-arrow-right-arrow-left"></i>
                             <div class="option-text">
-                                <strong>Transfer images</strong>
-                                <span>Move to another character's gallery</span>
+                                <strong data-cl-i18n-text="ui.transfer-images-3772ee67">Transfer images</strong>
+                                <span data-cl-i18n-text="ui.move-to-another-character-s-gallery-a7fb1e28">Move to another character's gallery</span>
                             </div>
                         </div>
                     </label>
@@ -27796,8 +27863,8 @@ async function deleteDuplicateChar(avatar) {
                         <div class="option-content">
                             <i class="fa-solid fa-trash-can"></i>
                             <div class="option-text">
-                                <strong>Delete images</strong>
-                                <span>Permanently remove all gallery images</span>
+                                <strong data-cl-i18n-text="ui.delete-images-a1270dfa">Delete images</strong>
+                                <span data-cl-i18n-text="ui.permanently-remove-all-gallery-images-06d441b0">Permanently remove all gallery images</span>
                             </div>
                         </div>
                     </label>
@@ -27806,14 +27873,14 @@ async function deleteDuplicateChar(avatar) {
                         <div class="option-content">
                             <i class="fa-solid fa-folder-open"></i>
                             <div class="option-text">
-                                <strong>Keep images</strong>
-                                <span>Leave in folder (can reassign later)</span>
+                                <strong data-cl-i18n-text="ui.keep-images-1e495e6c">Keep images</strong>
+                                <span data-cl-i18n-text="ui.leave-in-folder-can-reassign-later-16072963">Leave in folder (can reassign later)</span>
                             </div>
                         </div>
                     </label>
                 </div>
                 <div class="dup-delete-transfer-target" id="transferTargetWrapper">
-                    <label>Transfer to:</label>
+                    <label data-cl-i18n-text="ui.transfer-to-ca74fdd1">Transfer to:</label>
                     <div class="dup-delete-transfer-select-wrapper">
                         ${transferTargets.map((t, idx) => {
                             const tName = getCharField(t, 'name') || t.avatar;
@@ -27836,7 +27903,7 @@ async function deleteDuplicateChar(avatar) {
             <div class="dup-delete-transfer-section warning-only">
                 <div class="dup-delete-transfer-header">
                     <i class="fa-solid fa-images"></i>
-                    <strong>Gallery Contains ${galleryInfo.count} File${galleryInfo.count !== 1 ? 's' : ''}</strong>
+                    <strong>${(globalThis.clTranslateMarkup?.("ui.files-in-the-gallery-a4c5ba62", [(galleryInfo.count)]) ?? `Gallery Contains ${galleryInfo.count} File${galleryInfo.count !== 1 ? 's' : ''}`)}</strong>
                 </div>
                 <div class="dup-delete-image-options">
                     <label class="dup-delete-option-radio selected" data-action="keep">
@@ -27844,8 +27911,8 @@ async function deleteDuplicateChar(avatar) {
                         <div class="option-content">
                             <i class="fa-solid fa-folder-open"></i>
                             <div class="option-text">
-                                <strong>Keep images</strong>
-                                <span>Leave in folder (can reassign later)</span>
+                                <strong data-cl-i18n-text="ui.keep-images-1e495e6c">Keep images</strong>
+                                <span data-cl-i18n-text="ui.leave-in-folder-can-reassign-later-16072963">Leave in folder (can reassign later)</span>
                             </div>
                         </div>
                     </label>
@@ -27854,8 +27921,8 @@ async function deleteDuplicateChar(avatar) {
                         <div class="option-content">
                             <i class="fa-solid fa-trash-can"></i>
                             <div class="option-text">
-                                <strong>Delete images</strong>
-                                <span>Permanently remove all gallery images</span>
+                                <strong data-cl-i18n-text="ui.delete-images-a1270dfa">Delete images</strong>
+                                <span data-cl-i18n-text="ui.permanently-remove-all-gallery-images-06d441b0">Permanently remove all gallery images</span>
                             </div>
                         </div>
                     </label>
@@ -27871,11 +27938,11 @@ async function deleteDuplicateChar(avatar) {
             <div class="dup-delete-transfer-section warning-only">
                 <div class="dup-delete-transfer-header">
                     <i class="fa-solid fa-images"></i>
-                    <strong>Gallery Contains ${galleryInfo.count} File${galleryInfo.count !== 1 ? 's' : ''}</strong>
+                    <strong>${(globalThis.clTranslateMarkup?.("ui.files-in-the-gallery-a4c5ba62", [(galleryInfo.count)]) ?? `Gallery Contains ${galleryInfo.count} File${galleryInfo.count !== 1 ? 's' : ''}`)}</strong>
                 </div>
                 <div class="dup-delete-shared-warning">
                     <i class="fa-solid fa-info-circle"></i>
-                    <span>${reason} Gallery files will not be deleted.</span>
+                    <span>${(globalThis.clTranslateMarkup?.("ui.gallery-files-will-not-be-deleted-5179bd3c", [(reason)]) ?? `${reason} Gallery files will not be deleted.`)}</span>
                 </div>
             </div>
         `;
@@ -27884,7 +27951,7 @@ async function deleteDuplicateChar(avatar) {
     deleteModal.innerHTML = `
         <div class="confirm-modal-content dup-delete-modal-content">
             <div class="confirm-modal-header dup-delete-header">
-                <h3>
+                <h3 data-cl-i18n-text="ui.delete-character">
                     <i class="fa-solid fa-trash"></i>
                     Delete Character
                 </h3>
@@ -27898,22 +27965,22 @@ async function deleteDuplicateChar(avatar) {
                          onerror="this.src='/img/ai4.png'">
                     <div class="dup-delete-char-details">
                         <h4>${escapeHtml(name)}</h4>
-                        <p>by ${escapeHtml(getCharField(char, 'creator') || 'Unknown')}</p>
+                        <p>${(globalThis.clTranslateMarkup?.("ui.by-ca9d85e5", [(escapeHtml(getCharField(char, 'creator') || 'Unknown'))]) ?? `by ${escapeHtml(getCharField(char, 'creator') || 'Unknown')}`)}</p>
                     </div>
                 </div>
                 
                 ${transferTargetsHtml}
                 
-                <p class="dup-delete-confirm-text">
+                <p data-cl-i18n-text="ui.are-you-sure-you-want-to-ddbc3e0a" class="dup-delete-confirm-text">
                     <i class="fa-solid fa-exclamation-circle"></i>
                     Are you sure you want to delete this character? This cannot be undone.
                 </p>
             </div>
             <div class="confirm-modal-footer">
-                <button class="action-btn secondary" id="cancelDuplicateDeleteBtn">
+                <button data-cl-i18n-text="ui.cancel" class="action-btn secondary" id="cancelDuplicateDeleteBtn">
                     <i class="fa-solid fa-xmark"></i> Cancel
                 </button>
-                <button class="action-btn danger" id="confirmDuplicateDeleteBtn">
+                <button data-cl-i18n-text="ui.delete" class="action-btn danger" id="confirmDuplicateDeleteBtn">
                     <i class="fa-solid fa-trash"></i> Delete
                 </button>
             </div>
@@ -27938,11 +28005,11 @@ async function deleteDuplicateChar(avatar) {
     const updateButtonText = () => {
         const selectedAction = deleteModal.querySelector('input[name="imageAction"]:checked')?.value;
         if (selectedAction === 'transfer') {
-            confirmBtn.innerHTML = '<i class="fa-solid fa-trash"></i> Delete & Transfer';
+            confirmBtn.innerHTML = ("<i class=\"fa-solid fa-trash\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.delete-transfer-b844f7ec", []) ?? "Delete & Transfer") + "");
         } else if (selectedAction === 'delete') {
-            confirmBtn.innerHTML = '<i class="fa-solid fa-trash"></i> Delete All';
+            confirmBtn.innerHTML = ("<i class=\"fa-solid fa-trash\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.delete-all", []) ?? "Delete All") + "");
         } else {
-            confirmBtn.innerHTML = '<i class="fa-solid fa-trash"></i> Delete';
+            confirmBtn.innerHTML = ("<i class=\"fa-solid fa-trash\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.delete", []) ?? "Delete") + "");
         }
     };
     
@@ -27974,7 +28041,7 @@ async function deleteDuplicateChar(avatar) {
     // Handle delete confirmation
     deleteModal.querySelector('#confirmDuplicateDeleteBtn').addEventListener('click', async () => {
         confirmBtn.disabled = true;
-        confirmBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Processing...';
+        confirmBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.processing-da2c4fcf", []) ?? "Processing...") + "");
         
         const imageAction = deleteModal.querySelector('input[name="imageAction"]:checked')?.value || 'keep';
         
@@ -27991,7 +28058,7 @@ async function deleteDuplicateChar(avatar) {
                     let transferred = 0;
                     let errors = 0;
                     
-                    confirmBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Transferring images...`;
+                    confirmBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> ${(globalThis.clTranslateMarkup?.("ui.transferring-images-bcd1bb0e", []) ?? `Transferring images...`)}`;
                     
                     for (const fileName of galleryInfo.files) {
                         const result = await moveImageToFolder(galleryInfo.folder, targetFolder, fileName, true);
@@ -28004,16 +28071,16 @@ async function deleteDuplicateChar(avatar) {
                     }
                     
                     if (transferred > 0) {
-                        showToast(`Transferred ${transferred} image${transferred !== 1 ? 's' : ''} to ${getCharField(targetChar, 'name')}`, 'success');
+                        showToast((globalThis.clTranslateUi?.("ui.images-transferred-to-a0eb9fbe", { p0: (transferred), p1: (getCharField(targetChar, 'name')) }) ?? `Transferred ${transferred} image${transferred !== 1 ? 's' : ''} to ${getCharField(targetChar, 'name')}`), 'success');
                     }
                     if (errors > 0) {
-                        showToast(`Failed to transfer ${errors} image${errors !== 1 ? 's' : ''}`, 'error');
+                        showToast((globalThis.clTranslateUi?.("ui.images-that-could-not-be-transferred-662da8b7", { p0: (errors) }) ?? `Failed to transfer ${errors} image${errors !== 1 ? 's' : ''}`), 'error');
                     }
                 }
             }
         } else if (hasUniqueGallery && imageAction === 'delete') {
             // Delete all gallery images (only for unique galleries)
-            confirmBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Deleting images...`;
+            confirmBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> ${(globalThis.clTranslateMarkup?.("ui.deleting-images-a10beddf", []) ?? `Deleting images...`)}`;
             let deleted = 0;
             let errors = 0;
             
@@ -28038,22 +28105,22 @@ async function deleteDuplicateChar(avatar) {
             }
             
             if (deleted > 0) {
-                showToast(`Deleted ${deleted} image${deleted !== 1 ? 's' : ''}`, 'info');
+                showToast((globalThis.clTranslateUi?.("ui.images-deleted-a89921b5", { p0: (deleted) }) ?? `Deleted ${deleted} image${deleted !== 1 ? 's' : ''}`), 'info');
                 cleanupThumbCache(safeFolderName);
             }
             if (errors > 0) {
-                showToast(`Failed to delete ${errors} image${errors !== 1 ? 's' : ''}`, 'error');
+                showToast((globalThis.clTranslateUi?.("ui.images-that-could-not-be-deleted-3f56371b", { p0: (errors) }) ?? `Failed to delete ${errors} image${errors !== 1 ? 's' : ''}`), 'error');
             }
         }
         // If imageAction === 'keep', do nothing with images
         
-        confirmBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Deleting...';
+        confirmBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.deleting-ad423c27", []) ?? "Deleting...") + "");
         
         // Use the main deleteCharacter function which handles ST sync
         const success = await deleteCharacter(char, false);
         
         if (success) {
-            showToast(`Deleted "${name}"`, 'success');
+            showToast((globalThis.clTranslateUi?.("ui.deleted-66c7fce0", { p0: (name) }) ?? `Deleted "${name}"`), 'success');
             closeModal();
             
             // Invalidate cache
@@ -28066,9 +28133,9 @@ async function deleteDuplicateChar(avatar) {
             const groups = await findCharacterDuplicates(true);
             if (groups) await renderDuplicateGroups(groups);
         } else {
-            showToast(`Failed to delete "${name}"`, 'error');
+            showToast((globalThis.clTranslateUi?.("ui.failed-to-delete-0303106d", { p0: (name) }) ?? `Failed to delete "${name}"`), 'error');
             confirmBtn.disabled = false;
-            confirmBtn.innerHTML = '<i class="fa-solid fa-trash"></i> Delete';
+            confirmBtn.innerHTML = ("<i class=\"fa-solid fa-trash\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.delete", []) ?? "Delete") + "");
         }
     });
 }
@@ -28082,7 +28149,7 @@ async function openCharDuplicatesModal(useCache = true) {
     const resultsEl = document.getElementById('charDuplicatesResults');
     
     // Reset state
-    statusEl.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Scanning library for duplicates...';
+    statusEl.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.scanning-library-for-duplicates", []) ?? "Scanning library for duplicates...") + "");
     statusEl.className = 'char-duplicates-status';
     resultsEl.innerHTML = '';
 
@@ -28101,18 +28168,18 @@ async function openCharDuplicatesModal(useCache = true) {
 async function closeCharDuplicatesModal() {
     if (_dupScanActive) {
         const cancelScan = await showConfirm({
-            title: 'Cancel duplicate scan?',
-            message: 'The scan is still running. Close the window and cancel it?',
+            title: (globalThis.clTranslateUi?.("ui.cancel-duplicate-scan-e605f367") ?? 'Cancel duplicate scan?'),
+            message: (globalThis.clTranslateUi?.("ui.the-scan-is-still-running-close-b5697b9f") ?? 'The scan is still running. Close the window and cancel it?'),
             icon: 'fa-solid fa-clone',
-            confirmLabel: 'Cancel Scan',
-            cancelLabel: 'Keep Scanning',
+            confirmLabel: (globalThis.clTranslateUi?.("ui.cancel-scan-97d00717") ?? 'Cancel Scan'),
+            cancelLabel: (globalThis.clTranslateUi?.("ui.keep-scanning-aea4cf84") ?? 'Keep Scanning'),
         });
         if (!cancelScan) return;
         // The scan may have finished while the prompt was open
         if (_dupScanActive) {
             _dupScanGen++;
             _dupScanActive = false;
-            showToast('Duplicate scan cancelled', 'info');
+            showToast((globalThis.clTranslateUi?.("ui.duplicate-scan-cancelled-7a959945") ?? 'Duplicate scan cancelled'), 'info');
         }
     }
     hideModal('charDuplicatesModal');
@@ -28121,11 +28188,11 @@ async function closeCharDuplicatesModal() {
 // Character Duplicates Modal Event Listeners
 on('libraryQualityBtn', 'click', async () => {
     try { (await import('../modules/library-quality.js')).openModal(); }
-    catch (error) { showToast('Could not open Library Quality: ' + error.message, 'error'); }
+    catch (error) { showToast((globalThis.clTranslateUi ? globalThis.clTranslateUi?.("ui.could-not-open-library-quality-c2e38477") + " " : ('Could not open Library Quality: ')) + error.message, 'error'); }
 });
 on('checkDuplicatesBtn', 'click', async () => {
     try { await (await import('../modules/duplicate-manager.js')).openDuplicateManager(); }
-    catch (error) { showToast('Could not open Duplicate Manager: ' + error.message, 'error'); }
+    catch (error) { showToast((globalThis.clTranslateUi ? globalThis.clTranslateUi?.("ui.could-not-open-duplicate-manager-c7dced6b") + " " : ('Could not open Duplicate Manager: ')) + error.message, 'error'); }
 });
 on('legacyDuplicatesBtn', 'click', () => openCharDuplicatesModal());
 
@@ -28764,7 +28831,7 @@ function renderCardHtmlSecure(content, charName, container) {
  */
 function openCreatorNotesFullscreen(content, charName, urlMap) {
     if (!content) {
-        showToast('No creator notes to display', 'warning');
+        showToast((globalThis.clTranslateUi?.("ui.no-creator-notes-to-display") ?? 'No creator notes to display'), 'warning');
         return;
     }
     
@@ -28790,28 +28857,28 @@ function openCreatorNotesFullscreen(content, charName, urlMap) {
         <div id="creatorNotesFullscreenModal" class="modal-overlay">
             <div class="modal-glass creator-notes-fullscreen-modal" id="creatorNotesFullscreenInner" data-size="normal">
                 <div class="modal-header">
-                    <h2><i class="fa-solid fa-feather-pointed"></i> Creator's Notes</h2>
+                    <h2 data-cl-i18n-text="ui.creator-s-notes"><i class="fa-solid fa-feather-pointed"></i> Creator's Notes</h2>
                     <div class="creator-notes-display-controls">
                         <div class="display-control-btns zoom-controls" id="zoomControlBtns">
-                            <button type="button" class="display-control-btn" data-zoom="out" title="Zoom Out">
+                            <button data-cl-i18n-title="ui.zoom-out-40ec55e3" type="button" class="display-control-btn" data-zoom="out" title="Zoom Out">
                                 <i class="fa-solid fa-minus"></i>
                             </button>
                             <span class="zoom-level" id="zoomLevelDisplay">100%</span>
-                            <button type="button" class="display-control-btn" data-zoom="in" title="Zoom In">
+                            <button data-cl-i18n-title="ui.zoom-in-28d88822" type="button" class="display-control-btn" data-zoom="in" title="Zoom In">
                                 <i class="fa-solid fa-plus"></i>
                             </button>
-                            <button type="button" class="display-control-btn" data-zoom="reset" title="Reset Zoom">
+                            <button data-cl-i18n-title="ui.reset-zoom-b6b5f5ac" type="button" class="display-control-btn" data-zoom="reset" title="Reset Zoom">
                                 <i class="fa-solid fa-rotate-left"></i>
                             </button>
                         </div>
                         <div class="display-control-btns" id="sizeControlBtns">
-                            <button type="button" class="display-control-btn" data-size="compact" title="Compact">
+                            <button data-cl-i18n-title="ui.compact" type="button" class="display-control-btn" data-size="compact" title="Compact">
                                 <i class="fa-solid fa-compress"></i>
                             </button>
-                            <button type="button" class="display-control-btn active" data-size="normal" title="Normal">
+                            <button data-cl-i18n-title="ui.normal-4c9f45d6" type="button" class="display-control-btn active" data-size="normal" title="Normal">
                                 <i class="fa-regular fa-window-maximize"></i>
                             </button>
-                            <button type="button" class="display-control-btn" data-size="wide" title="Wide">
+                            <button data-cl-i18n-title="ui.wide-b761fec0" type="button" class="display-control-btn" data-size="wide" title="Wide">
                                 <i class="fa-solid fa-expand"></i>
                             </button>
                         </div>
@@ -28949,7 +29016,7 @@ function initCreatorNotesHandlers() {
                 }
                 openCreatorNotesFullscreen(window.currentCreatorNotesContent, charName, urlMap);
             } else {
-                showToast('Creator notes not available', 'warning');
+                showToast((globalThis.clTranslateUi?.("ui.creator-notes-not-available-07ebbf6a") ?? 'Creator notes not available'), 'warning');
             }
         };
         expandBtn.addEventListener('click', expandBtn._creatorNotesHandler);
@@ -28967,7 +29034,7 @@ function initCreatorNotesHandlers() {
  */
 function openContentFullscreen(content, title, icon, charName, urlMap) {
     if (!content) {
-        showToast('No content to display', 'warning');
+        showToast((globalThis.clTranslateUi?.("ui.no-content-to-display") ?? 'No content to display'), 'warning');
         return;
     }
     
@@ -28995,13 +29062,13 @@ function openContentFullscreen(content, title, icon, charName, urlMap) {
                     <h2><i class="fa-solid ${icon}"></i> ${escapeHtml(title)}</h2>
                     <div class="creator-notes-display-controls">
                         <div class="display-control-btns" id="contentSizeControlBtns">
-                            <button type="button" class="display-control-btn" data-size="compact" title="Compact">
+                            <button data-cl-i18n-title="ui.compact" type="button" class="display-control-btn" data-size="compact" title="Compact">
                                 <i class="fa-solid fa-compress"></i>
                             </button>
-                            <button type="button" class="display-control-btn active" data-size="normal" title="Normal">
+                            <button data-cl-i18n-title="ui.normal-4c9f45d6" type="button" class="display-control-btn active" data-size="normal" title="Normal">
                                 <i class="fa-regular fa-window-maximize"></i>
                             </button>
-                            <button type="button" class="display-control-btn" data-size="wide" title="Wide">
+                            <button data-cl-i18n-title="ui.wide-b761fec0" type="button" class="display-control-btn" data-size="wide" title="Wide">
                                 <i class="fa-solid fa-expand"></i>
                             </button>
                         </div>
@@ -29060,7 +29127,7 @@ function openContentFullscreen(content, title, icon, charName, urlMap) {
  */
 function openAltGreetingsFullscreen(greetings, charName, urlMap) {
     if (!greetings || greetings.length === 0) {
-        showToast('No alternate greetings to display', 'warning');
+        showToast((globalThis.clTranslateUi?.("ui.no-alternate-greetings-to-display") ?? 'No alternate greetings to display'), 'warning');
         return;
     }
     
@@ -29083,7 +29150,7 @@ function openAltGreetingsFullscreen(greetings, charName, urlMap) {
     
     // Build navigation dots
     const navHtml = greetings.map((g, i) => 
-        `<button type="button" class="greeting-nav-btn${i === 0 ? ' active' : ''}" data-index="${i}" title="Greeting #${i + 1}">${i + 1}</button>`
+        `<button type="button" class="greeting-nav-btn${i === 0 ? ' active' : ''}" data-index="${i}" title="${(globalThis.clTranslateMarkup?.("ui.greeting-de437bbd", [(i + 1)]) ?? `Greeting #${i + 1}`)}">${i + 1}</button>`
     ).join('');
     
     // Build greeting cards - only the first card has content, others render lazily
@@ -29091,7 +29158,7 @@ function openAltGreetingsFullscreen(greetings, charName, urlMap) {
         <div class="greeting-card" data-greeting-index="${i}" style="${i !== 0 ? 'display: none;' : ''}">
             <div class="greeting-header">
                 <div class="greeting-number">${i + 1}</div>
-                <div class="greeting-label">Alternate Greeting</div>
+                <div data-cl-i18n-text="ui.alternate-greeting-9488d3c1" class="greeting-label">Alternate Greeting</div>
             </div>
             <div class="greeting-content">${i === 0 ? formatGreeting(g) : ''}</div>
         </div>
@@ -29101,16 +29168,16 @@ function openAltGreetingsFullscreen(greetings, charName, urlMap) {
         <div id="altGreetingsFullscreenModal" class="modal-overlay">
             <div class="modal-glass content-fullscreen-modal" id="altGreetingsFullscreenInner" data-size="normal">
                 <div class="modal-header">
-                    <h2><i class="fa-solid fa-comments"></i> Alternate Greetings <span style="color: var(--text-faint); font-weight: 400; font-size: 0.9rem;">(${greetings.length})</span></h2>
+                    <h2 data-cl-i18n-text="ui.alternate-greetings"><i class="fa-solid fa-comments"></i> Alternate Greetings <span style="color: var(--text-faint); font-weight: 400; font-size: 0.9rem;">(${greetings.length})</span></h2>
                     <div class="creator-notes-display-controls">
                         <div class="display-control-btns" id="altGreetingsSizeControlBtns">
-                            <button type="button" class="display-control-btn" data-size="compact" title="Compact">
+                            <button data-cl-i18n-title="ui.compact" type="button" class="display-control-btn" data-size="compact" title="Compact">
                                 <i class="fa-solid fa-compress"></i>
                             </button>
-                            <button type="button" class="display-control-btn active" data-size="normal" title="Normal">
+                            <button data-cl-i18n-title="ui.normal-4c9f45d6" type="button" class="display-control-btn active" data-size="normal" title="Normal">
                                 <i class="fa-regular fa-window-maximize"></i>
                             </button>
-                            <button type="button" class="display-control-btn" data-size="wide" title="Wide">
+                            <button data-cl-i18n-title="ui.wide-b761fec0" type="button" class="display-control-btn" data-size="wide" title="Wide">
                                 <i class="fa-solid fa-expand"></i>
                             </button>
                         </div>
@@ -29208,7 +29275,7 @@ function initContentExpandHandlers() {
         firstMesTitleExpand._expandHandler = async () => {
             const content = window.currentFirstMesContent;
             if (!content) {
-                showToast('No first message to display', 'warning');
+                showToast((globalThis.clTranslateUi?.("ui.no-first-message-to-display") ?? 'No first message to display'), 'warning');
                 return;
             }
             
@@ -29234,7 +29301,7 @@ function initContentExpandHandlers() {
             
             const greetings = window.currentAltGreetingsContent;
             if (!greetings || greetings.length === 0) {
-                showToast('No alternate greetings to display', 'warning');
+                showToast((globalThis.clTranslateUi?.("ui.no-alternate-greetings-to-display") ?? 'No alternate greetings to display'), 'warning');
                 return;
             }
             
@@ -29315,18 +29382,18 @@ document.addEventListener('keydown', (e) => {
 // ========================================
 
 const TOKEN_DEFS = [
-    { section: 'Button XL',  name: '--btn-pad-v-xl', label: 'Pad V',  unit: 'px',  min: 4,    max: 24,   step: 1,    default: 10   },
-    { section: 'Button XL',  name: '--btn-pad-h-xl', label: 'Pad H',  unit: 'px',  min: 8,    max: 48,   step: 1,    default: 24   },
-    { section: 'Button XL',  name: '--btn-font-xl',  label: 'Font',   unit: 'rem', min: 0.7,  max: 1.1,  step: 0.01, default: 0.9  },
-    { section: 'Button LG',  name: '--btn-pad-v-lg', label: 'Pad V',  unit: 'px',  min: 4,    max: 20,   step: 1,    default: 8    },
-    { section: 'Button LG',  name: '--btn-pad-h-lg', label: 'Pad H',  unit: 'px',  min: 8,    max: 40,   step: 1,    default: 18   },
-    { section: 'Button LG',  name: '--btn-font-lg',  label: 'Font',   unit: 'rem', min: 0.7,  max: 1.1,  step: 0.01, default: 0.85 },
-    { section: 'Button MD',  name: '--btn-pad-v-md', label: 'Pad V',  unit: 'px',  min: 4,    max: 20,   step: 1,    default: 8    },
-    { section: 'Button MD',  name: '--btn-pad-h-md', label: 'Pad H',  unit: 'px',  min: 8,    max: 40,   step: 1,    default: 15   },
-    { section: 'Button MD',  name: '--btn-font-md',  label: 'Font',   unit: 'rem', min: 0.7,  max: 1.1,  step: 0.01, default: 0.85 },
-    { section: 'Button SM',  name: '--btn-pad-v-sm', label: 'Pad V',  unit: 'px',  min: 2,    max: 16,   step: 1,    default: 7    },
-    { section: 'Button SM',  name: '--btn-pad-h-sm', label: 'Pad H',  unit: 'px',  min: 4,    max: 32,   step: 1,    default: 14   },
-    { section: 'Button SM',  name: '--btn-font-sm',  label: 'Font',   unit: 'rem', min: 0.65, max: 1.0,  step: 0.01, default: 0.8  },
+    { section: 'Button XL',  name: '--btn-pad-v-xl', get label() { return (globalThis.clTranslateUi?.("ui.pad-v-d93417a0") ?? 'Pad V'); },  unit: 'px',  min: 4,    max: 24,   step: 1,    default: 10   },
+    { section: 'Button XL',  name: '--btn-pad-h-xl', get label() { return (globalThis.clTranslateUi?.("ui.pad-h-1516bf29") ?? 'Pad H'); },  unit: 'px',  min: 8,    max: 48,   step: 1,    default: 24   },
+    { section: 'Button XL',  name: '--btn-font-xl',  get label() { return (globalThis.clTranslateUi?.("ui.font-38b02898") ?? 'Font'); },   unit: 'rem', min: 0.7,  max: 1.1,  step: 0.01, default: 0.9  },
+    { section: 'Button LG',  name: '--btn-pad-v-lg', get label() { return (globalThis.clTranslateUi?.("ui.pad-v-d93417a0") ?? 'Pad V'); },  unit: 'px',  min: 4,    max: 20,   step: 1,    default: 8    },
+    { section: 'Button LG',  name: '--btn-pad-h-lg', get label() { return (globalThis.clTranslateUi?.("ui.pad-h-1516bf29") ?? 'Pad H'); },  unit: 'px',  min: 8,    max: 40,   step: 1,    default: 18   },
+    { section: 'Button LG',  name: '--btn-font-lg',  get label() { return (globalThis.clTranslateUi?.("ui.font-38b02898") ?? 'Font'); },   unit: 'rem', min: 0.7,  max: 1.1,  step: 0.01, default: 0.85 },
+    { section: 'Button MD',  name: '--btn-pad-v-md', get label() { return (globalThis.clTranslateUi?.("ui.pad-v-d93417a0") ?? 'Pad V'); },  unit: 'px',  min: 4,    max: 20,   step: 1,    default: 8    },
+    { section: 'Button MD',  name: '--btn-pad-h-md', get label() { return (globalThis.clTranslateUi?.("ui.pad-h-1516bf29") ?? 'Pad H'); },  unit: 'px',  min: 8,    max: 40,   step: 1,    default: 15   },
+    { section: 'Button MD',  name: '--btn-font-md',  get label() { return (globalThis.clTranslateUi?.("ui.font-38b02898") ?? 'Font'); },   unit: 'rem', min: 0.7,  max: 1.1,  step: 0.01, default: 0.85 },
+    { section: 'Button SM',  name: '--btn-pad-v-sm', get label() { return (globalThis.clTranslateUi?.("ui.pad-v-d93417a0") ?? 'Pad V'); },  unit: 'px',  min: 2,    max: 16,   step: 1,    default: 7    },
+    { section: 'Button SM',  name: '--btn-pad-h-sm', get label() { return (globalThis.clTranslateUi?.("ui.pad-h-1516bf29") ?? 'Pad H'); },  unit: 'px',  min: 4,    max: 32,   step: 1,    default: 14   },
+    { section: 'Button SM',  name: '--btn-font-sm',  get label() { return (globalThis.clTranslateUi?.("ui.font-38b02898") ?? 'Font'); },   unit: 'rem', min: 0.65, max: 1.0,  step: 0.01, default: 0.8  },
     { section: 'Spacing', name: '--space-xs',  label: 'XS',  unit: 'px', min: 1,  max: 16, step: 1, default: 4  },
     { section: 'Spacing', name: '--space-sm',  label: 'SM',  unit: 'px', min: 2,  max: 24, step: 1, default: 8  },
     { section: 'Spacing', name: '--space-md',  label: 'MD',  unit: 'px', min: 4,  max: 32, step: 1, default: 12 },
@@ -29390,7 +29457,7 @@ function saveCustomTokens() {
         if (current) vals[def.name] = current;
     }
     localStorage.setItem(CUSTOMIZER_LS_KEY, JSON.stringify(vals));
-    showToast('Token values saved', 'success', 2000);
+    showToast((globalThis.clTranslateUi?.("ui.token-values-saved") ?? 'Token values saved'), 'success', 2000);
 }
 
 function resetCustomTokens() {
@@ -29399,7 +29466,7 @@ function resetCustomTokens() {
         removeRuntimeToken(def.name);
     }
     syncCustomizerSliders();
-    showToast('Tokens reset to defaults', 'info', 2000);
+    showToast((globalThis.clTranslateUi?.("ui.tokens-reset-to-defaults-8848f925") ?? 'Tokens reset to defaults'), 'info', 2000);
 }
 
 function getTokenCurrentValue(def) {
@@ -29456,56 +29523,56 @@ function buildCustomizerHTML() {
     <div class="theme-customizer-overlay hidden" id="themeCustomizerOverlay">
         <div class="theme-customizer-modal">
             <div class="theme-customizer-header">
-                <h2><i class="fa-solid fa-sliders"></i> UI Token Customizer</h2>
-                <button class="glass-btn icon-only" id="themeCustomizerCloseBtn" title="Close"><i class="fa-solid fa-xmark"></i></button>
+                <h2 data-cl-i18n-text="ui.ui-token-customizer-7040d1f2"><i class="fa-solid fa-sliders"></i> UI Token Customizer</h2>
+                <button data-cl-i18n-title="ui.close" class="glass-btn icon-only" id="themeCustomizerCloseBtn" title="Close"><i class="fa-solid fa-xmark"></i></button>
             </div>
             <div class="theme-customizer-body">
                 <div class="customizer-controls">
                     ${controlsHTML}
                 </div>
                 <div class="customizer-preview">
-                    <div class="customizer-preview-title">Preview</div>
+                    <div data-cl-i18n-text="ui.preview" class="customizer-preview-title">Preview</div>
                     <div class="preview-section">
-                        <div class="preview-section-label">XL Buttons</div>
+                        <div data-cl-i18n-text="ui.xl-buttons-f6b3563c" class="preview-section-label">XL Buttons</div>
                         <div class="preview-btns-row">
-                            <button class="action-btn primary" style="padding: var(--btn-pad-v-xl) var(--btn-pad-h-xl); font-size: var(--btn-font-xl);">Save Changes</button>
-                            <button class="action-btn" style="padding: var(--btn-pad-v-xl) var(--btn-pad-h-xl); font-size: var(--btn-font-xl);">Cancel</button>
+                            <button data-cl-i18n-text="ui.save-changes" class="action-btn primary" style="padding: var(--btn-pad-v-xl) var(--btn-pad-h-xl); font-size: var(--btn-font-xl);">Save Changes</button>
+                            <button data-cl-i18n-text="ui.cancel" class="action-btn" style="padding: var(--btn-pad-v-xl) var(--btn-pad-h-xl); font-size: var(--btn-font-xl);">Cancel</button>
                         </div>
                     </div>
                     <div class="preview-section">
-                        <div class="preview-section-label">LG Buttons (action-btn)</div>
+                        <div data-cl-i18n-text="ui.lg-buttons-action-btn-952bb361" class="preview-section-label">LG Buttons (action-btn)</div>
                         <div class="preview-btns-row">
-                            <button class="action-btn primary">Import</button>
-                            <button class="action-btn">Cancel</button>
-                            <button class="action-btn danger">Delete</button>
+                            <button data-cl-i18n-text="ui.import" class="action-btn primary">Import</button>
+                            <button data-cl-i18n-text="ui.cancel" class="action-btn">Cancel</button>
+                            <button data-cl-i18n-text="ui.delete" class="action-btn danger">Delete</button>
                         </div>
                     </div>
                     <div class="preview-section">
-                        <div class="preview-section-label">MD Buttons (glass-btn / cl-btn)</div>
+                        <div data-cl-i18n-text="ui.md-buttons-glass-btn-cl-btn-97774abf" class="preview-section-label">MD Buttons (glass-btn / cl-btn)</div>
                         <div class="preview-btns-row">
-                            <button class="glass-btn"><i class="fa-solid fa-filter"></i> Filter</button>
-                            <button class="glass-btn"><i class="fa-solid fa-sort"></i> Sort</button>
-                            <button class="cl-btn cl-btn-primary">Apply</button>
+                            <button data-cl-i18n-text="ui.filter-ab081600" class="glass-btn"><i class="fa-solid fa-filter"></i> Filter</button>
+                            <button data-cl-i18n-text="ui.sort" class="glass-btn"><i class="fa-solid fa-sort"></i> Sort</button>
+                            <button data-cl-i18n-text="ui.apply-dc5436ce" class="cl-btn cl-btn-primary">Apply</button>
                         </div>
                     </div>
                     <div class="preview-section">
-                        <div class="preview-section-label">SM Buttons (action-btn.small)</div>
+                        <div data-cl-i18n-text="ui.sm-buttons-action-btn-small-90b3c0d7" class="preview-section-label">SM Buttons (action-btn.small)</div>
                         <div class="preview-btns-row">
-                            <button class="action-btn small primary">Save</button>
-                            <button class="action-btn small">Edit</button>
-                            <button class="action-btn small danger">Remove</button>
+                            <button data-cl-i18n-text="ui.save" class="action-btn small primary">Save</button>
+                            <button data-cl-i18n-text="ui.edit" class="action-btn small">Edit</button>
+                            <button data-cl-i18n-text="ui.remove" class="action-btn small danger">Remove</button>
                         </div>
                     </div>
                     <div class="preview-section">
-                        <div class="preview-section-label">Spacing Scale</div>
+                        <div data-cl-i18n-text="ui.spacing-scale-9646c3f4" class="preview-section-label">Spacing Scale</div>
                         <div class="preview-spacing-row">${spacingBlocks}</div>
                     </div>
                 </div>
             </div>
             <div class="theme-customizer-footer">
-                <button class="action-btn" id="themeCustomizerResetBtn"><i class="fa-solid fa-rotate-left"></i> Reset Defaults</button>
-                <button class="action-btn primary" id="themeCustomizerSaveBtn"><i class="fa-solid fa-floppy-disk"></i> Save</button>
-                <button class="action-btn" id="themeCustomizerCloseFooterBtn">Close</button>
+                <button data-cl-i18n-text="ui.reset-defaults-11a1fc6e" class="action-btn" id="themeCustomizerResetBtn"><i class="fa-solid fa-rotate-left"></i> Reset Defaults</button>
+                <button data-cl-i18n-text="ui.save" class="action-btn primary" id="themeCustomizerSaveBtn"><i class="fa-solid fa-floppy-disk"></i> Save</button>
+                <button data-cl-i18n-text="ui.close" class="action-btn" id="themeCustomizerCloseFooterBtn">Close</button>
             </div>
         </div>
     </div>`;
@@ -29783,7 +29850,7 @@ window.queueImportMediaJobs = queueImportMediaJobs;
 // View Management
 function openUniversalDiscovery(query) {
     if (!window.ProviderRegistry?.getOnlineViews().some(view => view.id === 'discovery')) {
-        showToast('Universal Discovery is unavailable', 'warning');
+        showToast((globalThis.clTranslateUi?.("ui.universal-discovery-is-unavailable-ea99980d") ?? 'Universal Discovery is unavailable'), 'warning');
         return;
     }
     lastOnlineProviderId = 'discovery';

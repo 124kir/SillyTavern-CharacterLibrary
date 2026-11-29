@@ -333,7 +333,8 @@ export function renderProviderSelector(activeId) {
         const selected = p.id === activeId ? ' selected' : '';
         const iconUrl = activeId === discovery?.id ? '' : p.iconUrl || '';
         const status = p.deprecated ? ' data-deprecated="true"' : (p.beta ? ' data-beta="true"' : '');
-        return `<option value="${p.id}"${selected} data-icon-url="${iconUrl}"${status}>${p.name}</option>`;
+        const label = p.id === discovery?.id ? ' data-cl-i18n-text="ui.universal-discovery"' : '';
+        return `<option value="${p.id}"${selected}${label} data-icon-url="${iconUrl}"${status}>${p.name}</option>`;
     }).join('');
 
     return `<select id="providerSelect" class="glass-select">${options}</select>`;

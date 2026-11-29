@@ -1,3 +1,5 @@
+import { t as clLocaleText, markupText as clLocaleMarkup } from './i18n.js';
+import { t as clText } from './i18n.js';
 import * as CoreAPI from './core-api.js';
 
 function copyToClipboard(text) {
@@ -127,13 +129,15 @@ function buildBulkMenuItems(count) {
     
     items.push({
         type: 'header',
-        label: `${count} Characters Selected`
+        label: `${count} Characters Selected`,
+        labelKey: "ui.characters-selected-9d10f80b",
+        labelValues: { p0: count }
     });
     
     // Bulk edit tags
     items.push({
         icon: 'fa-solid fa-tags',
-        label: 'Edit Tags',
+        label: 'Edit Tags', labelKey: "ui.edit-tags-db14e013",
         action: () => {
             const batchTagging = CoreAPI.getModule('batch-tagging');
             if (batchTagging?.openModal) {
@@ -145,7 +149,7 @@ function buildBulkMenuItems(count) {
     // Bulk check for updates (provider-linked only)
     items.push({
         icon: 'fa-solid fa-arrows-rotate',
-        label: 'Check for Updates',
+        label: 'Check for Updates', labelKey: "ui.check-for-updates",
         action: () => {
             const cardUpdates = CoreAPI.getModule('card-updates');
             if (cardUpdates?.checkSelectedCharacters) {
@@ -157,7 +161,7 @@ function buildBulkMenuItems(count) {
     // Bulk add to playlist
     items.push({
         icon: 'fa-solid fa-list-ul',
-        label: 'Add to Playlist',
+        label: 'Add to Playlist', labelKey: "ui.add-to-playlist-9b35a3bd",
         action: () => {
             const avatars = CoreAPI.getSelectedCharacters().map(c => c.avatar);
             if (avatars.length) CoreAPI.openPlaylistPicker(avatars);
@@ -169,13 +173,13 @@ function buildBulkMenuItems(count) {
     // Bulk favorite actions
     items.push({
         icon: 'fa-solid fa-star',
-        label: 'Add All to Favorites',
+        label: 'Add All to Favorites', labelKey: "ui.add-all-to-favorites-13b2a057",
         action: () => bulkToggleFavorites(true)
     });
     
     items.push({
         icon: 'fa-regular fa-star',
-        label: 'Remove All from Favorites',
+        label: 'Remove All from Favorites', labelKey: "ui.remove-all-from-favorites-2fd2199b",
         action: () => bulkToggleFavorites(false)
     });
     
@@ -184,7 +188,7 @@ function buildBulkMenuItems(count) {
     // Bulk export
     items.push({
         icon: 'fa-solid fa-download',
-        label: 'Export All',
+        label: 'Export All', labelKey: "ui.export-all-f607786e",
         action: () => bulkExport()
     });
     
@@ -193,7 +197,7 @@ function buildBulkMenuItems(count) {
     // Bulk delete (danger)
     items.push({
         icon: 'fa-solid fa-trash',
-        label: 'Delete All',
+        label: 'Delete All', labelKey: "ui.delete-all-d3c13a7f",
         className: 'danger',
         action: () => bulkDelete()
     });
@@ -203,7 +207,7 @@ function buildBulkMenuItems(count) {
     // Selection management
     items.push({
         icon: 'fa-solid fa-xmark',
-        label: 'Clear Selection',
+        label: 'Clear Selection', labelKey: "ui.clear-selection-ccbae95d",
         className: 'secondary',
         action: () => CoreAPI.clearSelection()
     });
@@ -228,18 +232,19 @@ function buildSingleMenuItems(char, cardElement) {
     
     items.push({
         type: 'header',
-        label: CoreAPI.truncate(CoreAPI.getCharacterName(char) || 'Character', 25)
+        label: CoreAPI.truncate(CoreAPI.getCharacterName(char) || clLocaleText("ui.character-3dbc743c"), 25)
     });
     
     items.push({
         icon: 'fa-solid fa-expand',
-        label: 'Open Character',
+        label: 'Open Character', labelKey: "ui.open-character-33b64a71",
         action: () => CoreAPI.openCharacterModal(char)
     });
     
     items.push({
         icon: isFavorite ? 'fa-solid fa-star' : 'fa-regular fa-star',
         label: isFavorite ? 'Remove from Favorites' : 'Add to Favorites',
+        labelKey: isFavorite ? "ui.remove-from-favorites-c195ba98" : "ui.add-to-favorites-3415d538",
         action: () => toggleFavorite(char)
     });
     
@@ -249,6 +254,7 @@ function buildSingleMenuItems(char, cardElement) {
     items.push({
         icon: isSelected ? 'fa-solid fa-square-minus' : 'fa-solid fa-square-check',
         label: isSelected ? 'Deselect' : 'Select for Batch',
+        labelKey: isSelected ? "ui.deselect-79ea0da9" : "ui.select-for-batch-d345832c",
         action: () => {
             // Enable multi-select if not already
             if (!multiSelectEnabled) {
@@ -263,13 +269,15 @@ function buildSingleMenuItems(char, cardElement) {
         items.push({
             icon: 'fa-solid fa-link',
             label: `${provider.name} Info`,
+            labelKey: "ui.info-0f65b7f6",
+            labelValues: { p0: provider.name },
             action: () => provider.openLinkUI(char)
         });
         
         // Check for updates
         items.push({
             icon: 'fa-solid fa-arrows-rotate',
-            label: 'Check for Updates',
+            label: 'Check for Updates', labelKey: "ui.check-for-updates",
             action: () => {
                 const cardUpdates = CoreAPI.getModule('card-updates');
                 if (cardUpdates?.checkSingleCharacter) {
@@ -281,14 +289,14 @@ function buildSingleMenuItems(char, cardElement) {
         // Extensions not yet recovered - provider link status unknown
         items.push({
             icon: 'fa-solid fa-spinner fa-spin',
-            label: 'Loading provider data…',
+            label: 'Loading provider data…', labelKey: "ui.loading-provider-data-30b61f61",
             disabled: true
         });
     } else {
         // Unlinked - single entry that opens the global link modal (searches all providers)
         items.push({
             icon: 'fa-solid fa-link',
-            label: 'Link to Provider',
+            label: 'Link to Provider', labelKey: "ui.link-to-provider-6e3fc26d",
             action: () => CoreAPI.openProviderLinkModal(char)
         });
     }
@@ -296,7 +304,7 @@ function buildSingleMenuItems(char, cardElement) {
     // Version history (available for ALL characters - local snapshots + remote if provider-linked)
     items.push({
         icon: 'fa-solid fa-clock-rotate-left',
-        label: 'Version History',
+        label: 'Version History', labelKey: "ui.version-history",
         action: () => {
             const charVersions = CoreAPI.getModule('character-versions');
             if (charVersions?.openVersionHistory) {
@@ -308,7 +316,7 @@ function buildSingleMenuItems(char, cardElement) {
     // Gallery viewer
     items.push({
         icon: 'fa-solid fa-images',
-        label: 'View Gallery',
+        label: 'View Gallery', labelKey: "ui.view-gallery-3657af94",
         action: () => {
             const galleryViewer = CoreAPI.getModule('gallery-viewer');
             if (galleryViewer?.openViewer) {
@@ -322,13 +330,13 @@ function buildSingleMenuItems(char, cardElement) {
     // Utility actions
     items.push({
         icon: 'fa-solid fa-list-ul',
-        label: 'Add to Playlist',
+        label: 'Add to Playlist', labelKey: "ui.add-to-playlist-9b35a3bd",
         action: () => CoreAPI.openPlaylistPicker([char.avatar])
     });
 
     items.push({
         icon: 'fa-solid fa-download',
-        label: 'Export Character',
+        label: 'Export Character', labelKey: "ui.export-character-797d4e04",
         action: () => exportCharacter(char)
     });
     
@@ -337,7 +345,7 @@ function buildSingleMenuItems(char, cardElement) {
     // Danger zone
     items.push({
         icon: 'fa-solid fa-trash',
-        label: 'Delete Character',
+        label: 'Delete Character', labelKey: "ui.delete-character",
         className: 'danger',
         action: () => confirmDelete(char)
     });
@@ -351,15 +359,16 @@ function renderMenu(items) {
             return '<div class="cl-context-menu-separator"></div>';
         }
         
+        const label = item.labelKey ? clLocaleText(item.labelKey, item.labelValues) : item.label;
         if (item.type === 'header') {
-            return `<div class="cl-context-menu-header">${escapeHtml(item.label)}</div>`;
+            return `<div class="cl-context-menu-header">${escapeHtml(label)}</div>`;
         }
         
         const className = `cl-context-menu-item ${item.className || ''} ${item.disabled ? 'disabled' : ''}`;
         return `
             <div class="${className}" data-action="${item.label}">
                 <i class="${item.icon}"></i>
-                <span>${escapeHtml(item.label)}</span>
+                <span>${escapeHtml(label)}</span>
             </div>
         `;
     }).join('');
@@ -425,7 +434,7 @@ async function bulkToggleFavorites(setFavorite) {
     let successCount = 0;
     let failCount = 0;
 
-    CoreAPI.showToast(`Updating ${selected.length} characters...`, 'info');
+    CoreAPI.showToast(clLocaleText("ui.updating-characters-994dc895", { p0: (selected.length) }), 'info');
 
     for (const char of selected) {
         try {
@@ -446,9 +455,9 @@ async function bulkToggleFavorites(setFavorite) {
     }
     
     if (failCount === 0) {
-        CoreAPI.showToast(`${setFavorite ? 'Added' : 'Removed'} ${successCount} favorites`, 'success');
+        CoreAPI.showToast(clLocaleText(setFavorite ? 'ui.favorite-added-count' : 'ui.favorite-removed-count', { count:successCount }), 'success');
     } else {
-        CoreAPI.showToast(`Updated ${successCount}, failed ${failCount}`, 'warning');
+        CoreAPI.showToast(clLocaleText("ui.updated-failed-9b75b139", { p0: (successCount), p1: (failCount) }), 'warning');
     }
 
     // Bulk-unfavoriting under the favorites filter strands stale cards in the grid otherwise.
@@ -476,7 +485,7 @@ async function bulkExportPngs(selected = null) {
     selected = selected || CoreAPI.getSelectedCharacters();
     if (selected.length === 0) return;
 
-    CoreAPI.showToast(`Exporting ${selected.length} characters...`, 'info');
+    CoreAPI.showToast(clLocaleText("ui.exporting-characters-714200e2", { p0: (selected.length) }), 'info');
 
     let successCount = 0;
 
@@ -491,7 +500,7 @@ async function bulkExportPngs(selected = null) {
         }
     }
 
-    CoreAPI.showToast(`Exported ${successCount}/${selected.length} characters`, 'success');
+    CoreAPI.showToast(clLocaleText("ui.exported-characters-85cbd441", { p0: (successCount), p1: (selected.length) }), 'success');
 }
 
 function bulkExportLinks(selected = null) {
@@ -508,7 +517,7 @@ function bulkExportLinks(selected = null) {
         skipped++;
     }
     if (links.length === 0) {
-        CoreAPI.showToast('No linked characters to export', 'warning');
+        CoreAPI.showToast(clLocaleText("ui.no-linked-characters-to-export-799ce213"), 'warning');
         return;
     }
     copyToClipboard(links.join('\n')).then(() => {
@@ -516,7 +525,7 @@ function bulkExportLinks(selected = null) {
         if (skipped > 0) msg += ` (${skipped} unlinked skipped)`;
         CoreAPI.showToast(msg, 'success');
     }).catch(() => {
-        CoreAPI.showToast('Failed to copy to clipboard', 'error');
+        CoreAPI.showToast(clText("ui.failed-to-copy-to-clipboard"), 'error');
     });
 }
 
@@ -559,7 +568,7 @@ async function bulkDelete() {
             <div class="confirm-modal-header" style="background: linear-gradient(135deg, rgba(var(--cl-error-bright-rgb), 0.2) 0%, rgba(var(--cl-error-bright-darker-rgb), 0.2) 100%);">
                 <h3 style="border: none; padding: 0; margin: 0;">
                     <i class="fa-solid fa-triangle-exclamation" style="color: var(--cl-error-bright);"></i>
-                    Delete ${selected.length} Characters
+                    ${clLocaleMarkup("ui.delete-characters-5db24b75", [(selected.length)])}
                 </h3>
                 <button class="close-confirm-btn" id="closeBulkDeleteModal">&times;</button>
             </div>
@@ -572,16 +581,16 @@ async function bulkDelete() {
                     <div style="background: rgba(241, 196, 15, 0.15); border: 1px solid rgba(241, 196, 15, 0.4); border-radius: var(--radius-lg); padding: 12px; margin-bottom: 15px;">
                         <div style="display: flex; align-items: center; gap: 8px; color: var(--cl-warning-bright); margin-bottom: 10px;">
                             <i class="fa-solid fa-images"></i>
-                            <strong>${charsWithUniqueGallery.length} character${charsWithUniqueGallery.length !== 1 ? 's have' : ' has'} unique gallery files (${totalUniqueGalleryFiles} total)</strong>
+                            <strong>${clLocaleMarkup("ui.characters-with-unique-gallery-files-files-ba950db4", [(charsWithUniqueGallery.length), (totalUniqueGalleryFiles)])}</strong>
                         </div>
                         <div style="display: flex; flex-direction: column; gap: 8px;">
                             <label style="display: flex; align-items: center; gap: 10px; cursor: pointer; color: var(--text-primary); padding: 8px; border-radius: var(--radius-md); background: rgba(0,0,0,0.2);">
                                 <input type="radio" name="galleryAction" value="keep" checked>
-                                <span><strong>Keep gallery files</strong> - Leave in folders</span>
+                                <span data-cl-i18n-text="ui.leave-in-folders"><strong data-cl-i18n-text="ui.keep-gallery-files">Keep gallery files</strong> - Leave in folders</span>
                             </label>
                             <label style="display: flex; align-items: center; gap: 10px; cursor: pointer; color: var(--text-primary); padding: 8px; border-radius: var(--radius-md); background: rgba(0,0,0,0.2);">
                                 <input type="radio" name="galleryAction" value="delete">
-                                <span><strong>Delete gallery files</strong> - Remove all images</span>
+                                <span data-cl-i18n-text="ui.remove-all-images"><strong data-cl-i18n-text="ui.delete-gallery-files">Delete gallery files</strong> - Remove all images</span>
                             </label>
                         </div>
                     </div>
@@ -590,20 +599,20 @@ async function bulkDelete() {
                 ${charsWithSharedGallery.length > 0 ? `
                     <div style="background: rgba(150, 150, 150, 0.15); border: 1px solid rgba(150, 150, 150, 0.4); border-radius: var(--radius-lg); padding: 10px; margin-bottom: 15px; font-size: 13px;">
                         <i class="fa-solid fa-info-circle" style="color: var(--text-faint);"></i>
-                        <span style="color: var(--text-secondary);">${charsWithSharedGallery.length} character${charsWithSharedGallery.length !== 1 ? 's have' : ' has'} shared galleries (files will be kept)</span>
+                        <span style="color: var(--text-secondary);">${clLocaleMarkup("ui.characters-with-shared-galleries-files-will-5debf8db", [(charsWithSharedGallery.length)])}</span>
                     </div>
                 ` : ''}
                 
-                <p style="color: var(--text-secondary);">
+                <p data-cl-i18n-text="ui.this-action-cannot-be-undone" style="color: var(--text-secondary);">
                     <i class="fa-solid fa-exclamation-circle" style="color: var(--cl-error-bright);"></i>
                     This action cannot be undone!
                 </p>
             </div>
             <div class="confirm-modal-footer">
-                <button class="action-btn secondary" id="cancelBulkDeleteBtn">
+                <button data-cl-i18n-text="ui.cancel" class="action-btn secondary" id="cancelBulkDeleteBtn">
                     <i class="fa-solid fa-xmark"></i> Cancel
                 </button>
-                <button class="action-btn danger" id="confirmBulkDeleteBtn">
+                <button data-cl-i18n-text="ui.delete-all" class="action-btn danger" id="confirmBulkDeleteBtn">
                     <i class="fa-solid fa-trash"></i> Delete All
                 </button>
             </div>
@@ -626,7 +635,7 @@ async function bulkDelete() {
         const galleryAction = modal.querySelector('input[name="galleryAction"]:checked')?.value || 'keep';
         
         confirmBtn.disabled = true;
-        confirmBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Deleting...';
+        confirmBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.deleting-ad423c27", []) + "");
         
         let successCount = 0;
         let failCount = 0;
@@ -712,22 +721,22 @@ async function exportCharacter(char) {
             const url = match.provider.getCharacterUrl?.(match.linkInfo);
             if (url) {
                 copyToClipboard(url).then(() => {
-                    CoreAPI.showToast('Link copied to clipboard', 'success');
+                    CoreAPI.showToast(clLocaleText("ui.link-copied-to-clipboard-bd78e566"), 'success');
                 }).catch(() => {
-                    CoreAPI.showToast('Failed to copy to clipboard', 'error');
+                    CoreAPI.showToast(clText("ui.failed-to-copy-to-clipboard"), 'error');
                 });
                 return;
             }
         }
-        CoreAPI.showToast('Character has no provider link — exporting PNG', 'info');
+        CoreAPI.showToast(clLocaleText("ui.character-has-no-provider-link-exporting-cd97ac10"), 'info');
     }
 
     try {
         await downloadCharacterPng(char);
-        CoreAPI.showToast('Character exported', 'success');
+        CoreAPI.showToast(clLocaleText("ui.character-exported-24897caf"), 'success');
     } catch (err) {
         console.error('[ContextMenu] Export failed:', err);
-        CoreAPI.showToast('Failed to export character', 'error');
+        CoreAPI.showToast(clLocaleText("ui.failed-to-export-character-4ea9dc61"), 'error');
     }
 }
 

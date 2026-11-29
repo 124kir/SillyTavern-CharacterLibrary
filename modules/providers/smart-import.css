@@ -57,6 +57,7 @@ dialog.cl-smart-import[open] { display: flex; flex-direction: column; }
     .cl-smart-import > header, .cl-smart-import > footer, .cl-smart-content { padding: 10px; }
     .cl-smart-import > footer > button:not([hidden]) { flex: 1 1 calc(50% - 8px); white-space: normal; }
     .cl-smart-columns { gap: 6px; }
+    .cl-smart-content th:not(:first-child) { white-space: nowrap; }
     .cl-smart-identity { align-items: flex-start; flex-direction: column; }
     .cl-smart-side, .cl-smart-value { padding: 7px; }
 }

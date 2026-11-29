@@ -1,3 +1,5 @@
+import { t as clLocaleText } from './i18n.js';
+import { bindText, number, option, t } from './i18n.js';
 import CoreAPI from './core-api.js';
 import { scanCards } from './library-quality-engine.js';
 import { readLocalCard } from './library-quality.js';
@@ -9,9 +11,9 @@ import { getAllPlaylists, loadPlaylists, showDuplicateQuarantine } from './playl
 import { comparisonRows, compareTokens, estimateCardTokens, localTokenCounts, publicCardFields, renderFields, renderTokens, sourceKey } from './providers/smart-import.js';
 
 const PAGE_SIZE = 24, MEMBER_PAGE_SIZE = 12;
-const actions = { ...decisions, confirm:'Confirm duplicates', reject:'Reject matches', quarantine:'Add to quarantine', remove:'Remove from quarantine', undo:'Undo last batch' };
+const actionKey = action => 'duplicate.action.' + action;
 const stateLabels = { pending:'Pending', partial:'Partly reviewed', ...decisions };
-const fmt = value => value.toLocaleString();
+const fmt = value => number(value);
 const add = (tag, text, className) => {
     const node = document.createElement(tag);
     if (text != null) node.textContent = text;
@@ -47,22 +49,22 @@ function setup() {
     modal.id = 'duplicateManagerModal';
     modal.innerHTML = `
         <div class="cl-modal-content dm-dialog" role="dialog" aria-modal="true" aria-labelledby="dmTitle">
-          <header class="cl-modal-header"><h2 id="dmTitle">Duplicate Manager</h2><button class="cl-modal-close" id="dmClose" aria-label="Close"><i class="fa-solid fa-xmark"></i></button></header>
+          <header class="cl-modal-header"><h2 data-cl-i18n-text="ui.duplicate-manager" id="dmTitle">Duplicate Manager</h2><button data-cl-i18n-aria-label="ui.close" class="cl-modal-close" id="dmClose" aria-label="Close"><i class="fa-solid fa-xmark"></i></button></header>
           <div class="cl-modal-body dm-body">
             <p id="dmNotice" class="dm-notice" role="status" hidden></p>
             <section id="dmMain">
-              <div class="dm-toolbar"><button id="dmScan" class="action-btn primary">Scan library</button><button id="dmCancel" class="action-btn secondary" disabled>Cancel scan</button><label><input id="dmSimilar" type="checkbox"> Include similar text</label></div>
-              <div class="dm-progress"><span id="dmProgress" role="status">Ready to scan local cards.</span><progress id="dmBar" max="1" value="0" aria-label="Scan progress" hidden></progress></div>
-              <section id="dmOverview" hidden><p id="dmTotals" class="dm-totals"></p><p id="dmReviewProgress" class="dm-status"></p><details id="dmCategorySummary"><summary>Match categories</summary><div id="dmCategories" class="dm-categories" aria-label="Match categories"></div></details></section>
-              <div class="dm-toolbar dm-nav"><button id="dmMatches" class="action-btn secondary" aria-pressed="true">Matches</button><button id="dmQuarantine" class="action-btn secondary" aria-pressed="false">Duplicate Quarantine</button><button id="dmReload" class="action-btn secondary">Reload saved review</button></div>
-              <details id="dmRules" class="dm-rules"><summary>Primary card rules</summary><div class="dm-toolbar"><label>First priority <select id="dmPriority" aria-label="First priority"></select></label><button id="dmSaveRules" class="action-btn secondary">Save rules</button></div><div id="dmRuleList" class="dm-rule-list"></div></details>
-              <div id="dmFilters" class="dm-toolbar"><label>Category <select id="dmCategory"></select></label><label>Review status <select id="dmState"><option value="pending">Needs review</option><option value="manual">Needs manual review</option><option value="all">All decisions</option><option value="confirm">Confirmed duplicates</option><option value="reject">Rejected matches</option><option value="keep">Keep both</option><option value="complete">Quarantined</option></select></label><input id="dmQuery" type="search" placeholder="Find a card" aria-label="Find a card"></div>
+              <div class="dm-toolbar"><button data-cl-i18n-text="ui.scan-library" id="dmScan" class="action-btn primary">Scan library</button><button data-cl-i18n-text="ui.cancel-scan" id="dmCancel" class="action-btn secondary" disabled>Cancel scan</button><label data-cl-i18n-text="ui.include-similar-text"><input id="dmSimilar" type="checkbox"> Include similar text</label></div>
+              <div class="dm-progress"><span data-cl-i18n-text="ui.ready-to-scan-local-cards" id="dmProgress" role="status">Ready to scan local cards.</span><progress data-cl-i18n-aria-label="ui.scan-progress" id="dmBar" max="1" value="0" aria-label="Scan progress" hidden></progress></div>
+              <section id="dmOverview" hidden><p id="dmTotals" class="dm-totals"></p><p id="dmReviewProgress" class="dm-status"></p><details id="dmCategorySummary"><summary data-cl-i18n-text="ui.match-categories">Match categories</summary><div data-cl-i18n-aria-label="ui.match-categories" id="dmCategories" class="dm-categories" aria-label="Match categories"></div></details></section>
+              <div class="dm-toolbar dm-nav"><button data-cl-i18n-text="ui.matches" id="dmMatches" class="action-btn secondary" aria-pressed="true">Matches</button><button data-cl-i18n-text="ui.duplicate-quarantine" id="dmQuarantine" class="action-btn secondary" aria-pressed="false">Duplicate Quarantine</button><button data-cl-i18n-text="ui.reload-saved-review" id="dmReload" class="action-btn secondary">Reload saved review</button></div>
+              <details id="dmRules" class="dm-rules"><summary data-cl-i18n-text="ui.primary-card-rules">Primary card rules</summary><div class="dm-toolbar"><label data-cl-i18n-text="ui.first-priority">First priority <select data-cl-i18n-aria-label="ui.first-priority" id="dmPriority" aria-label="First priority"></select></label><button data-cl-i18n-text="ui.save-rules" id="dmSaveRules" class="action-btn secondary">Save rules</button></div><div id="dmRuleList" class="dm-rule-list"></div></details>
+              <div id="dmFilters" class="dm-toolbar"><label data-cl-i18n-text="ui.category">Category <select id="dmCategory"></select></label><label data-cl-i18n-text="ui.review-status">Review status <select id="dmState"><option data-cl-i18n-text="ui.needs-review" value="pending">Needs review</option><option data-cl-i18n-text="ui.needs-manual-review" value="manual">Needs manual review</option><option data-cl-i18n-text="ui.all-decisions" value="all">All decisions</option><option data-cl-i18n-text="ui.confirmed-duplicates" value="confirm">Confirmed duplicates</option><option data-cl-i18n-text="ui.rejected-matches" value="reject">Rejected matches</option><option data-cl-i18n-text="ui.keep-both" value="keep">Keep both</option><option data-cl-i18n-text="ui.quarantined" value="complete">Quarantined</option></select></label><input data-cl-i18n-placeholder="ui.find-a-card" data-cl-i18n-aria-label="ui.find-a-card" id="dmQuery" type="search" placeholder="Find a card" aria-label="Find a card"></div>
               <div class="dm-batch">
-                <div class="dm-toolbar"><button id="dmSelectFilter" class="action-btn secondary">Select all in filter</button><button id="dmSelectCategory" class="action-btn secondary">Select category</button><button id="dmClear" class="action-btn secondary">Clear selection</button><strong id="dmSelected"></strong></div>
-                <div class="dm-toolbar"><label>Batch action <select id="dmAction"></select></label><button id="dmPreview" class="action-btn primary">Preview batch</button><button id="dmUndo" class="action-btn secondary">Undo last batch</button><button id="dmOpenPlaylist" class="action-btn secondary" hidden>View as playlist</button></div>
+                <div class="dm-toolbar"><button data-cl-i18n-text="ui.select-all-in-filter" id="dmSelectFilter" class="action-btn secondary">Select all in filter</button><button data-cl-i18n-text="ui.select-category" id="dmSelectCategory" class="action-btn secondary">Select category</button><button data-cl-i18n-text="ui.clear-selection" id="dmClear" class="action-btn secondary">Clear selection</button><strong id="dmSelected"></strong></div>
+                <div class="dm-toolbar"><label data-cl-i18n-text="ui.batch-action">Batch action <select id="dmAction"></select></label><button data-cl-i18n-text="ui.preview-batch" id="dmPreview" class="action-btn primary">Preview batch</button><button data-cl-i18n-text="ui.undo-last-batch" id="dmUndo" class="action-btn secondary">Undo last batch</button><button data-cl-i18n-text="ui.view-as-playlist" id="dmOpenPlaylist" class="action-btn secondary" hidden>View as playlist</button></div>
               </div>
               <div id="dmList" class="dm-list"></div>
-              <div class="dm-toolbar dm-paging"><button id="dmPrev" class="action-btn secondary">Previous</button><span id="dmPage"></span><button id="dmNext" class="action-btn secondary">Next</button></div>
+              <div class="dm-toolbar dm-paging"><button data-cl-i18n-text="ui.previous" id="dmPrev" class="action-btn secondary">Previous</button><span id="dmPage"></span><button data-cl-i18n-text="ui.next" id="dmNext" class="action-btn secondary">Next</button></div>
             </section>
             <section id="dmDetails" hidden></section>
             <section id="dmPlan" hidden></section>
@@ -77,8 +79,8 @@ function setup() {
     $('Matches').onclick = () => setView('matches');
     $('Quarantine').onclick = () => setView('quarantine');
     $('OpenPlaylist').onclick = () => { close(); window.openPlaylistCollection?.(QUARANTINE_ID); };
-    $('Category').replaceChildren(new Option('All categories', 'all'),
-        ...Object.entries(categories).map(([key, label]) => new Option(label, key)));
+    $('Category').replaceChildren(option('duplicate.categories.all', 'all'),
+        ...Object.keys(categories).map(key => option('duplicate.categories.' + key, key)));
     $('Category').onchange = $('State').onchange = resetPage;
     $('Query').oninput = () => { clearTimeout(filterTimer); filterTimer = setTimeout(resetPage, 100); };
     $('SelectFilter').onclick = () => selectEntries(filtered);
@@ -131,7 +133,7 @@ async function reload() {
     } catch (error) {
         snapshot = null;
         refreshStatuses();
-        notice(error.message + ' Batch actions are unavailable.');
+        notice(error.message + (" " + clLocaleText("ui.batch-actions-are-unavailable-a8576d8f")));
     } finally {
         busy = false;
         render();
@@ -158,8 +160,8 @@ function refreshStatuses() {
         } else done++;
     }
     $('ReviewProgress').textContent = snapshot
-        ? `${fmt(done)} of ${fmt(groups.length)} groups reviewed · ${fmt(manualReview.size)} need manual review`
-        : 'Saved review is unavailable';
+        ? clLocaleText("ui.of-groups-reviewed-need-manual-review-cc68437e", { p0: (fmt(done)), p1: (fmt(groups.length)), p2: (fmt(manualReview.size)) })
+        : t("ui.saved-review-is-unavailable");
 }
 
 function renderRules() {
@@ -170,10 +172,10 @@ function renderRules() {
         input.type = 'checkbox';
         input.value = key;
         input.checked = enabled.includes(key);
-        label.append(input, document.createTextNode(' ' + primaryRules[key]));
+        label.append(input, ' ', bindText(add('span'), 'duplicate.rule.' + key));
         return label;
     });
-    $('Priority').replaceChildren(...order.map(key => new Option(primaryRules[key], key)));
+    $('Priority').replaceChildren(...order.map(key => option('duplicate.rule.' + key, key)));
     $('RuleList').replaceChildren(...choices);
 }
 
@@ -195,7 +197,7 @@ function setView(next) {
     $('SelectCategory').hidden = view !== 'matches';
     $('OpenPlaylist').hidden = view !== 'quarantine';
     const available = view === 'matches' ? ['confirm', 'reject', 'keep', 'quarantine'] : ['remove'];
-    $('Action').replaceChildren(...available.map(action => new Option(actions[action], action)));
+    $('Action').replaceChildren(...available.map(action => option(actionKey(action), action)));
     resetPage();
 }
 
@@ -234,7 +236,7 @@ async function runScan() {
     $('Bar').hidden = false;
     $('Bar').max = Math.max(1, chars.length);
     $('Bar').value = 0;
-    $('Progress').textContent = 'Reading local cards…';
+    bindText($('Progress'), 'ui.reading-local-cards');
     renderButtons();
     try {
         await loadPlaylists();
@@ -256,18 +258,18 @@ async function runScan() {
             onProgress(done, total) {
                 if (done !== total && done % 25) return;
                 $('Bar').value = done;
-                $('Progress').textContent = `Reading cards · ${fmt(done)} of ${fmt(total)}`;
+                bindText($('Progress'), 'duplicate.scan.reading', { done, total });
             },
         });
         signal.throwIfAborted();
         const rows = loaded.results.map(({ item, summary }) => summary || {
-            avatar:item.avatar, name:item.name || item.avatar, revision:null, issue:'Card could not be read.',
+            avatar:item.avatar, name:item.name || item.avatar, revision:null, issue:t("ui.card-could-not-be-read"),
         });
         const indexed = await indexDuplicateReview(rows, {
             includeSimilar, signal,
             onProgress(phase, done, total) {
                 $('Bar').value = done;
-                $('Progress').textContent = `${phase} · ${fmt(done)} of ${fmt(total)}`;
+                bindText($('Progress'), 'duplicate.scan.phase', { phase, done, total });
             },
         });
         signal.throwIfAborted();
@@ -288,17 +290,18 @@ async function runScan() {
             matches += group.matches;
             for (const row of group.members) matched.add(row.avatar);
         }
-        $('Totals').textContent = `${fmt(result.groups.length)} groups · ${fmt(matched.size)} cards · ${fmt(matches)} matches by category`;
+        bindText($('Totals'), 'duplicate.scan.totals', { groups:result.groups.length, cards:matched.size, matches });
         renderCategories();
         stale = false;
         selected.clear();
         selectedPrimary.clear();
         refreshStatuses();
         page = 0;
-        $('Scan').textContent = 'Rescan library';
-        $('Progress').textContent = `Scan complete · ${fmt(rows.length)} cards · ${fmt(result.insufficient.length)} with insufficient data`;
+        bindText($('Scan'), 'ui.rescan-library');
+        bindText($('Progress'), 'duplicate.scan.complete', { count:rows.length, insufficient:result.insufficient.length });
     } catch (error) {
-        $('Progress').textContent = signal.aborted ? 'Scan cancelled · Previous results retained' : 'Scan stopped · ' + error.message;
+        if (signal.aborted) bindText($('Progress'), 'ui.scan-cancelled-previous-results-retained');
+        else bindText($('Progress'), 'duplicate.scan.stopped', { reason:error.message });
     } finally {
         scan = null;
         $('Bar').hidden = true;
@@ -308,7 +311,8 @@ async function runScan() {
 
 function renderCategories() {
     $('Overview').hidden = false;
-    $('Categories').replaceChildren(...Object.entries(categories).map(([key, label]) => {
+    $('Categories').replaceChildren(...Object.keys(categories).map(key => {
+        const label = t('duplicate.categories.' + key);
         const count = counts.get(key);
         const total = key === 'insufficient' ? result.insufficient.length : count?.groups || 0;
         const node = button(label + ' · ' + fmt(total), () => {
@@ -316,7 +320,7 @@ function renderCategories() {
             $('Category').value = key;
             resetPage();
         }, 'secondary small');
-        node.title = count ? `${fmt(count.groups)} groups · ${fmt(count.matches)} matches` : label;
+        node.title = count ? clLocaleText("ui.groups-matches-e3b89e2f", { p0: (fmt(count.groups)), p1: (fmt(count.matches)) }) : label;
         node.disabled = !total;
         return node;
     }));
@@ -376,8 +380,8 @@ function render() {
     $('Page').textContent = `${fmt(filtered.length)} ${view === 'matches' && $('Category').value !== 'insufficient' ? 'groups' : 'cards'} · ${fmt(page + 1)} / ${fmt(total)}`;
     updateSelected();
     const results = filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map(item => item.members ? groupRow(item) : cardRow(item));
-    if (!results.length) results.push(add('p', view === 'quarantine' ? 'No cards in quarantine.'
-        : result ? 'No groups match these filters.' : 'Scan the local library to review matches.', 'dm-empty'));
+    if (!results.length) results.push(add('p', view === 'quarantine' ? t("ui.no-cards-in-quarantine")
+        : result ? t("ui.no-groups-match-these-filters") : t("ui.scan-the-local-library-to-review-matches"), 'dm-empty'));
     $('List').replaceChildren(...results);
     renderButtons();
 }
@@ -386,7 +390,7 @@ function updateSelected() {
     const inside = filtered.reduce((total, item) => total + Number(selected.has(selectionKey(item))), 0);
     const outside = selected.size - inside;
     $('Selected').textContent = selected.size
-        ? `${fmt(selected.size)} selected${outside ? ' · ' + fmt(outside) + ' outside filter' : ''}` : '';
+        ? clLocaleText("ui.selected-69958900", { p0: (fmt(selected.size)), p1: (outside ? ' · ' + fmt(outside) + ' outside filter' : '') }) : '';
 }
 
 function checkbox(key, label) {
@@ -410,10 +414,10 @@ function groupRow(group) {
     const names = [...new Set(group.members.slice(0, 2).map(member => member.name))].join(' / ');
     const status = statuses.get(group.id);
     const completed = snapshot ? group.members.filter(member => known(snapshot.doc, member.avatar)).length : 0;
-    const description = `${categories[group.category]} · ${fmt(group.members.length)} cards · ${fmt(group.matches)} matches`;
+    const description = `${t('duplicate.categories.' + group.category)} · ${fmt(group.members.length)} cards · ${fmt(group.matches)} matches`;
     const state = manualReview.has(group.id) ? 'Needs manual review' : stateLabels[status];
-    body.append(add('h3', names), add('p', description), add('span', state + (completed ? ` · ${fmt(completed)} quarantined` : ''), 'dm-status'));
-    const open = button('Review group', () => openGroup(group), 'secondary small');
+    body.append(add('h3', names), add('p', description), add('span', state + (completed ? (" " + clLocaleText("ui.quarantined-f9bd52b3", { p0: (fmt(completed)) })) : ''), 'dm-status'));
+    const open = button(t("ui.review-group"), () => openGroup(group), 'secondary small');
     open.disabled = !!scan;
     row.append(checkbox(group.id, 'Select ' + names), body, open);
     return row;
@@ -424,7 +428,7 @@ function cardRow(card) {
     const body = add('div', null, 'dm-row-main');
     body.append(add('h3', card.name), add('p', view === 'quarantine' ? card.avatar : card.issue));
     if (view === 'quarantine' && card.revision && card.revision !== snapshot?.doc.quarantine[card.avatar]) {
-        body.append(add('span', 'Card changed since adding to quarantine', 'dm-status'));
+        body.append(add('span', t("ui.card-changed-since-adding-to-quarantine"), 'dm-status'));
     }
     if (view === 'quarantine') row.append(checkbox(card.avatar, 'Select ' + card.name));
     row.append(body);
@@ -457,17 +461,17 @@ function renderGroup() {
     const suggestion = suggestPrimary(group, snapshot?.doc.rules);
     const explicit = snapshot && chosenPrimary(snapshot.doc, group, selectedPrimary);
     const primary = group.members.find(row => row.avatar === explicit) || suggestion.row;
-    const heading = title(categories[group.category]);
-    const back = button('Back to matches', () => { comparison?.abort(); pane('Main'); });
+    const heading = title(t('duplicate.categories.' + group.category));
+    const back = button(t("ui.back-to-matches"), () => { comparison?.abort(); pane('Main'); });
     const evidence = add('ul', null, 'dm-evidence');
     evidence.append(...group.evidence.map(reason => add('li', reason)));
     const primaryPanel = add('section', null, 'dm-primary');
-    const label = explicit ? 'Chosen primary' : 'Suggested primary';
+    const label = explicit ? t("ui.chosen-primary") : t("ui.suggested-primary");
     primaryPanel.append(add('h4', label + ' · ' + primary.name));
-    primaryPanel.append(add('p', explicit ? 'The choice is saved when you confirm this group or add its copies to quarantine.' : suggestion.reasons.join(' · ')));
-    if (suggestion.conflicts.length) primaryPanel.append(add('p', 'Manual review · ' + suggestion.conflicts.join(' · '), 'dm-status'));
+    primaryPanel.append(add('p', explicit ? t("ui.the-choice-is-saved-when-you-confirm") : suggestion.reasons.join(' · ')));
+    if (suggestion.conflicts.length) primaryPanel.append(add('p', (clLocaleText("ui.manual-review-c52850af") + " ") + suggestion.conflicts.join(' · '), 'dm-status'));
     const control = add('div', null, 'dm-toolbar');
-    const toggle = button(selected.has(group.id) ? 'Deselect group' : 'Select group', () => {
+    const toggle = button(selected.has(group.id) ? t("ui.deselect-group") : t("ui.select-group"), () => {
         if (selected.has(group.id)) selected.delete(group.id);
         else selected.add(group.id);
         render();
@@ -484,24 +488,24 @@ function renderGroup() {
         if (item.version) facts.push('Version ' + item.version);
         if (item.tokens != null) facts.push('~' + fmt(item.tokens) + ' tokens');
         if (item.avatar === primary.avatar) facts.push(label);
-        else if (item.revision && item.revision === primary.revision) facts.push(categories.png);
-        else if (item.cardHash && item.cardHash === primary.cardHash) facts.push(categories.json);
-        else if (item.definition && item.definition === primary.definition) facts.push(categories.definition);
+        else if (item.revision && item.revision === primary.revision) facts.push(t('duplicate.categories.png'));
+        else if (item.cardHash && item.cardHash === primary.cardHash) facts.push(t('duplicate.categories.json'));
+        else if (item.definition && item.definition === primary.definition) facts.push(t('duplicate.categories.definition'));
         if (snapshot && known(snapshot.doc, item.avatar)) facts.push('Quarantined');
         body.append(add('h4', item.name), add('p', facts.join(' · ')));
         row.append(body);
         if (item.avatar !== primary.avatar) {
             const controls = add('div', null, 'dm-toolbar');
-            const makePrimary = button('Make primary', () => {
+            const makePrimary = button(t("ui.make-primary"), () => {
                 selectedPrimary.set(group.id, item.avatar);
                 activePair = null;
                 renderGroup();
             }, 'secondary small');
             makePrimary.disabled = !snapshot || stale || known(snapshot.doc, item.avatar);
-            controls.append(button('Compare', () => compare(primary, item, true), 'secondary small'), makePrimary);
+            controls.append(button(t("ui.compare"), () => compare(primary, item, true), 'secondary small'), makePrimary);
             row.append(controls);
         } else if (!explicit) {
-            const chooseSuggested = button('Choose as primary', () => {
+            const chooseSuggested = button(t("ui.choose-as-primary"), () => {
                 selectedPrimary.set(group.id, item.avatar);
                 renderGroup();
             }, 'secondary small');
@@ -511,8 +515,8 @@ function renderGroup() {
         list.append(row);
     }
     const pager = add('div', null, 'dm-toolbar dm-paging');
-    const prev = button('Previous cards', () => { memberPage--; renderGroup(); });
-    const next = button('Next cards', () => { memberPage++; renderGroup(); });
+    const prev = button(t("ui.previous-cards"), () => { memberPage--; renderGroup(); });
+    const next = button(t("ui.next-cards"), () => { memberPage++; renderGroup(); });
     prev.disabled = memberPage === 0;
     next.disabled = memberPage + 1 === maxPages;
     if (maxPages > 1) pager.append(prev, add('span', `${memberPage + 1} / ${maxPages}`), next);
@@ -527,7 +531,7 @@ async function compare(left, right, reveal = false) {
     const owner = comparison = new AbortController();
     activePair = [left, right];
     const target = $('Comparison');
-    target.replaceChildren(add('p', 'Reading the selected cards…'));
+    target.replaceChildren(add('p', t("ui.reading-the-selected-cards")));
     if (reveal) target.scrollIntoView({ block:'nearest' });
     try {
         const pair = await Promise.all([left, right].map(row => readReviewCard(row, owner.signal)));
@@ -535,15 +539,15 @@ async function compare(left, right, reveal = false) {
         if (pair[0].fileHash !== left.revision || pair[1].fileHash !== right.revision) {
             stale = true;
             renderButtons();
-            throw new Error('A card changed since scanning. Rescan the library before applying a batch.');
+            throw new Error(t("ui.a-card-changed-since-scanning-rescan-the"));
         }
-        if (pair.some(item => !item.card)) throw new Error('Definition data is unavailable for this comparison.');
+        if (pair.some(item => !item.card)) throw new Error(t("ui.definition-data-is-unavailable-for-this-comparison"));
         const labels = { left:'Primary', right:'Other card' };
         const primary = pair[0].card, other = { fields:publicCardFields(pair[1].card.data || pair[1].card, {}, { complete:true }) };
         const differences = comparisonRows(primary, other);
         const note = card => card.data?.extensions?.depth_prompt ?? card.data?.depth_prompt ?? null;
         const local = note(primary), remote = note(pair[1].card);
-        differences.push({ key:'depth_prompt', label:'Character note', local, online:remote, different:canonicalJson(local) !== canonicalJson(remote) });
+        differences.push({ key:'depth_prompt', label:t("ui.character-note"), local, online:remote, different:canonicalJson(local) !== canonicalJson(remote) });
         const only = add('input');
         only.type = 'checkbox';
         only.checked = true;
@@ -552,7 +556,7 @@ async function compare(left, right, reveal = false) {
         const fields = add('div'), tokenView = add('details');
         const update = exact => {
             const expanded = tokenView.open;
-            tokenView.replaceChildren(add('summary', 'Token counts'));
+            tokenView.replaceChildren(add('summary', t("ui.token-counts")));
             renderTokens(tokenView, compareTokens(primary, other, undefined, exact), labels);
             tokenView.open = expanded;
         };
@@ -604,30 +608,30 @@ async function startPreview() {
 
 function showPlan(plan, action) {
     preview = { plan, action };
-    const info = add('p', `${fmt(plan.groups)} groups · ${fmt(plan.affected.length)} affected cards`, 'dm-totals');
-    const revision = add('p', `${fmt(plan.cards.length)} card revisions will be checked before saving.`);
+    const info = add('p', clLocaleText("ui.groups-affected-cards-3dbc5f79", { p0: (fmt(plan.groups)), p1: (fmt(plan.affected.length)) }), 'dm-totals');
+    const revision = add('p', clLocaleText("ui.card-revisions-will-be-checked-before-d93a2b2f", { p0: (fmt(plan.cards.length)) }));
     const buttons = add('div', null, 'dm-toolbar');
-    const ok = button('Apply batch', () => {
+    const ok = button(t("ui.apply-batch"), () => {
         if (preview?.plan === plan) void apply(plan, action);
     }, 'primary');
     ok.disabled = !plan.changes;
-    buttons.append(ok, button('Back to review', () => { preview = null; pane('Main'); }));
+    buttons.append(ok, button(t("ui.back-to-review"), () => { preview = null; pane('Main'); }));
     const content = $('Plan');
-    content.replaceChildren(title(actions[action]), info, revision, buttons);
+    content.replaceChildren(title(t(actionKey(action))), info, revision, buttons);
     if (plan.skipped.length) {
         const reasons = new Map();
         for (const skip of plan.skipped) reasons.set(skip.reason, (reasons.get(skip.reason) || 0) + 1);
         const list = add('ul');
         list.append(...[...reasons].slice(0, 12).map(([reason, total]) => add('li', fmt(total) + ' · ' + reason)));
-        content.append(add('p', fmt(plan.skipped.length) + ' skipped'), list);
+        content.append(add('p', fmt(plan.skipped.length) + (" " + clLocaleText("discovery.job.skipped"))), list);
     }
     if (plan.affected.length) {
         const names = add('ul', null, 'dm-plan-names');
         names.append(...plan.affected.slice(0, 16).map(avatar => add('li', avatar)));
-        if (plan.affected.length > 16) names.append(add('li', fmt(plan.affected.length - 16) + ' more cards'));
+        if (plan.affected.length > 16) names.append(add('li', fmt(plan.affected.length - 16) + (" " + clLocaleText("ui.more-cards-e21dc4b4"))));
         content.append(names);
     }
-    if (action === 'quarantine' || action === 'remove') content.append(add('p', 'This changes membership in the virtual playlist.'));
+    if (action === 'quarantine' || action === 'remove') content.append(add('p', t("ui.this-changes-membership-in-the-virtual-playlist")));
     pane('Plan');
 }
 
@@ -637,7 +641,7 @@ async function apply(plan, action) {
     busy = true;
     $('Plan').inert = true;
     renderButtons();
-    notice('Checking the batch and saving review…');
+    notice(t("ui.checking-the-batch-and-saving-review"));
     try {
         const outcome = await saveReview(CoreAPI, current, plan);
         if (outcome.status === 'saved') {
@@ -646,23 +650,23 @@ async function apply(plan, action) {
                 selected.clear();
                 selectedPrimary.clear();
             }
-            notice(action === 'rules' ? 'Primary card rules saved.'
-                : `Saved · ${fmt(plan.groups)} groups · ${fmt(plan.affected.length)} cards · ${fmt(plan.skipped.length)} skipped · 0 conflicts · 0 failed`);
+            notice(action === 'rules' ? t("ui.primary-card-rules-saved")
+                : clLocaleText("ui.saved-groups-cards-skipped-0-conflicts-2ef9d6e0", { p0: (fmt(plan.groups)), p1: (fmt(plan.affected.length)), p2: (fmt(plan.skipped.length)) }));
         } else if (outcome.status === 'conflict') {
             stale = outcome.cards.length > 0;
             const changes = stale ? fmt(outcome.cards.length) + ' changed cards. Rescan to review current revisions.'
-                : 'The saved review changed. Reload it before creating a new plan.';
+                : t("ui.the-saved-review-changed-reload-it-before");
             if (!stale) { snapshot = null; refreshStatuses(); }
-            notice('0 saved · ' + fmt(plan.skipped.length) + ' skipped · 0 failed · Conflict · ' + changes);
+            notice((clLocaleText("ui.0-saved-e1ec0ce0") + " ") + fmt(plan.skipped.length) + (" " + clLocaleText("ui.skipped-0-failed-conflict-6f3fb56a") + " ") + changes);
         } else {
             if (outcome.status === 'unknown') { snapshot = null; refreshStatuses(); }
             const failure = `0 saved · ${fmt(plan.skipped.length)} skipped · 0 conflicts · Batch failed. `;
-            notice((outcome.status === 'failed' ? failure : 'Batch result unknown. ') + outcome.message);
+            notice((outcome.status === 'failed' ? failure : (clLocaleText("ui.batch-result-unknown-994a9e19") + " ")) + outcome.message);
         }
     } catch (error) {
         snapshot = null;
         refreshStatuses();
-        notice('Batch result could not be verified. Reload saved review. ' + error.message);
+        notice((clLocaleText("ui.batch-result-could-not-be-verified-28968671") + " ") + error.message);
     } finally {
         busy = false;
         $('Plan').inert = false;

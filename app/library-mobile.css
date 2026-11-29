@@ -3565,7 +3565,7 @@ html.cl-mobile .cl-modal-close::before {
     }
 
     html.cl-mobile .edit-tags-preview:empty::before {
-        content: 'No tags';
+        content: var(--cl-label-no-tags, 'No tags');
         color: var(--text-secondary);
         font-size: var(--font-md);
         font-style: italic;
@@ -3733,7 +3733,7 @@ html.cl-mobile .cl-modal-close::before {
     }
 
     html.cl-mobile .tag-editor-sheet-tags:empty::before {
-        content: 'No tags yet, type above to add.';
+        content: var(--cl-label-no-tags-edit, 'No tags yet, type above to add.');
         color: var(--text-secondary);
         font-size: var(--font-md);
         font-style: italic;

@@ -1,3 +1,5 @@
+import { t as clLocaleText } from '../i18n.js';
+import { bindText, t } from '../i18n.js';
 import { createDiscoveryAdapters, discoveryAvatar } from './discovery-adapters.js';
 import { DiscoverySearch, DISCOVERY_LIMIT, withDiscoveryDeadline } from './discovery-search.js';
 import { DiscoveryImportQueue } from './discovery-import-queue.js';
@@ -11,9 +13,9 @@ const tagsFrom = value => [...new Set(value.split(',').map(tag => tag.trim()).fi
 const keyOf = row => row.provider + ':' + row.id;
 const controls = { spicychat:'spicyImport', chartavern:'ctImportBtn', botbooru:'botbooruDownloadBtn' };
 const fields = {
-    name:'Name', author:'Author', tags:'Tags', visibility:'Definition visibility', version:'Card version',
-    summary:'Listing or creator notes', definition:'Definition', personality:'Personality', scenario:'Scenario',
-    greeting:'First message', alternates:'Alternate greetings', examples:'Example dialogue',
+    name:"collection.field.name", author:"collection.field.creator", tags:"ui.tags", visibility:"ui.definition-visibility-1907ba50", version:"smart.field.character_version",
+    summary:"ui.listing-or-creator-notes-3da6aa6d", definition:"ui.definition-0719f35f", personality:"smart.field.personality", scenario:"smart.field.scenario",
+    greeting:"ui.first-message-50a68ffe", alternates:"smart.field.alternate_greetings", examples:"ui.example-dialogue-cdcef46e",
 };
 const textFields = new Set(['summary','definition','personality','scenario','greeting','alternates','examples']);
 
@@ -32,15 +34,15 @@ function button(label, action, disabled = false, focusKey = label) {
     return node;
 }
 function describeError(message, status) {
-    if (status === 429) return 'Rate limited (HTTP 429)';
-    if (status === 401 || status === 403) return 'Public request denied (HTTP ' + status + ')';
-    if (status >= 400) return 'Request failed (HTTP ' + status + ')';
-    return message || 'Request failed';
+    if (status === 429) return t('discovery.error.rate-limit');
+    if (status === 401 || status === 403) return t('discovery.error.denied', { status:String(status) });
+    if (status >= 400) return t('discovery.error.failed-http', { status:String(status) });
+    return message || t('discovery.error.failed');
 }
 
 export class DiscoveryView {
     id = 'discovery';
-    name = 'Universal Discovery';
+    get name() { return t('ui.universal-discovery'); }
     icon = 'fa-solid fa-compass';
     windows = new Map();
     picks = new Map();
@@ -60,13 +62,18 @@ export class DiscoveryView {
             onChange: () => { this.paintQueue(); this.paintResults(); },
         });
         this.updateLibrary = () => { this.indexLibrary(); this.paintResults(); };
+        this.updateLanguage = () => {
+            this.localizedControls.forEach(update => update());
+            this.paintQueue();
+            this.paintResults();
+        };
         this.updateBookmarks = () => { this.savedReady = true; this.savedError = ''; this.paintResults(); };
     }
 
     get browseView() { return this; }
     getSearchModes() { return ['character']; }
-    getSearchPlaceholder() { return 'Search selected catalogs'; }
-    getSearchModeLabel() { return 'Character'; }
+    getSearchPlaceholder() { return t("ui.search-selected-catalogs-f384398d"); }
+    getSearchModeLabel() { return t('ui.character-3dbc743c'); }
     getSearchInputId() { return 'discoveryQuery'; }
     performSearch(_mode, query) {
         this.panel.querySelector('#discoveryQuery').value = query;
@@ -84,11 +91,11 @@ export class DiscoveryView {
         this.active = true;
         if (!this.panel) this.build();
         container.querySelector('#discoveryMount').append(this.panel);
+        document.addEventListener('cl:languagechange', this.updateLanguage);
         document.addEventListener('cl-characters-loaded', this.updateLibrary);
         window.addEventListener('cl-bookmarks-changed', this.updateBookmarks);
         this.indexLibrary();
-        this.paintResults();
-        this.paintQueue();
+        this.updateLanguage();
         void this.readBookmarks();
     }
 
@@ -101,6 +108,7 @@ export class DiscoveryView {
         this.compareController?.abort();
         if (this.compareDialog?.open) this.compareDialog.close();
         clearTimeout(this.wake);
+        document.removeEventListener('cl:languagechange', this.updateLanguage);
         document.removeEventListener('cl-characters-loaded', this.updateLibrary);
         this.localCompareController?.abort();
         window.removeEventListener('cl-bookmarks-changed', this.updateBookmarks);
@@ -118,30 +126,30 @@ export class DiscoveryView {
     build() {
         this.panel = el('section', null, 'cl-discovery');
         this.panel.innerHTML = `
-            <header class="cl-discovery-heading"><h2>Universal Discovery</h2>
-            <p>Search public catalogs. Your library stays on this device.</p>
-            <div><button type="button" class="action-btn secondary" data-finder-toggle aria-expanded="false" aria-controls="characterFinder">AI Character Finder</button></div></header>
+            <header class="cl-discovery-heading"><h2 data-cl-i18n-text="ui.universal-discovery">Universal Discovery</h2>
+            <p data-cl-i18n-text="ui.search-public-catalogs-your-library-stays-on">Search public catalogs. Your library stays on this device.</p>
+            <div><button data-cl-i18n-text="ui.ai-character-finder" type="button" class="action-btn secondary" data-finder-toggle aria-expanded="false" aria-controls="characterFinder">AI Character Finder</button></div></header>
             <form class="cl-discovery-form">
                 <div class="cl-discovery-query">
-                    <label class="cl-discovery-field">Search characters
-                        <input class="glass-input" id="discoveryQuery" name="query" type="search" maxlength="140" autocomplete="off" placeholder="Name, theme or keyword">
+                    <label data-cl-i18n-text="ui.search-characters-2" class="cl-discovery-field">Search characters
+                        <input data-cl-i18n-placeholder="ui.name-theme-or-keyword" class="glass-input" id="discoveryQuery" name="query" type="search" maxlength="140" autocomplete="off" placeholder="Name, theme or keyword">
                     </label>
-                    <button type="submit" class="action-btn primary">Search</button>
-                    <button type="button" class="action-btn secondary" data-cancel-search>Cancel</button>
+                    <button data-cl-i18n-text="ui.search" type="submit" class="action-btn primary">Search</button>
+                    <button data-cl-i18n-text="ui.cancel" type="button" class="action-btn secondary" data-cancel-search>Cancel</button>
                 </div>
-                <fieldset class="cl-discovery-sources"><legend>Catalogs</legend></fieldset>
+                <fieldset class="cl-discovery-sources"><legend data-cl-i18n-text="ui.catalogs">Catalogs</legend></fieldset>
                 <details class="cl-discovery-filters">
-                    <summary>Filters and sorting</summary>
+                    <summary data-cl-i18n-text="ui.filters-and-sorting">Filters and sorting</summary>
                     <div class="cl-discovery-common">
-                        <label class="cl-discovery-field">Tags, comma separated
+                        <label data-cl-i18n-text="ui.tags-comma-separated" class="cl-discovery-field">Tags, comma separated
                             <input class="glass-input" name="tags" maxlength="320">
                         </label>
-                        <label class="cl-discovery-field">Author name (loaded results)
+                        <label data-cl-i18n-text="ui.author-name-loaded-results" class="cl-discovery-field">Author name (loaded results)
                             <input class="glass-input" name="author" maxlength="100">
                         </label>
-                        <label><input name="hideOwned" type="checkbox"> Hide exact library matches</label>
-                        <label><input name="mature" type="checkbox"> Allow mature listings where supported</label>
-                        <label><input name="publicOnly" type="checkbox"> Require a public definition</label>
+                        <label data-cl-i18n-text="ui.hide-exact-library-matches"><input name="hideOwned" type="checkbox"> Hide exact library matches</label>
+                        <label data-cl-i18n-text="ui.allow-mature-listings-where-supported"><input name="mature" type="checkbox"> Allow mature listings where supported</label>
+                        <label data-cl-i18n-text="ui.require-a-public-definition"><input name="publicOnly" type="checkbox"> Require a public definition</label>
                     </div>
                     <div class="cl-discovery-source-filters"></div>
                 </details>
@@ -150,8 +158,8 @@ export class DiscoveryView {
             <div class="cl-discovery-compare-bar"></div>
             <div class="cl-discovery-results"></div>
             <details class="cl-discovery-queue" id="discoveryImportQueue" open>
-                <summary>Import queue <span data-queue-count></span></summary>
-                <p>Jobs run in order in this tab. Leaving Discovery pauses remaining jobs.</p>
+                <summary data-cl-i18n-text="ui.import-queue">Import queue <span data-queue-count></span></summary>
+                <p data-cl-i18n-text="ui.jobs-run-in-order-in-this-tab">Jobs run in order in this tab. Leaving Discovery pauses remaining jobs.</p>
                 <div class="cl-discovery-actions" data-queue-actions></div><ol data-queue-jobs></ol>
                 <p data-queue-status aria-live="polite"></p>
             </details>`;
@@ -162,6 +170,7 @@ export class DiscoveryView {
         this.results = this.panel.querySelector('.cl-discovery-results');
         this.compareBar = this.panel.querySelector('.cl-discovery-compare-bar');
         this.queueEl = this.panel.querySelector('.cl-discovery-queue');
+        this.localizedControls = [];
         this.sourceControls();
         this.form.addEventListener('submit', event => { event.preventDefault(); this.submit(); });
         this.form.addEventListener('input', event => {
@@ -185,23 +194,27 @@ export class DiscoveryView {
             choice.type = 'checkbox';
             choice.value = source.id;
             choice.checked = !disabled.includes(source.id);
-            label.append(choice, ' ' + source.name + (source.provider.beta ? ' (experimental)' : ''));
+            label.append(choice, ' ' + source.name);
+            if (source.provider.beta) label.append(' ', bindText(el('span'), 'finder.experimental'));
             this.form.querySelector('.cl-discovery-sources').append(label);
             const section = el('fieldset', null, 'cl-discovery-source-filter');
-            section.append(el('legend', source.name), el('small', 'Tags: ' + source.tagsHelp + '.'));
-            if (!source.globalMature) section.append(el('small', 'Public search is SFW only.'));
-            if (!source.publicFilter) section.append(el('small', 'No public-definition search filter.'));
+            const tagsHelp = el('small');
+            this.localizedControls.push(() => { tagsHelp.textContent = t("ui.tags-2") + source.tagsHelp + '.'; });
+            section.append(el('legend', source.name), tagsHelp);
+            if (!source.globalMature) section.append(bindText(el('small'), "ui.public-search-is-sfw-only"));
+            if (!source.publicFilter) section.append(bindText(el('small'), "ui.no-public-definition-search-filter"));
             const sort = el('select', null, 'glass-select');
             sort.name = source.id + '-sort';
-            for (const [key, title] of Object.entries(source.sorts)) {
-                const option = el('option', title);
+            for (const key of Object.keys(source.sorts)) {
+                const option = el('option');
                 option.value = key;
+                this.localizedControls.push(() => { option.textContent = source.sorts[key]; });
                 sort.append(option);
             }
-            const sortLabel = el('label', 'Sort', 'cl-discovery-field');
-            sortLabel.append(sort);
+            const sortLabel = el('label', null, 'cl-discovery-field');
+            sortLabel.append(bindText(el('span'), "ui.sort"), sort);
             section.append(sortLabel);
-            for (const [key, title] of Object.entries(source.options)) {
+            for (const key of Object.keys(source.options)) {
                 const input = el('input');
                 input.name = source.id + '-' + key;
                 input.type = key === 'minimumTokens' ? 'number' : key === 'excludeTags' ? 'text' : 'checkbox';
@@ -209,9 +222,12 @@ export class DiscoveryView {
                 input.min = '1';
                 input.max = '100000';
                 input.maxLength = 320;
-                const field = el('label', input.type === 'checkbox' ? null : title, input.type === 'checkbox' ? null : 'cl-discovery-field');
-                field.append(input);
-                if (input.type === 'checkbox') field.append(' ' + title);
+                const checkbox = input.type === 'checkbox';
+                const field = el('label', null, checkbox ? null : 'cl-discovery-field');
+                const caption = document.createTextNode('');
+                this.localizedControls.push(() => { caption.data = (checkbox ? ' ' : '') + source.options[key]; });
+                if (checkbox) field.append(input, caption);
+                else field.append(caption, input);
                 section.append(field);
             }
             this.panel.querySelector('.cl-discovery-source-filters').append(section);
@@ -227,11 +243,11 @@ export class DiscoveryView {
         const publicOnly = data.has('publicOnly');
         const mature = data.has('mature');
         const invalid = tags => tags.length > 12 || tags.some(tag => tag.length > 80 || /^-/.test(tag));
-        this.notice = '';
+        this.notice = null;
         this.skipped = [];
         this.matureLimited = false;
         if (invalid(tags)) {
-            this.notice = 'Enter up to 12 tags of at most 80 characters. Use the source’s exclusion field for negative tags.';
+            this.notice = { key: "ui.enter-up-to-12-tags-of-ec898c3f" };
             return this.paintResults();
         }
         for (const id of chosen) {
@@ -242,7 +258,7 @@ export class DiscoveryView {
             }
             const excludeTags = tagsFrom(data.get(id + '-excludeTags') || '');
             if (invalid(excludeTags) || excludeTags.some(tag => tags.includes(tag))) {
-                this.notice = 'Check excluded tags for ' + source.name + '. Use up to 12 tags that are not also included.';
+                this.notice = { key: "ui.check-excluded-tags-for-use-up-8f780670", values: { p0: source.name } };
                 return this.paintResults();
             }
             filters[id] = {
@@ -259,7 +275,7 @@ export class DiscoveryView {
         this.edited = false;
         this.windows.clear();
         this.indexLibrary();
-        if (!chosen.length) this.notice = 'Select at least one catalog.';
+        if (!chosen.length) this.notice = { key: "ui.select-at-least-one-catalog" };
         this.search.search({ sources, query: data.get('query').trim(), filters });
     }
 
@@ -283,17 +299,17 @@ export class DiscoveryView {
         const focused = this.panel.contains(document.activeElement) ? document.activeElement.dataset.discoveryFocus : null;
         const states = this.search.snapshot();
         this.panel.querySelector('[data-cancel-search]').disabled = !states.some(s => ['loading','queued'].includes(s.status));
-        const messages = [this.notice, this.edited ? 'Search again to apply your changes.' : ''];
-        if (this.skipped?.length) messages.push('Skipped: ' + this.skipped.join(', ') + ' cannot search by public definition.');
-        if (this.matureLimited) messages.push('Botbooru remains SFW in public search.');
-        if (!states.length && !messages.some(Boolean)) messages.push('Select catalogs and press Search.');
-        if (this.savedError) messages.push('Saved for Later is unavailable. Use Retry saved list below.');
+        const messages = [this.notice && t(this.notice.key, this.notice.values), this.edited ? t("ui.search-again-to-apply-your-changes-50a0effa") : ''];
+        if (this.skipped?.length) messages.push(t("ui.skipped-cannot-search-by-public-definition-0b06990b", { p0: this.skipped.join(", ") }));
+        if (this.matureLimited) messages.push(t("ui.botbooru-remains-sfw-in-public-search-e2e1e219"));
+        if (!states.length && !messages.some(Boolean)) messages.push(t("ui.select-catalogs-and-press-search-2e7540c3"));
+        if (this.savedError) messages.push(t("ui.saved-for-later-is-unavailable-use-cfb0afc4"));
         this.note.textContent = messages.filter(Boolean).join(' ');
         const author = this.form.elements.author.value.trim().toLocaleLowerCase();
         const hide = this.form.elements.hideOwned.checked;
         const bookmarks = new Set(getCachedBookmarks().map(keyOf));
         const groups = document.createDocumentFragment();
-        if (this.savedError) groups.append(button('Retry saved list', () => this.readBookmarks()));
+        if (this.savedError) groups.append(button(t("ui.retry-saved-list"), () => this.readBookmarks()));
         for (const state of states) groups.append(this.group(state, { author, hide, bookmarks }));
         this.results.replaceChildren(groups);
         this.finder?.paintResults(bookmarks);
@@ -312,16 +328,16 @@ export class DiscoveryView {
         const index = Math.min(this.windows.get(source.id) || 0, Math.max(0, Math.ceil(items.length / WINDOW_SIZE) - 1));
         const start = index * WINDOW_SIZE;
         const end = Math.min(start + WINDOW_SIZE, items.length);
-        const count = items.length ? `${start + 1}–${end} of ${items.length} shown · ${state.items.length} loaded` : `${state.items.length} loaded`;
+        const count = items.length ? t("ui.of-shown-loaded-b5c769ec", { p0: start + 1, p1: end, p2: items.length, p3: state.items.length }) : t("ui.loaded-f4c4ba7f", { p0: state.items.length });
         header.append(el('span', count, 'cl-discovery-count'));
         group.append(header);
-        let status = { loading:'Searching…', queued:'Waiting to search…', cancelled:'Search cancelled.' }[state.status] || '';
+        let status = { loading:t("ui.searching-aca9c73a"), queued:t("ui.waiting-to-search-91726b02"), cancelled:t("ui.search-cancelled-4c9e23e0") }[state.status] || '';
         if (state.status === 'error') {
             status = describeError(state.error, state.statusCode);
-            if (state.retryAt > Date.now()) status += '. Retry after ' + new Date(state.retryAt).toLocaleTimeString();
-        } else if (!status && !state.items.length) status = 'No results.';
-        else if (!status && !items.length) status = 'No loaded results match the local filters.';
-        if (state.capped) status += ` Search limit reached (up to ${DISCOVERY_LIMIT} results). Refine your query for more.`;
+            if (state.retryAt > Date.now()) status += t("ui.retry-after-16c15bb0", { p0: new Date(state.retryAt).toLocaleTimeString(document.documentElement.lang) });
+        } else if (!status && !state.items.length) status = t("ui.no-results-5428b36d");
+        else if (!status && !items.length) status = t("ui.no-loaded-results-match-the-local-10c50fb9");
+        if (state.capped) status += ' ' + t("ui.search-limit-reached-up-to-results-01c4b8d3", { p0: DISCOVERY_LIMIT });
         if (status) {
             const line = el('p', status.trim(), 'cl-discovery-source-status');
             line.setAttribute('role', 'status');
@@ -331,10 +347,10 @@ export class DiscoveryView {
         for (const item of items.slice(start, end)) grid.append(this.card(item, source, bookmarks.has(keyOf(item))));
         group.append(grid);
         const pagination = el('div', null, 'cl-discovery-actions');
-        if (index > 0) pagination.append(button('Previous loaded', () => this.showWindow(source.id, index - 1), false, source.id + '-prev'));
-        if (end < items.length) pagination.append(button('Next loaded', () => this.showWindow(source.id, index + 1), false, source.id + '-next'));
-        if (state.status === 'error' && !this.edited) pagination.append(button('Retry source', () => this.search.retry(source.id), state.retryAt > Date.now(), source.id + '-retry'));
-        if (state.hasMore && state.status === 'ready' && !this.edited) pagination.append(button('Load next page', () => {
+        if (index > 0) pagination.append(button(t("ui.previous-loaded"), () => this.showWindow(source.id, index - 1), false, source.id + '-prev'));
+        if (end < items.length) pagination.append(button(t("ui.next-loaded"), () => this.showWindow(source.id, index + 1), false, source.id + '-next'));
+        if (state.status === 'error' && !this.edited) pagination.append(button(t("ui.retry-source"), () => this.search.retry(source.id), state.retryAt > Date.now(), source.id + '-retry'));
+        if (state.hasMore && state.status === 'ready' && !this.edited) pagination.append(button(t("ui.load-next-page"), () => {
             if (end === items.length && end > 0 && end % WINDOW_SIZE === 0) this.windows.set(source.id, index + 1);
             this.search.loadMore(source.id);
         }, false, source.id + '-more'));
@@ -357,33 +373,33 @@ export class DiscoveryView {
         card.dataset.result = item.id;
         const key = keyOf(item);
         const owned = this.isOwned(item);
-        card.append(el('h4', item.name || 'Unnamed character'));
-        card.append(el('p', item.author ? 'by ' + item.author : 'Author unknown', 'cl-discovery-author'));
+        card.append(el('h4', item.name || t("ui.unnamed-character")));
+        card.append(el('p', item.author ? (clLocaleText("ui.by-0d5228c8") + " ") + item.author : t("ui.author-unknown"), 'cl-discovery-author'));
         const possible = item.author && source.provider.browseView?.isCharPossibleMatch(item.name, item.author);
-        const badge = owned ? 'In library' : possible ? 'Possible match' : '';
-        const definition = item.publicDefinition === true ? 'Public definition' : item.publicDefinition === false ? 'Hidden definition' : 'Definition status unknown';
-        card.append(el('p', [badge, saved ? 'Saved' : '', definition].filter(Boolean).join(' · '), 'cl-discovery-badges'));
+        const badge = owned ? t("ui.in-library") : possible ? t("smart.match.possible") : '';
+        const definition = item.publicDefinition === true ? t("ui.public-definition") : item.publicDefinition === false ? t("ui.hidden-definition") : t("ui.definition-status-unknown");
+        card.append(el('p', [badge, saved ? t('ui.saved') : '', definition].filter(Boolean).join(' · '), 'cl-discovery-badges'));
         if (item.intro) card.append(el('p', String(item.intro).slice(0, 220), 'cl-discovery-intro'));
         if (item.tags?.length) card.append(el('p', item.tags.slice(0, 6).join(' · '), 'cl-discovery-tags'));
         const actions = el('div', null, 'cl-discovery-actions');
-        actions.append(button('Preview', () => this.preview(item), !source.canPreview, key + '-preview'));
-        const bookmark = button(saved ? 'Saved ★' : 'Save ☆', async () => {
+        actions.append(button(t("ui.preview"), () => this.preview(item), !source.canPreview, key + '-preview'));
+        const bookmark = button(saved ? t("ui.saved") : t("ui.save-2"), async () => {
             bookmark.disabled = true;
             try { await toggleBookmark(item, !saved); }
             catch (error) { this.api.showToast(error.message, 'error'); }
             finally { bookmark.disabled = !this.savedReady; this.restoreFocus(key + '-save'); }
         }, !this.savedReady, key + '-save');
         bookmark.setAttribute('aria-pressed', String(saved));
-        bookmark.setAttribute('aria-label', saved ? 'Remove from Saved for Later' : 'Save for Later');
+        bookmark.setAttribute('aria-label', saved ? t("ui.remove-from-saved-for-later") : t("ui.save-for-later"));
         actions.append(bookmark);
         const pick = this.picks.get(item.provider);
         const selected = pick && keyOf(pick) === key;
-        const compare = button(selected ? 'Selected' : 'Compare +', () => this.selectComparison(item), false, key + '-compare');
+        const compare = button(selected ? t("ui.selected") : t("ui.compare-2"), () => this.selectComparison(item), false, key + '-compare');
         compare.setAttribute('aria-pressed', String(!!selected));
-        actions.append(compare, button('Compare with local', event => this.compareLocal(item, event.currentTarget),
+        actions.append(compare, button(t("ui.compare-with-local"), event => this.compareLocal(item, event.currentTarget),
             false, key + '-compare-local'));
         const queued = this.queue.jobs.some(job => job.key === key);
-        actions.append(button(queued ? 'In queue' : 'Queue import', () => this.addToQueue(item),
+        actions.append(button(queued ? t("ui.in-queue") : t("ui.queue-import"), () => this.addToQueue(item),
             owned || queued || !source.canImport || item.importable === false, key + '-queue'));
         card.append(actions);
         return card;
@@ -391,7 +407,7 @@ export class DiscoveryView {
 
     addToQueue(item) {
         const added = this.queue.add(item);
-        if (!added) this.api.showToast('The queue is full or already contains this job.', 'warning');
+        if (!added) this.api.showToast(t("ui.the-queue-is-full-or-already-contains"), 'warning');
         return added;
     }
 
@@ -399,18 +415,18 @@ export class DiscoveryView {
         const current = this.picks.get(item.provider);
         if (current && keyOf(current) === keyOf(item)) this.picks.delete(item.provider);
         else if (this.picks.has(item.provider) || this.picks.size < 2) this.picks.set(item.provider, item);
-        else this.api.showToast('Remove a selection to compare a different source.', 'info');
+        else this.api.showToast(t("ui.remove-a-selection-to-compare-a-different"), 'info');
         this.paintResults();
     }
 
     paintCompareBar() {
         const bar = this.compareBar;
-        bar.replaceChildren(el('span', 'Compare two cards from different catalogs.'));
+        bar.replaceChildren(el('span', t('discovery.queue.compare')));
         for (const item of this.picks.values()) {
             bar.append(button(this.byId.get(item.provider).name + ': ' + item.name + ' ×', () => this.selectComparison(item), false, keyOf(item) + '-remove'));
         }
-        if (this.picks.size) bar.append(button('Compare selected', () => this.compare(), this.picks.size !== 2));
-        if (this.queue.jobs.length) bar.append(button('Import queue (' + this.queue.jobs.length + ')', () => {
+        if (this.picks.size) bar.append(button(t("ui.compare-selected"), () => this.compare(), this.picks.size !== 2));
+        if (this.queue.jobs.length) bar.append(button(clLocaleText("ui.import-queue-914e4c3b") + this.queue.jobs.length + ')', () => {
             this.queueEl.open = true;
             const summary = this.queueEl.querySelector('summary');
             summary.focus();
@@ -423,9 +439,9 @@ export class DiscoveryView {
         if (picks.length !== 2 || this.compareDialog?.open) return;
         const dialog = this.compareDialog ??= el('dialog', null, 'cl-discovery-dialog');
         document.body.append(dialog);
-        const close = button('Close', () => dialog.close());
+        const close = button(t("ui.close"), () => dialog.close());
         const content = el('div', null, 'cl-discovery-diff');
-        const heading = el('h2', 'Compare public cards');
+        const heading = el('h2', t("ui.compare-public-cards"));
         heading.id = 'discoveryCompareHeading';
         dialog.setAttribute('aria-labelledby', heading.id);
         const title = el('header', null, 'cl-discovery-group-header');
@@ -435,7 +451,7 @@ export class DiscoveryView {
         this.compareController = controller;
         dialog.addEventListener('close', () => controller.abort(), { once: true });
         dialog.showModal();
-        content.append(el('p', 'Loading public details…'));
+        content.append(el('p', t("ui.loading-public-details")));
         const results = await Promise.allSettled(picks.map(item => {
             const request = new AbortController();
             const abort = () => request.abort();
@@ -455,7 +471,7 @@ export class DiscoveryView {
         for (const [i, item] of picks.entries()) {
             const col = el('div');
             col.append(el('strong', this.byId.get(item.provider).name), el('p', item.name));
-            if (results[i].status === 'rejected') col.append(el('p', 'Public details unavailable. ' + describeError(results[i].reason.message, results[i].reason.status)));
+            if (results[i].status === 'rejected') col.append(el('p', (clLocaleText("ui.public-details-unavailable-00e32b14") + " ") + describeError(results[i].reason.message, results[i].reason.status)));
             headers.append(col);
         }
         content.append(headers);
@@ -464,16 +480,16 @@ export class DiscoveryView {
             const display = [left, right].map(value => Array.isArray(value) ? value.join(field === 'tags' ? ', ' : '\n\n') : value);
             const unknown = left === undefined || right === undefined;
             const same = JSON.stringify(left) === JSON.stringify(right);
-            const comparison = unknown ? 'Unknown on one or both sides' : same ? 'Same' : 'Different';
+            const comparison = unknown ? t("ui.unknown-on-one-or-both-sides-077385dd") : same ? t("ui.same") : t("ui.different-8db94ed3");
             const section = el('section', null, 'cl-discovery-diff-row');
-            section.append(el('h3', label + ' · ' + comparison));
+            section.append(el('h3', t(label) + ' · ' + comparison));
             const columns = el('div', null, 'cl-discovery-diff-cols');
             const diff = !unknown && !same && textFields.has(field) && display.every(value => value.length <= 2000)
                 ? generateSideBySideDiff(display[0], display[1]) : null;
             for (const [i, value] of display.entries()) {
                 const col = el('div');
-                if (textFields.has(field) && value !== undefined) col.append(el('small', `${value.length.toLocaleString()} characters`));
-                const body = el('div', value === undefined ? 'Unknown' : value || 'Absent', 'cl-discovery-field-value');
+                if (textFields.has(field) && value !== undefined) col.append(el('small', clLocaleText("ui.characters-b7c3cf1e", { p0: (value.length.toLocaleString()) })));
+                const body = el('div', value === undefined ? t("ui.unknown") : value || clLocaleText("ui.absent"), 'cl-discovery-field-value');
                 if (diff && value) body.innerHTML = i ? diff.remoteHtml : diff.localHtml;
                 col.append(body);
                 columns.append(col);
@@ -522,10 +538,10 @@ export class DiscoveryView {
         if (!modal) return;
         modal.dataset.discoveryPreview = '';
         const original = modal.querySelector('#' + controls[item.provider]);
-        const add = button('Queue import', () => {
+        const add = button(t("ui.queue-import"), () => {
             if (this.addToQueue(item)) {
                 add.disabled = true;
-                add.textContent = 'In queue';
+                add.textContent = t("ui.in-queue");
             }
         }, this.isOwned(item) || item.importable === false || this.queue.jobs.some(job => job.key === keyOf(item)));
         add.classList.add('cl-discovery-preview-action');
@@ -562,28 +578,28 @@ export class DiscoveryView {
         const focused = this.queueEl.contains(document.activeElement) ? document.activeElement.dataset.discoveryFocus : null;
         const queue = this.queue;
         const remaining = queue.jobs.some(job => job.state === 'queued');
-        this.queueEl.querySelector('[data-queue-count]').textContent = '(' + queue.jobs.length + ')';
+        bindText(this.queueEl.querySelector('[data-queue-count]'), 'discovery.queue.count', { count:queue.jobs.length });
         this.queueEl.querySelector('[data-queue-actions]').replaceChildren(
-            button(queue.paused ? 'Resume queue' : 'Start queue', () => queue.start(), (!queue.paused && queue.running) || !remaining, 'queue-start'),
-            button('Pause', () => queue.pause(), !queue.running || queue.paused),
-            button('Cancel remaining', () => queue.cancelRemaining(), !remaining),
-            button('Clear completed', () => queue.clearFinished(), !queue.jobs.some(job => ['failed','imported','linked','updated','skipped','cancelled'].includes(job.state))),
+            button(queue.paused ? t('discovery.queue.resume') : t('discovery.queue.start'), () => queue.start(), (!queue.paused && queue.running) || !remaining, 'queue-start'),
+            button(t('discovery.queue.pause'), () => queue.pause(), !queue.running || queue.paused),
+            button(t('discovery.queue.cancel'), () => queue.cancelRemaining(), !remaining),
+            button(t('discovery.queue.clear'), () => queue.clearFinished(), !queue.jobs.some(job => ['failed','imported','linked','updated','skipped','cancelled'].includes(job.state))),
         );
         const list = this.queueEl.querySelector('[data-queue-jobs]');
         list.replaceChildren(...queue.jobs.map(job => {
             const line = el('li');
             line.dataset.state = job.state;
             line.append(el('strong', job.item.name), el('span', this.byId.get(job.item.provider).name + ' · ' +
-                (job.state === 'uncertain' ? 'Write could not be confirmed' : job.state)));
+                t('discovery.job.' + job.state)));
             if (job.message) line.append(el('span', job.message));
             if (job.state === 'failed') {
                 const wait = (job.retryAt || 0) > Date.now();
-                line.append(button(wait ? 'Retry after ' + new Date(job.retryAt).toLocaleTimeString() : 'Requeue', () => queue.retry(job), wait, job.key + '-retry'));
+                line.append(button(wait ? (clLocaleText("ui.retry-after-eb02d4f5") + " ") + new Date(job.retryAt).toLocaleTimeString() : t('discovery.queue.retry'), () => queue.retry(job), wait, job.key + '-retry'));
             }
             return line;
         }));
         this.queueEl.querySelector('[data-queue-status]').textContent = queue.running
-            ? (queue.paused ? 'Paused after current job.' : 'Import queue running.') : '';
+            ? (queue.paused ? t('discovery.queue.paused') : t('discovery.queue.running')) : '';
         if (focused && !this.panel.contains(document.activeElement)) this.restoreFocus(focused);
         this.scheduleWake();
     }
@@ -598,7 +614,7 @@ export class DiscoveryView {
 
     async import(item, onWriteStart) {
         this.indexLibrary();
-        if (this.isOwned(item)) return { state:'skipped', message:'Already in your library.' };
+        if (this.isOwned(item)) return { state:'skipped', message:clLocaleText("ui.already-in-your-library-1fcd2dcf") };
         const source = this.byId.get(item.provider);
         let decision;
         const controller = new AbortController();
@@ -613,23 +629,23 @@ export class DiscoveryView {
                     clearTimeout(timer);
                     controller.signal.throwIfAborted();
                     this.indexLibrary();
-                    if (this.isOwned(item)) decision = { state:'skipped', message:'Already linked.' };
+                    if (this.isOwned(item)) decision = { state:'skipped', message:clLocaleText("ui.already-linked-664a1012") };
                     if (!decision) {
                         const metadata = data.extensions?.[item.provider];
                         const online = this.smartCard(item, prepared.publicFields, prepared.avatarUrl, metadata, item.provider === 'chartavern' && !!prepared.publicFields);
                         const found = await this.api.checkCharacterForDuplicatesAsync(online);
                         if (found.length) {
                             const { choice } = await this.api.showPreImportDuplicateWarning(online, found);
-                            if (choice === 'linked') decision = { state:'linked', message:'Source linked to the selected local character.' };
-                            else if (choice === 'updated') decision = { state:'updated', message:'Selected local fields updated.' };
+                            if (choice === 'linked') decision = { state:'linked', message:clLocaleText("ui.source-linked-to-the-selected-local-5bcbf4b7") };
+                            else if (choice === 'updated') decision = { state:'updated', message:clLocaleText("ui.selected-local-fields-updated-f00a6fed") };
                             else if (choice !== 'import') decision = { state:'skipped', message:choice === 'already-linked'
-                                ? 'Already linked.' : 'Duplicate review cancelled.' };
+                                ? clLocaleText("ui.already-linked-664a1012") : t("ui.duplicate-review-cancelled-6d4aed29") };
                         }
                     }
                     if (decision) throw new Error(decision.message);
                     this.indexLibrary();
                     if (this.isOwned(item)) {
-                        decision = { state:'skipped', message:'Already linked.' };
+                        decision = { state:'skipped', message:clLocaleText("ui.already-linked-664a1012") };
                         throw new Error(decision.message);
                     }
                 },
@@ -644,7 +660,7 @@ export class DiscoveryView {
         const added = await this.api.fetchAndAddCharacter(result.fileName, { signal: AbortSignal.timeout(15000) });
         this.invalidateBrowseLookup();
         this.indexLibrary();
-        if (!added || !this.isOwned(item)) return { state:'uncertain', message:'Check the library before importing this card again.' };
+        if (!added || !this.isOwned(item)) return { state:'uncertain', message:clLocaleText("ui.check-the-library-before-importing-this-3de14506") };
         return { state:'imported' };
     }
 }

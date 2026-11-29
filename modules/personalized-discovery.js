@@ -1,3 +1,6 @@
+import { markupText as clLocaleMarkup } from './i18n.js';
+import { t as clLocaleText } from './i18n.js';
+import { t } from './i18n.js';
 
 import CoreAPI from './core-api.js';
 import { indexLibraryForRecommendations } from './recommendation-metadata.js';
@@ -26,58 +29,58 @@ function build() {
         <div id="clPersonalDiscovery" class="cl-modal">
             <section class="cl-modal-content cl-personal" role="dialog" aria-modal="true" aria-labelledby="clPersonalTitle">
                 <header class="cl-personal-header">
-                    <div><h2 id="clPersonalTitle"><i class="fa-solid fa-compass" aria-hidden="true"></i> Discover for You</h2>
-                    <p>Find characters in your library using card metadata and preferences you choose.</p></div>
-                    <button type="button" data-action="close" aria-label="Close Discover for You">×</button>
+                    <div><h2 data-cl-i18n-text="ui.discover-for-you" id="clPersonalTitle"><i class="fa-solid fa-compass" aria-hidden="true"></i> Discover for You</h2>
+                    <p data-cl-i18n-text="ui.find-characters-in-your-library-using-card">Find characters in your library using card metadata and preferences you choose.</p></div>
+                    <button data-cl-i18n-aria-label="ui.close-discover-for-you" type="button" data-action="close" aria-label="Close Discover for You">×</button>
                 </header>
                 <div class="cl-personal-body">
                     <div class="cl-personal-actions">
-                        <button type="button" data-action="refresh">Refresh feed</button>
-                        <button type="button" data-action="ai">AI Recommender</button>
-                        <button type="button" data-action="library">My Library</button>
-                        <button type="button" data-action="saved">Saved for Later</button>
+                        <button data-cl-i18n-text="ui.refresh-feed" type="button" data-action="refresh">Refresh feed</button>
+                        <button data-cl-i18n-text="ui.ai-recommender" type="button" data-action="ai">AI Recommender</button>
+                        <button data-cl-i18n-text="ui.my-library" type="button" data-action="library">My Library</button>
+                        <button data-cl-i18n-text="ui.saved-for-later" type="button" data-action="saved">Saved for Later</button>
                     </div>
                     <form class="cl-personal-search" data-role="search" role="search">
-                        <label>Search your library<input type="search" name="query" maxlength="1000" placeholder="e.g. lighthouse mystery"></label>
-                        <label>Required tags<input name="tags" maxlength="1000" placeholder="Comma-separated"></label>
-                        <label>Authors<input name="authors" maxlength="1000" placeholder="Comma-separated"></label>
-                        <button class="action-btn primary" type="submit">Find locally</button>
+                        <label data-cl-i18n-text="ui.search-your-library">Search your library<input data-cl-i18n-placeholder="ui.e-g-lighthouse-mystery" type="search" name="query" maxlength="1000" placeholder="e.g. lighthouse mystery"></label>
+                        <label data-cl-i18n-text="ui.required-tags">Required tags<input data-cl-i18n-placeholder="ui.comma-separated" name="tags" maxlength="1000" placeholder="Comma-separated"></label>
+                        <label data-cl-i18n-text="ui.authors">Authors<input data-cl-i18n-placeholder="ui.comma-separated" name="authors" maxlength="1000" placeholder="Comma-separated"></label>
+                        <button data-cl-i18n-text="ui.find-locally" class="action-btn primary" type="submit">Find locally</button>
                     </form>
                     <details data-role="prefs">
-                        <summary>Recommendation preferences</summary>
-                        <p>Saved for this SillyTavern profile in this browser. Favorites are optional. More and Less change tag weights. Not interested hides the selected card.</p>
+                        <summary data-cl-i18n-text="ui.recommendation-preferences">Recommendation preferences</summary>
+                        <p data-cl-i18n-text="ui.saved-for-this-sillytavern-profile-in-this">Saved for this SillyTavern profile in this browser. Favorites are optional. More and Less change tag weights. Not interested hides the selected card.</p>
                         <form data-role="preferences">
                             <div class="cl-personal-fields">
-                                <label>Preferred tags<input name="preferred" maxlength="1000"></label>
-                                <label>Excluded tags<input name="excluded" maxlength="1000"></label>
-                                <label>Favorite authors<input name="preferredAuthors" maxlength="1000"></label>
-                                <label>Diversity<input type="range" name="diversity" min="0" max="1" step="0.1"></label>
+                                <label data-cl-i18n-text="ui.preferred-tags">Preferred tags<input name="preferred" maxlength="1000"></label>
+                                <label data-cl-i18n-text="ui.excluded-tags">Excluded tags<input name="excluded" maxlength="1000"></label>
+                                <label data-cl-i18n-text="ui.favorite-authors">Favorite authors<input name="preferredAuthors" maxlength="1000"></label>
+                                <label data-cl-i18n-text="ui.diversity">Diversity<input type="range" name="diversity" min="0" max="1" step="0.1"></label>
                             </div>
-                            <label class="cl-personal-check"><input type="checkbox" name="favorites"> Use my favorites for recommendations</label>
-                            <label>Find a card to use as an example or exclude<input type="search" name="card" maxlength="100"></label>
+                            <label data-cl-i18n-text="ui.use-my-favorites-for-recommendations" class="cl-personal-check"><input type="checkbox" name="favorites"> Use my favorites for recommendations</label>
+                            <label data-cl-i18n-text="ui.find-a-card-to-use-as-an">Find a card to use as an example or exclude<input type="search" name="card" maxlength="100"></label>
                             <div data-role="picker"></div>
                             <div data-role="chosen"></div>
                             <div data-role="feedback"></div>
                             <div class="cl-personal-actions">
-                                <button type="submit" class="action-btn primary">Save preferences</button>
-                                <button type="button" data-action="discard">Discard edits</button>
-                                <button type="button" data-action="clear">Clear feedback</button>
-                                <button type="button" data-action="reset">Reset preferences</button>
+                                <button data-cl-i18n-text="ui.save-preferences" type="submit" class="action-btn primary">Save preferences</button>
+                                <button data-cl-i18n-text="ui.discard-edits" type="button" data-action="discard">Discard edits</button>
+                                <button data-cl-i18n-text="ui.clear-feedback" type="button" data-action="clear">Clear feedback</button>
+                                <button data-cl-i18n-text="ui.reset-preferences" type="button" data-action="reset">Reset preferences</button>
                             </div>
                         </form>
                     </details>
                     <div class="cl-personal-actions">
-                        <button type="button" data-action="undo" disabled>Undo feedback</button>
-                        <button type="button" data-action="playlist" disabled>Save selected to playlist</button>
-                        <button type="button" data-action="cancel" hidden>Cancel ranking</button>
+                        <button data-cl-i18n-text="ui.undo-feedback" type="button" data-action="undo" disabled>Undo feedback</button>
+                        <button data-cl-i18n-text="ui.save-selected-to-playlist" type="button" data-action="playlist" disabled>Save selected to playlist</button>
+                        <button data-cl-i18n-text="ui.cancel-ranking" type="button" data-action="cancel" hidden>Cancel ranking</button>
                     </div>
                     <p data-role="status" role="status" aria-live="polite" tabindex="-1"></p>
                     <div data-role="shelves"></div>
                     <section class="cl-personal-online">
-                        <h3>Discover Online</h3>
-                        <p>Review a public query in Universal Discovery, then choose Search to send it to the selected catalogs.</p>
-                        <form data-role="online"><label>Public search query<input name="publicQuery" type="search" maxlength="240" required></label>
-                        <button type="submit">Review in Universal Discovery</button></form>
+                        <h3 data-cl-i18n-text="ui.discover-online">Discover Online</h3>
+                        <p data-cl-i18n-text="ui.review-a-public-query-in-universal-discovery">Review a public query in Universal Discovery, then choose Search to send it to the selected catalogs.</p>
+                        <form data-role="online"><label data-cl-i18n-text="ui.public-search-query">Public search query<input name="publicQuery" type="search" maxlength="240" required></label>
+                        <button data-cl-i18n-text="ui.review-in-universal-discovery" type="submit">Review in Universal Discovery</button></form>
                     </section>
                 </div>
             </section>
@@ -117,7 +120,7 @@ function build() {
         event.preventDefault();
         const query = field('publicQuery').value.trim();
         if (query && window.openDiscoveryReview?.(query)) close();
-        else notice('Enter a public search query and make sure Universal Discovery is available.');
+        else notice(t("ui.enter-a-public-search-query-and-make"));
     });
     root.addEventListener('keydown', event => {
         if (event.key !== 'Tab') return;
@@ -166,8 +169,8 @@ function paintFeedback() {
     const { feedback } = profile;
     const last = feedback.at(-1);
     role('feedback').textContent = last
-        ? feedback.length + ' feedback actions. Latest: ' + feedbackLabel(last.kind) + ' · ' + (CoreAPI.getCharacterByAvatar(last.id)?.name || last.id)
-        : 'No feedback recorded.';
+        ? feedback.length + (" " + clLocaleText("ui.feedback-actions-latest-edd2f554") + " ") + feedbackLabel(last.kind) + ' · ' + (CoreAPI.getCharacterByAvatar(last.id)?.name || last.id)
+        : t("ui.no-feedback-recorded");
     for (const action of ['undo', 'clear']) root.querySelector('[data-action="' + action + '"]').disabled = !last;
 }
 
@@ -180,17 +183,17 @@ function paintPicker() {
         if (matches.length === 8) break;
     }
     role('picker').innerHTML = matches.map(char =>
-        `<div class="cl-personal-choice"><span>${escape(cardName(char))}</span><button type="button" data-action="pick-anchor" data-id="${escape(char.avatar)}">Use as example</button><button type="button" data-action="pick-excluded" data-id="${escape(char.avatar)}">Exclude card</button></div>`
-    ).join('') || (query ? '<p>No cards match that name.</p>' : '');
+        `<div class="cl-personal-choice"><span>${escape(cardName(char))}</span><button data-cl-i18n-text="ui.use-as-example" type="button" data-action="pick-anchor" data-id="${escape(char.avatar)}">Use as example</button><button data-cl-i18n-text="ui.exclude-card" type="button" data-action="pick-excluded" data-id="${escape(char.avatar)}">Exclude card</button></div>`
+    ).join('') || (query ? '<p data-cl-i18n-text="ui.no-cards-match-that-name">No cards match that name.</p>' : '');
 }
 
 function paintChosen() {
     const items = (ids, action) => ids.map(id => {
         const char = CoreAPI.getCharacterByAvatar(id);
         const name = char ? cardName(char) : id;
-        return `<button type="button" data-action="${action}" data-id="${escape(id)}" aria-label="Remove ${escape(name)}">${escape(name)} ×</button>`;
+        return `<button type="button" data-action="${action}" data-id="${escape(id)}" aria-label="${clLocaleMarkup("ui.remove-0a1d8b2c", [(escape(name))])}">${escape(name)} ×</button>`;
     }).join(' ');
-    role('chosen').innerHTML = `<p>Example cards ${items(draftAnchors, 'drop-anchor') || ' · None'}</p><p>Excluded cards ${items(draftExcluded, 'drop-excluded') || ' · None'}</p>`;
+    role('chosen').innerHTML = `<p>${clLocaleMarkup("ui.example-cards-2cec0d34", [(items(draftAnchors, 'drop-anchor') || ' · None')])}</p><p>${clLocaleMarkup("ui.excluded-cards-74cee3ab", [(items(draftExcluded, 'drop-excluded') || ' · None')])}</p>`;
 }
 
 const feedbackLabel = kind => ({ more: 'More like this', less: 'Less like this', hide: 'Not interested' })[kind];
@@ -202,7 +205,7 @@ function renderCard({ card, reasons }) {
             <img src="${escape(CoreAPI.getCharacterAvatarStThumbUrl(id))}" loading="lazy" alt="">
             <div><button type="button" data-action="open-card" data-id="${escape(id)}">${escape(name)}</button>
             ${creator ? '<span>' + escape(creator) + '</span>' : ''}</div>
-            <label><input type="checkbox" value="${escape(id)}" data-pick ${selected.has(id) ? 'checked' : ''} aria-label="Select ${escape(name)} for playlist"></label>
+            <label><input type="checkbox" value="${escape(id)}" data-pick ${selected.has(id) ? 'checked' : ''} aria-label="${escape(clLocaleText('ui.select-for-playlist', { name }))}"></label>
         </div>
         <p>${escape(reasons.join(' · '))}</p>
         <div class="cl-personal-feedback">${['more', 'less', 'hide'].map(kind => `<button type="button" data-action="${kind}" data-id="${escape(id)}">${feedbackLabel(kind)}</button>`).join('')}</div>
@@ -228,7 +231,7 @@ async function refresh(message = '') {
     const { signal } = controller;
     const cancel = root.querySelector('[data-action="cancel"]');
     cancel.hidden = false;
-    notice('Ranking your library…');
+    notice(t("ui.ranking-your-library"));
     try {
         const input = { query: field('query').value.trim(), tags: split(field('tags').value), authors: split(field('authors').value), signal };
         const index = await indexLibraryForRecommendations(CoreAPI.getAllCharacters(), signal);
@@ -237,7 +240,7 @@ async function refresh(message = '') {
         const focused = document.activeElement;
         const replacingFocus = role('shelves').contains(focused);
         renderFeed(result);
-        notice(message || (index.rows.length ? '' : 'Your library is empty. Add characters to see suggestions.'));
+        notice(message || (index.rows.length ? '' : t("ui.your-library-is-empty-add-characters-to")));
         if (replacingFocus) {
             const replacement = [...role('shelves').querySelectorAll('button[data-id]')].find(button =>
                 button.dataset.id === focused.dataset.id && button.dataset.action === focused.dataset.action);
@@ -256,7 +259,7 @@ async function refresh(message = '') {
 function updateSelection() {
     const button = root.querySelector('[data-action="playlist"]');
     button.disabled = !selected.size;
-    button.textContent = selected.size ? `Save ${selected.size} to playlist` : 'Save selected to playlist';
+    button.textContent = selected.size ? clLocaleText("ui.save-to-playlist-2d196d8e", { p0: (selected.size) }) : t("ui.save-selected-to-playlist");
 }
 
 async function persist(edit, updateForm = false, reset = false) {
@@ -264,7 +267,7 @@ async function persist(edit, updateForm = false, reset = false) {
     if (writing) return;
     const generation = epoch;
     writing = true;
-    notice('Saving preferences…');
+    notice(t("ui.saving-preferences"));
     try {
         const next = reset ? await store.reset() : await store.change(edit);
         if (generation !== epoch || !active()) return;
@@ -283,7 +286,7 @@ async function act(button) {
     if (action === 'cancel') {
         job?.abort();
         root.querySelector('[data-action="cancel"]').hidden = true;
-        return notice('Ranking cancelled.');
+        return notice(t("ui.ranking-cancelled"));
     }
     if (action === 'refresh') {
         role('search').reset();
@@ -305,7 +308,7 @@ async function act(button) {
     }
     if (action === 'open-card') {
         const char = CoreAPI.getCharacterByAvatar(id);
-        if (!char) return notice('This card is no longer in the library.');
+        if (!char) return notice(t("ui.this-card-is-no-longer-in-the"));
         openCardJob?.abort();
         const controller = new AbortController();
         openCardJob = controller;
@@ -332,9 +335,9 @@ async function act(button) {
     if (action === 'reset' || action === 'clear') {
         const reset = action === 'reset';
         if (!await CoreAPI.showConfirm({
-            title: reset ? 'Reset recommendation preferences?' : 'Clear recommendation feedback?',
-            message: reset ? 'This clears your preferences and feedback in this browser.' : 'This removes all More, Less and Not interested actions.',
-            confirmLabel: reset ? 'Reset preferences' : 'Clear feedback',
+            title: reset ? clLocaleText("ui.reset-recommendation-preferences-18094baa") : clLocaleText("ui.clear-recommendation-feedback-785b3e37"),
+            message: reset ? clLocaleText("ui.this-clears-your-preferences-and-feedback-34e1d840") : clLocaleText("ui.this-removes-all-more-less-and-4a2676ec"),
+            confirmLabel: reset ? clLocaleText("ui.reset-preferences") : clLocaleText("ui.clear-feedback"),
         })) return;
         return persist(item => { item.feedback = []; }, reset, reset);
     }
@@ -375,7 +378,7 @@ export async function openPersonalDiscovery(query = '') {
     hydrateForm();
     root.classList.add('visible');
     root.querySelector('[data-action="close"]').focus();
-    notice('Loading local preferences…');
+    notice(t("ui.loading-local-preferences"));
     try {
         const response = await CoreAPI.apiRequest('/users/me', 'GET', null, { cache: 'no-store', redirect: 'error' });
         if (!response.ok) throw new Error('Could not identify the SillyTavern profile.');
@@ -387,7 +390,7 @@ export async function openPersonalDiscovery(query = '') {
         hydrateForm();
     } catch {
         if (generation !== epoch) return;
-        return refresh('Local search is available. Preferences could not be loaded for this profile.');
+        return refresh(t("ui.local-search-is-available-preferences-could-not"));
     }
     return refresh();
 }

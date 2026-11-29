@@ -1,3 +1,4 @@
+import { t as clLocaleText } from '../i18n.js';
 import { retryDelay } from './botbooru/download-queue.js';
 
 const keyOf = item => item.provider + ':' + item.id;
@@ -57,7 +58,7 @@ export class DiscoveryImportQueue {
                 if (!job) break;
                 const cooldown = this.cooldowns.get(job.item.provider) || 0;
                 if (Date.now() < cooldown) {
-                    Object.assign(job, { state:'failed', message:'Source is rate limited', retryAt:cooldown });
+                    Object.assign(job, { state:'failed', message:clLocaleText("ui.source-is-rate-limited-cd4174e3"), retryAt:cooldown });
                     this.onChange();
                     continue;
                 }

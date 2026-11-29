@@ -1,3 +1,5 @@
+import { t as clLocaleLabel } from '../../i18n.js';
+import { t as clLocaleText } from '../../i18n.js';
 import { attachLocalComparison, onlineCard, reviewOnlineImport } from '../smart-import.js';
 // SpicyChat Online provider: native Character Library browse, preview and permitted imports.
 // Public read-only endpoints, no account session, no hidden definition extraction.
@@ -67,10 +69,10 @@ class SpicyChatBrowseView extends BrowseView {
     getSettingsConfig() {
         return {
             browseSortOptions: [
-                { value: 'trending', label: 'Trending' },
-                { value: 'rating', label: 'Top Rated' },
-                { value: 'popular', label: 'Popular' },
-                { value: 'newest', label: 'Newest' },
+                { value: 'trending', get label() { return clLocaleLabel("ui.trending-ddfe68ad"); } },
+                { value: 'rating', get label() { return clLocaleLabel("ui.top-rated-820691a9"); } },
+                { value: 'popular', get label() { return clLocaleLabel("ui.popular-2a7deddb"); } },
+                { value: 'newest', get label() { return clLocaleLabel("ui.newest-f286119e"); } },
             ],
             followingSortOptions: [], viewModes: [],
         };
@@ -99,7 +101,7 @@ class SpicyChatBrowseView extends BrowseView {
         return {
             show: !!(name && creator && this._lookup.byNameAndCreator?.has(key)),
             tier: 'high',
-            tooltip: 'Possible match (same name and creator)',
+            tooltip: clLocaleText("ui.possible-match-same-name-and-creator-61216e34"),
         };
     }
 
@@ -115,50 +117,50 @@ class SpicyChatBrowseView extends BrowseView {
     }
 
     renderFilterBar() {
-        return '<div class="browse-sort-container"><select id="spicySort" class="glass-select" aria-label="SpicyChat sorting"><option value="trending">Trending</option><option value="rating">Top Rated</option><option value="popular">Popular</option><option value="newest">Newest</option></select></div>' +
+        return "<div class=\"browse-sort-container\"><select data-cl-i18n-aria-label=\"ui.spicychat-sorting-de96bb73\" id=\"spicySort\" class=\"glass-select\" aria-label=\"SpicyChat sorting\"><option data-cl-i18n-text=\"ui.trending-ddfe68ad\" value=\"trending\">Trending</option><option data-cl-i18n-text=\"ui.top-rated-820691a9\" value=\"rating\">Top Rated</option><option data-cl-i18n-text=\"ui.popular-2a7deddb\" value=\"popular\">Popular</option><option data-cl-i18n-text=\"ui.newest-f286119e\" value=\"newest\">Newest</option></select></div>" +
             '<div class="browse-tags-dropdown-container" style="position:relative">' +
-            '<button type="button" id="spicyTagsSummary" class="glass-btn" aria-controls="spicyTagsPanel"><i class="fa-solid fa-tags"></i> Tags</button>' +
+            "<button data-cl-i18n-text=\"ui.tags\" type=\"button\" id=\"spicyTagsSummary\" class=\"glass-btn\" aria-controls=\"spicyTagsPanel\"><i class=\"fa-solid fa-tags\"></i> Tags</button>" +
             '<div id="spicyTagsPanel" class="dropdown-menu browse-tags-dropdown hidden" style="position:absolute;z-index:100;right:0;min-width:260px;max-height:360px;overflow:auto;background:var(--glass-bg, #222);padding:10px;border:1px solid var(--glass-border, #555)">' +
-            '<input id="spicyTagSearch" type="search" placeholder="Find tags..." class="glass-input" autocomplete="off" aria-label="Find SpicyChat tags" style="width:100%">' +
+            "<input data-cl-i18n-aria-label=\"ui.find-spicychat-tags-d5edf775\" data-cl-i18n-placeholder=\"ui.find-tags\" id=\"spicyTagSearch\" type=\"search\" placeholder=\"Find tags...\" class=\"glass-input\" autocomplete=\"off\" aria-label=\"Find SpicyChat tags\" style=\"width:100%\">" +
             '<div id="spicyTagOptions" style="max-height:260px;overflow:auto"></div>' +
-            '<button id="spicyTagClear" type="button" class="glass-btn">Clear tags</button>' +
-            '<div class="settings-hint">Click tag: include → exclude → off. Include matches any selected tag.</div>' +
+            "<button data-cl-i18n-text=\"ui.clear-tags-9d20d2ba\" id=\"spicyTagClear\" type=\"button\" class=\"glass-btn\">Clear tags</button>" +
+            "<div data-cl-i18n-text=\"ui.click-tag-include-exclude-off-include-2ea1bbe1\" class=\"settings-hint\">Click tag: include → exclude → off. Include matches any selected tag.</div>" +
             '</div></div>' +
-            '<label class="glass-btn nsfw-toggle" style="display:inline-flex;align-items:center;gap:6px"><input id="spicyNsfw" type="checkbox">Include NSFW</label>' +
-            '<label class="glass-btn" style="display:inline-flex;align-items:center;gap:6px"><input id="spicyHideHidden" type="checkbox">Hide hidden definitions</label>' +
-            '<button id="spicyRefresh" type="button" class="glass-btn icon-only" title="Refresh"><i class="fa-solid fa-rotate-right"></i></button>';
+            "<label data-cl-i18n-text=\"ui.include-nsfw-8c69bc60\" class=\"glass-btn nsfw-toggle\" style=\"display:inline-flex;align-items:center;gap:6px\"><input id=\"spicyNsfw\" type=\"checkbox\">Include NSFW</label>" +
+            "<label data-cl-i18n-text=\"ui.hide-hidden-definitions-905120e5\" class=\"glass-btn\" style=\"display:inline-flex;align-items:center;gap:6px\"><input id=\"spicyHideHidden\" type=\"checkbox\">Hide hidden definitions</label>" +
+            "<button data-cl-i18n-title=\"ui.refresh\" id=\"spicyRefresh\" type=\"button\" class=\"glass-btn icon-only\" title=\"Refresh\"><i class=\"fa-solid fa-rotate-right\"></i></button>";
     }
 
     renderView() {
         return '<div class="browse-section" id="spicyBrowseSection">' +
           '<div class="browse-search-bar"><div class="browse-search-input-wrapper">' +
-          '<i class="fa-solid fa-search"></i><input id="spicySearch" type="search" placeholder="Search SpicyChat characters..." autocomplete="off" maxlength="140">' +
-          '<button id="spicySubmit" class="browse-search-submit" type="button" aria-label="Search"><i class="fa-solid fa-arrow-right"></i></button>' +
+          "<i class=\"fa-solid fa-search\"></i><input data-cl-i18n-placeholder=\"ui.search-spicychat-characters-92c62298\" id=\"spicySearch\" type=\"search\" placeholder=\"Search SpicyChat characters...\" autocomplete=\"off\" maxlength=\"140\">" +
+          "<button data-cl-i18n-aria-label=\"ui.search\" id=\"spicySubmit\" class=\"browse-search-submit\" type=\"button\" aria-label=\"Search\"><i class=\"fa-solid fa-arrow-right\"></i></button>" +
           '</div></div>' +
           '<div id="spicyStatus" class="browse-error-banner" role="status" aria-live="polite" style="padding:8px 16px;display:none"></div>' +
           '<div id="spicyGrid" class="browse-grid"></div>' +
-          '<div class="browse-load-more" id="spicyLoadMore" style="display:none"><button id="spicyMoreBtn" class="glass-btn" type="button"><i class="fa-solid fa-plus"></i> Load More</button></div>' +
+          "<div class=\"browse-load-more\" id=\"spicyLoadMore\" style=\"display:none\"><button data-cl-i18n-text=\"ui.load-more\" id=\"spicyMoreBtn\" class=\"glass-btn\" type=\"button\"><i class=\"fa-solid fa-plus\"></i> Load More</button></div>" +
           '</div>';
     }
 
     renderModals() {
-        return '<div id="spicyCharModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-label="SpicyChat character preview">' +
+        return "<div data-cl-i18n-aria-label=\"ui.spicychat-character-preview-6c368554\" id=\"spicyCharModal\" class=\"modal-overlay hidden\" role=\"dialog\" aria-modal=\"true\" aria-label=\"SpicyChat character preview\">" +
           '<div class="modal-glass browse-char-modal">' +
           '<div class="modal-header">' +
-          '<div class="browse-char-header-info"><img id="spicyCharAvatar" src="/img/ai4.png" alt="" class="browse-char-avatar" role="button" tabindex="0" title="View full-size avatar" aria-label="View full-size avatar" style="cursor:zoom-in">' +
-          '<div><h2 id="spicyCharName">Character</h2><p class="browse-char-meta" id="spicyCharAuthor"></p></div></div>' +
-          '<div class="modal-controls"><a id="spicyOpenOriginal" target="_blank" rel="noopener noreferrer" class="action-btn secondary"><i class="fa-solid fa-external-link"></i> Open</a>' +
-          '<button id="spicyImport" type="button" class="action-btn primary" disabled>Checking...</button>' +
-          '<button id="spicyClose" type="button" class="close-btn" aria-label="Close">&times;</button></div></div>' +
+          "<div class=\"browse-char-header-info\"><img data-cl-i18n-title=\"ui.view-full-size-avatar-40239be5\" data-cl-i18n-aria-label=\"ui.view-full-size-avatar-40239be5\" id=\"spicyCharAvatar\" src=\"/img/ai4.png\" alt=\"\" class=\"browse-char-avatar\" role=\"button\" tabindex=\"0\" title=\"View full-size avatar\" aria-label=\"View full-size avatar\" style=\"cursor:zoom-in\">" +
+          "<div><h2 data-cl-i18n-text=\"ui.character-3dbc743c\" id=\"spicyCharName\">Character</h2><p class=\"browse-char-meta\" id=\"spicyCharAuthor\"></p></div></div>" +
+          "<div class=\"modal-controls\"><a data-cl-i18n-text=\"ui.open\" id=\"spicyOpenOriginal\" target=\"_blank\" rel=\"noopener noreferrer\" class=\"action-btn secondary\"><i class=\"fa-solid fa-external-link\"></i> Open</a>" +
+          "<button data-cl-i18n-text=\"ui.checking\" id=\"spicyImport\" type=\"button\" class=\"action-btn primary\" disabled>Checking...</button>" +
+          "<button data-cl-i18n-aria-label=\"ui.close\" id=\"spicyClose\" type=\"button\" class=\"close-btn\" aria-label=\"Close\">&times;</button></div></div>" +
           '<div class="browse-char-body">' +
           '<div class="browse-char-tagline"><div id="spicyCharTagline" class="browse-tagline-text"></div></div>' +
-          '<div class="browse-char-meta-grid"><div class="browse-char-stats"><div class="browse-stat"><i class="fa-solid fa-message"></i> <span id="spicyCharMessages">0</span> messages</div>' +
-          '<div class="browse-stat" id="spicyCharVisibility">Loading definition status...</div></div><div id="spicyCharTags" class="browse-char-tags"></div></div>' +
+          "<div class=\"browse-char-meta-grid\"><div class=\"browse-char-stats\"><div data-cl-i18n-text=\"ui.messages-462bbae6\" class=\"browse-stat\"><i class=\"fa-solid fa-message\"></i> <span id=\"spicyCharMessages\">0</span> messages</div>" +
+          "<div data-cl-i18n-text=\"ui.loading-definition-status-0d2783b4\" class=\"browse-stat\" id=\"spicyCharVisibility\">Loading definition status...</div></div><div id=\"spicyCharTags\" class=\"browse-char-tags\"></div></div>" +
           '<div id="spicyDetailStatus" role="status" aria-live="polite" style="padding:10px 0"></div>' +
-          '<div class="browse-char-section"><h3 class="browse-section-title">Description</h3><div id="spicyCharDescription" class="scrolling-text"></div></div>' +
-          '<div class="browse-char-section"><h3 class="browse-section-title">Scenario</h3><div id="spicyCharScenario" class="scrolling-text"></div></div>' +
-          '<div class="browse-char-section"><h3 class="browse-section-title">First Message</h3><div id="spicyCharFirstMessage" class="scrolling-text first-message-preview"></div></div>' +
-          '<div class="browse-char-section"><h3 class="browse-section-title">Example Dialogues</h3><div id="spicyCharExamples" class="scrolling-text"></div></div>' +
+          "<div class=\"browse-char-section\"><h3 data-cl-i18n-text=\"smart.field.description\" class=\"browse-section-title\">Description</h3><div id=\"spicyCharDescription\" class=\"scrolling-text\"></div></div>" +
+          "<div class=\"browse-char-section\"><h3 data-cl-i18n-text=\"smart.field.scenario\" class=\"browse-section-title\">Scenario</h3><div id=\"spicyCharScenario\" class=\"scrolling-text\"></div></div>" +
+          "<div class=\"browse-char-section\"><h3 data-cl-i18n-text=\"ui.first-message\" class=\"browse-section-title\">First Message</h3><div id=\"spicyCharFirstMessage\" class=\"scrolling-text first-message-preview\"></div></div>" +
+          "<div class=\"browse-char-section\"><h3 data-cl-i18n-text=\"ui.example-dialogues-37f275ec\" class=\"browse-section-title\">Example Dialogues</h3><div id=\"spicyCharExamples\" class=\"scrolling-text\"></div></div>" +
           '</div></div></div>';
     }
 
@@ -308,7 +310,7 @@ class SpicyChatBrowseView extends BrowseView {
         if (summary) {
             const count = this.tagInclude.size + this.tagExclude.size;
             summary.classList.toggle('has-filters', count > 0);
-            summary.textContent = count ? 'Tags (' + count + ')' : 'Tags';
+            summary.textContent = count ? clLocaleText("ui.tags-497aa3b0") + count + ')' : clLocaleText("ui.tags");
         }
         if (!list) return;
         list.replaceChildren();
@@ -323,7 +325,7 @@ class SpicyChatBrowseView extends BrowseView {
             });
         if (!matches.length) {
             const empty = document.createElement('div');
-            empty.textContent = 'No tags in current results';
+            empty.textContent = clLocaleText("ui.no-tags-in-current-results-0edff2d2");
             empty.style.padding = '10px';
             list.appendChild(empty);
         }
@@ -336,7 +338,7 @@ class SpicyChatBrowseView extends BrowseView {
             button.setAttribute('aria-pressed', state !== 'off' ? 'true' : 'false');
             const mark = state === 'include' ? '+ ' : state === 'exclude' ? '− ' : '';
             button.textContent = mark + tag + (count == null ? '' : ' (' + count + ')');
-            button.title = state === 'include' ? 'Included. Click to exclude' : state === 'exclude' ? 'Excluded. Click to clear' : 'Click to include';
+            button.title = state === 'include' ? clLocaleText("ui.included-click-to-exclude-dae6169b") : state === 'exclude' ? clLocaleText("ui.excluded-click-to-clear-7af7db9f") : clLocaleText("ui.click-to-include-3f78c5a8");
             button.addEventListener('click', event => {
                 // Updating facets replaces this button before the document click handler runs.
                 event.stopPropagation();
@@ -419,7 +421,7 @@ class SpicyChatBrowseView extends BrowseView {
             card.dataset.spicyCreator = (hit.creator || '').toLowerCase().trim();
             card.tabIndex = 0;
             card.setAttribute('role', 'button');
-            card.setAttribute('aria-label', 'Preview ' + hit.name);
+            card.setAttribute('aria-label', (clLocaleText("ui.preview") + " ") + hit.name);
             card.addEventListener('keydown', e => {
                 if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); void this.openPreview(hit); }
             });
@@ -462,7 +464,7 @@ class SpicyChatBrowseView extends BrowseView {
             footer.className = 'browse-card-footer';
             const messages = document.createElement('span');
             messages.className = 'browse-card-stat';
-            messages.textContent = Number(hit.messages || 0).toLocaleString() + ' messages';
+            messages.textContent = Number(hit.messages || 0).toLocaleString() + (" " + clLocaleText("ui.messages-462bbae6"));
             footer.appendChild(messages);
             card.appendChild(footer);
             fragment.appendChild(card);
@@ -509,7 +511,7 @@ class SpicyChatBrowseView extends BrowseView {
         const open = document.getElementById('spicyOpenOriginal');
         if (open) open.href = hit.url;
         const importBtn = document.getElementById('spicyImport');
-        if (importBtn) { importBtn.disabled = true; importBtn.textContent = 'Checking...'; }
+        if (importBtn) { importBtn.disabled = true; importBtn.textContent = clLocaleText("ui.checking"); }
         modal.classList.remove('hidden');
         try {
             const raw = await fetchSpicyDetail(hit.id);
@@ -531,14 +533,14 @@ class SpicyChatBrowseView extends BrowseView {
             if (tags) tags.textContent = detail.tags.join(' · ');
             if (importBtn) {
                 importBtn.disabled = !isSpicyImportable(detail);
-                importBtn.textContent = isSpicyImportable(detail) ? 'Import to SillyTavern' : 'Import unavailable';
+                importBtn.textContent = isSpicyImportable(detail) ? clLocaleText("ui.import-to-sillytavern-9c56a5a8") : clLocaleText("ui.import-unavailable-9c7ad146");
             }
         } catch (error) {
             if (token !== this.detailToken) return;
             set('spicyCharVisibility', 'Details unavailable');
             set('spicyCharDescription', 'Character details could not be retrieved. The public listing remains available.');
             set('spicyDetailStatus', 'Unable to load details: ' + (error?.message || error));
-            if (importBtn) { importBtn.disabled = true; importBtn.textContent = 'Import unavailable'; }
+            if (importBtn) { importBtn.disabled = true; importBtn.textContent = clLocaleText("ui.import-unavailable-9c7ad146"); }
         }
     }
 
@@ -548,7 +550,7 @@ class SpicyChatBrowseView extends BrowseView {
         if (!selected?.detail || !isSpicyImportable(selected.detail)) return;
         const btn = document.getElementById('spicyImport');
         if (btn?.disabled) return;
-        if (btn) { btn.disabled = true; btn.textContent = 'Importing...'; }
+        if (btn) { btn.disabled = true; btn.textContent = clLocaleText("ui.importing-89a91ff8"); }
         try {
             if (!await reviewOnlineImport(this.smartCard(selected))) return;
             if (this.selected !== selected) return;
@@ -584,9 +586,9 @@ class SpicyChatBrowseView extends BrowseView {
                 },
             });
         } catch (error) {
-            CoreAPI.showToast?.('SpicyChat import failed: ' + (error?.message || error), 'error');
+            CoreAPI.showToast?.((clLocaleText("ui.spicychat-import-failed-259e63ed") + " ") + (error?.message || error), 'error');
         } finally {
-            if (btn && this.selected === selected) { btn.disabled = false; btn.textContent = 'Import to SillyTavern'; }
+            if (btn && this.selected === selected) { btn.disabled = false; btn.textContent = clLocaleText("ui.import-to-sillytavern-9c56a5a8"); }
         }
     }
 }

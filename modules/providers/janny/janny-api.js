@@ -80,6 +80,7 @@ async function getSearchToken() {
             throw Object.assign(new Error('Search setup is unavailable. JannyAI must provide an accessible search configuration.'), {
                 status: error.status,
                 retryAfter: error.retryAfter,
+                uiKey: 'ui.janny-setup-unavailable',
             });
         } finally {
             _tokenFetchPromise = null;

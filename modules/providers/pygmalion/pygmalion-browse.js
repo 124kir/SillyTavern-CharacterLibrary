@@ -1,3 +1,6 @@
+import { t as clLocaleLabel } from '../../i18n.js';
+import { markupText as clLocaleMarkup } from '../../i18n.js';
+import { t as clLocaleText } from '../../i18n.js';
 import { attachLocalComparison, onlineCard, reviewOnlineImport, publicCardFields } from '../smart-import.js';
 // Pygmalion Browse View - Online tab UI for pygmalion.chat character browsing
 //
@@ -183,14 +186,14 @@ function createPygCard(hit) {
 
     const badges = [];
     if (inLibrary) {
-        badges.push('<span class="browse-feature-badge in-library" title="In Your Library"><i class="fa-solid fa-check"></i></span>');
+        badges.push('<span data-cl-i18n-title="ui.in-your-library" class="browse-feature-badge in-library" title="In Your Library"><i class="fa-solid fa-check"></i></span>');
     } else if (possibleMatch) {
         badges.push(`<span class="browse-feature-badge possible-library pl-${possibleTier.tier}" title="${possibleTier.tooltip}"><i class="fa-solid fa-check"></i></span>`);
     }
 
     const galleryCount = (hit.altAvatars?.length || 0) + (hit.altImages?.length || 0);
     if (galleryCount > 0) {
-        badges.push(`<span class="browse-feature-badge" title="${galleryCount} gallery image${galleryCount > 1 ? 's' : ''}"><i class="fa-solid fa-images"></i></span>`);
+        badges.push(`<span class="browse-feature-badge" title="${clLocaleMarkup("ui.gallery-images-976fec14", [(galleryCount)])}"><i class="fa-solid fa-images"></i></span>`);
     }
 
     const createdDate = hit.approvedAt
@@ -204,20 +207,20 @@ function createPygCard(hit) {
         <div class="${cardClass}" data-pyg-id="${escapeHtml(hit.id || '')}" ${desc ? `title="${escapeHtml(desc)}"` : ''}>
             <div class="browse-card-image">
                 <img data-src="${escapeHtml(avatarUrl)}" src="${IMG_PLACEHOLDER}" alt="${escapeHtml(name)}" decoding="async" fetchpriority="low" onerror="this.dataset.failed='1';this.src='/img/ai4.png'">
-                ${hit.isSensitive ? '<span class="browse-nsfw-badge">NSFW</span>' : ''}
+                ${hit.isSensitive ? '<span data-cl-i18n-text="ui.nsfw" class="browse-nsfw-badge">NSFW</span>' : ''}
                 ${badges.length > 0 ? `<div class="browse-feature-badges">${badges.join('')}</div>` : ''}
             </div>
             <div class="browse-card-body">
                 <div class="browse-card-name">${escapeHtml(name)}</div>
-                ${creator ? `<span class="browse-card-creator-link" data-author="${escapeHtml(creator)}" data-owner-id="${escapeHtml(owner.id || '')}" title="Click to see all characters by ${escapeHtml(creator)}">${escapeHtml(creator)}</span>` : ''}
+                ${creator ? `<span class="browse-card-creator-link" data-author="${escapeHtml(creator)}" data-owner-id="${escapeHtml(owner.id || '')}" title="${clLocaleMarkup("ui.click-to-see-all-characters-by-adeb0408", [(escapeHtml(creator))])}">${escapeHtml(creator)}</span>` : ''}
                 <div class="browse-card-tags">
                     ${tags.map(t => `<span class="browse-card-tag" title="${escapeHtml(t)}">${escapeHtml(t)}</span>`).join('')}
                 </div>
             </div>
             <div class="browse-card-footer">
-                <span class="browse-card-stat" title="Downloads"><i class="fa-solid fa-download"></i> ${formatNumber(hit.downloads || 0)}</span>
-                <span class="browse-card-stat" title="Stars"><i class="fa-solid fa-star"></i> ${formatNumber(hit.stars || 0)}</span>
-                <span class="browse-card-stat" title="Chats"><i class="fa-solid fa-comments"></i> ${formatNumber(hit.chatCount || 0)}</span>
+                <span data-cl-i18n-title="ui.downloads" class="browse-card-stat" title="Downloads"><i class="fa-solid fa-download"></i> ${formatNumber(hit.downloads || 0)}</span>
+                <span data-cl-i18n-title="ui.stars-35c3ae25" class="browse-card-stat" title="Stars"><i class="fa-solid fa-star"></i> ${formatNumber(hit.stars || 0)}</span>
+                <span data-cl-i18n-title="ui.chats" class="browse-card-stat" title="Chats"><i class="fa-solid fa-comments"></i> ${formatNumber(hit.chatCount || 0)}</span>
                 ${dateInfo}
             </div>
         </div>
@@ -275,7 +278,7 @@ async function loadCharacters(append = false) {
 
     if (loadMoreBtn) {
         loadMoreBtn.disabled = true;
-        loadMoreBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Loading...';
+        loadMoreBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.loading", []) + "");
     }
 
     try {
@@ -417,18 +420,18 @@ async function loadCharacters(append = false) {
             } else {
                 pygNsfwEnabled = false;
                 updateNsfwToggle();
-                showToast('Pygmalion token expired, please re-authenticate.', 'warning', 5000);
+                showToast(clLocaleText("ui.pygmalion-token-expired-please-re-authenticate-8dd26819"), 'warning', 5000);
                 openPygTokenModal();
                 setTimeout(() => loadCharacters(false), 0);
             }
         } else {
             console.error('[PygBrowse] Search error:', err);
-            showToast(`Pygmalion search failed: ${err.message}`, 'error');
+            showToast(clLocaleText("ui.pygmalion-search-failed-cabe291b", { p0: (err.message) }), 'error');
             if (!append && grid) {
                 renderBrowseError(grid, {
                     provider: 'pygmalion',
                     error: err,
-                    message: `Search failed: ${err.message}`,
+                    message: clLocaleText("ui.search-failed-d5060a8a", { p0: (err.message) }),
                     flags: { token: !!pygToken, nsfw: pygNsfwEnabled },
                     retry: () => loadCharacters(false),
                 });
@@ -439,7 +442,7 @@ async function loadCharacters(append = false) {
             pygIsLoading = false;
             if (loadMoreBtn) {
                 loadMoreBtn.disabled = false;
-                loadMoreBtn.innerHTML = '<i class="fa-solid fa-plus"></i> Load More';
+                loadMoreBtn.innerHTML = ("<i class=\"fa-solid fa-plus\"></i>" + " " + clLocaleMarkup("ui.load-more", []) + "");
             }
         }
     }
@@ -472,7 +475,7 @@ function renderPygTagsList(filter = '') {
         : allTags;
 
     if (filtered.length === 0) {
-        container.innerHTML = '<div class="browse-tags-empty">No matching tags</div>';
+        container.innerHTML = '<div data-cl-i18n-text="ui.no-matching-tags" class="browse-tags-empty">No matching tags</div>';
         return;
     }
 
@@ -520,15 +523,15 @@ function cyclePygTagState(btn, tagName) {
     if (pygIncludeTags.has(tagName)) {
         btn.classList.add('state-include');
         btn.innerHTML = '<i class="fa-solid fa-plus"></i>';
-        btn.title = 'Included — click to exclude';
+        btn.title = clLocaleText("ui.included-click-to-exclude-de27c162");
     } else if (pygExcludeTags.has(tagName)) {
         btn.classList.add('state-exclude');
         btn.innerHTML = '<i class="fa-solid fa-minus"></i>';
-        btn.title = 'Excluded — click to reset';
+        btn.title = clLocaleText("ui.excluded-click-to-reset-15ecc830");
     } else {
         btn.classList.add('state-neutral');
         btn.innerHTML = '';
-        btn.title = 'Click to include';
+        btn.title = clLocaleText("ui.click-to-include-3f78c5a8");
     }
 }
 
@@ -543,7 +546,7 @@ function updatePygTagsButton() {
         if (label) label.innerHTML = `Tags <span class="tag-count">(${count})</span>`;
     } else {
         btn.classList.remove('has-filters');
-        if (label) label.textContent = 'Tags';
+        if (label) label.textContent = clLocaleText("ui.tags");
     }
 }
 
@@ -553,7 +556,7 @@ function updatePygFiltersButton() {
     const count = [pygFilterHideOwned, pygFilterHidePossible, !pygSortDescending].filter(Boolean).length;
     btn.classList.toggle('has-filters', count > 0);
     const span = btn.querySelector('span');
-    if (span) span.textContent = count > 0 ? `Features (${count})` : 'Features';
+    if (span) span.textContent = count > 0 ? clLocaleText("ui.features-a644e97c", { p0: (count) }) : clLocaleText("ui.features");
 }
 
 // ========================================
@@ -614,7 +617,7 @@ function openPreviewModal(hit) {
         if (creatorEl) {
             creatorEl.textContent = creator;
             creatorEl.href = '#';
-            creatorEl.title = `Click to see all characters by ${creator}`;
+            creatorEl.title = clLocaleText("ui.click-to-see-all-characters-by-adeb0408", { p0: (creator) });
             creatorEl.dataset.ownerId = owner.id || '';
         }
         // External profile link
@@ -647,7 +650,7 @@ function openPreviewModal(hit) {
         const chatsEl = document.getElementById('pygCharChats');
         if (chatsEl) chatsEl.textContent = chats;
         const dateEl = document.getElementById('pygCharDate');
-        if (dateEl) dateEl.textContent = createdDate || 'Unknown';
+        if (dateEl) dateEl.textContent = createdDate || clLocaleText("ui.unknown");
 
         // Source
         const sourceEl = document.getElementById('pygCharSource');
@@ -703,15 +706,15 @@ function openPreviewModal(hit) {
         const importBtn = document.getElementById('pygImportBtn');
         if (importBtn) {
             if (inLibrary) {
-                importBtn.innerHTML = '<i class="fa-solid fa-check"></i> In Library';
+                importBtn.innerHTML = ("<i class=\"fa-solid fa-check\"></i>" + " " + clLocaleMarkup("ui.in-library-c6672811", []) + "");
                 importBtn.classList.add('secondary');
                 importBtn.classList.remove('primary', 'warning');
             } else if (possibleMatch) {
-                importBtn.innerHTML = '<i class="fa-solid fa-download"></i> Import (Possible Match)';
+                importBtn.innerHTML = ("<i class=\"fa-solid fa-download\"></i>" + " " + clLocaleMarkup("ui.import-possible-match-6c8c9a87", []) + "");
                 importBtn.classList.add('warning');
                 importBtn.classList.remove('primary', 'secondary');
             } else {
-                importBtn.innerHTML = '<i class="fa-solid fa-download"></i> Import';
+                importBtn.innerHTML = ("<i class=\"fa-solid fa-download\"></i>" + " " + clLocaleMarkup("ui.import", []) + "");
                 importBtn.classList.add('primary');
                 importBtn.classList.remove('secondary', 'warning');
             }
@@ -754,7 +757,7 @@ function renderPygGalleryGrid(galleryImages) {
         section.style.display = 'block';
         if (label) label.textContent = `(${galleryImages.length})`;
         grid.innerHTML = galleryImages.map(img =>
-            `<div class="browse-gallery-cell"><img class="browse-gallery-thumb" src="${escapeHtml(img.url)}" alt="Gallery image" title="Gallery image" loading="lazy" onload="this.parentElement.classList.add('loaded')" onerror="this.parentElement.classList.add('load-failed')"></div>`
+            `<div class="browse-gallery-cell"><img data-cl-i18n-alt="ui.gallery-image-ad79a321" data-cl-i18n-title="ui.gallery-image-ad79a321" class="browse-gallery-thumb" src="${escapeHtml(img.url)}" alt="Gallery image" title="Gallery image" loading="lazy" onload="this.parentElement.classList.add('loaded')" onerror="this.parentElement.classList.add('load-failed')"></div>`
         ).join('');
     } else {
         section.style.display = 'none';
@@ -920,7 +923,7 @@ async function fetchAndPopulateDetails(hit, stalenessToken) {
         debugLog('[PygBrowse] Detail fetch error:', err);
         if (stalenessToken === pygDetailFetchToken) {
             const descEl = document.getElementById('pygCharDescription');
-            if (descEl) descEl.innerHTML = '<em style="color: var(--text-secondary, #888)">Could not load character definition. The character can still be imported with basic info.</em>';
+            if (descEl) descEl.innerHTML = '<em data-cl-i18n-text="ui.could-not-load-character-definition-the-character" style="color: var(--text-secondary, #888)">Could not load character definition. The character can still be imported with basic info.</em>';
         }
     }
 }
@@ -962,7 +965,7 @@ async function importCharacter(charData) {
     const importBtn = document.getElementById('pygImportBtn');
     if (importBtn) {
         importBtn.disabled = true;
-        importBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Checking...';
+        importBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.checking", []) + "");
     }
 
     try {
@@ -973,7 +976,7 @@ async function importCharacter(charData) {
         // Pre-import duplicate check
         if (!await reviewOnlineImport(smartCard(charData))) return;
 
-        if (importBtn) importBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Importing...';
+        if (importBtn) importBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.importing-89a91ff8", []) + "");
 
         // Use full detail if fetched, otherwise pass search hit
         const fullChar = charData._fullDetail || charData;
@@ -1020,10 +1023,10 @@ async function importCharacter(charData) {
 
     } catch (err) {
         console.error('[PygBrowse] Import failed:', err);
-        showToast(`Import failed: ${err.message}`, 'error');
+        showToast(clLocaleText("ui.import-failed-6b6cfa63", { p0: (err.message) }), 'error');
         if (importBtn) {
             importBtn.disabled = false;
-            importBtn.innerHTML = '<i class="fa-solid fa-download"></i> Import';
+            importBtn.innerHTML = ("<i class=\"fa-solid fa-download\"></i>" + " " + clLocaleMarkup("ui.import", []) + "");
         }
     }
 }
@@ -1047,7 +1050,7 @@ function markCardAsImported(charId) {
         if (badgesEl) {
             badgesEl.querySelector('.possible-library')?.remove();
             if (!badgesEl.querySelector('.in-library')) {
-                badgesEl.insertAdjacentHTML('afterbegin', '<span class="browse-feature-badge in-library" title="In Your Library"><i class="fa-solid fa-check"></i></span>');
+                badgesEl.insertAdjacentHTML('afterbegin', '<span data-cl-i18n-title="ui.in-your-library" class="browse-feature-badge in-library" title="In Your Library"><i class="fa-solid fa-check"></i></span>');
             }
         }
     }
@@ -1125,12 +1128,12 @@ function updateNsfwToggle() {
 
     if (pygNsfwEnabled) {
         btn.classList.add('active');
-        btn.innerHTML = '<i class="fa-solid fa-fire"></i> <span>NSFW On</span>';
-        btn.title = 'NSFW content enabled (requires auth token) - click to show SFW only';
+        btn.innerHTML = '<i class="fa-solid fa-fire"></i> <span data-cl-i18n-text="ui.nsfw-on">NSFW On</span>';
+        btn.title = clLocaleText("ui.nsfw-content-enabled-requires-auth-token-ef53f84e");
     } else {
         btn.classList.remove('active');
-        btn.innerHTML = '<i class="fa-solid fa-shield-halved"></i> <span>SFW Only</span>';
-        btn.title = 'Showing SFW only - click to include NSFW (requires auth token)';
+        btn.innerHTML = '<i class="fa-solid fa-shield-halved"></i> <span data-cl-i18n-text="ui.sfw-only">SFW Only</span>';
+        btn.title = clLocaleText("ui.showing-sfw-only-click-to-include-e6368d52");
     }
 
     // Grey out if no token
@@ -1294,7 +1297,7 @@ async function loadPygFollowingTimeline(forceRefresh = false) {
                 debugLog('[PygFollowing] Token recovered, retrying');
                 shouldRetry = true;
             } else {
-                showToast('Pygmalion token expired. Please re-authenticate.', 'warning', 5000);
+                showToast(clLocaleText("ui.pygmalion-token-expired-please-re-authenticate-70b79404"), 'warning', 5000);
                 openPygTokenModal();
                 renderPygFollowingEmpty('login');
             }
@@ -1303,7 +1306,7 @@ async function loadPygFollowingTimeline(forceRefresh = false) {
                 renderBrowseError(grid, {
                     provider: 'pygmalion',
                     error: err,
-                    title: 'Error loading timeline',
+                    title: clLocaleText("ui.error-loading-timeline-4161029a"),
                     view: 'timeline',
                     flags: { token: !!pygToken, nsfw: pygNsfwEnabled },
                     retry: () => loadPygFollowingTimeline(true),
@@ -1328,9 +1331,9 @@ function renderPygFollowingEmpty(reason) {
         grid.innerHTML = `
             <div class="chub-timeline-empty">
                 <i class="fa-solid fa-key"></i>
-                <h3>Token Required</h3>
-                <p>Add your Pygmalion session token to see new characters from authors you follow.</p>
-                <button class="action-btn primary" id="pygFollowingLoginBtn">
+                <h3 data-cl-i18n-text="ui.token-required">Token Required</h3>
+                <p data-cl-i18n-text="ui.add-your-pygmalion-session-token-to-75fe4228">Add your Pygmalion session token to see new characters from authors you follow.</p>
+                <button data-cl-i18n-text="ui.add-token" class="action-btn primary" id="pygFollowingLoginBtn">
                     <i class="fa-solid fa-key"></i> Add Token
                 </button>
             </div>
@@ -1340,9 +1343,9 @@ function renderPygFollowingEmpty(reason) {
         grid.innerHTML = `
             <div class="chub-timeline-empty">
                 <i class="fa-solid fa-user-plus"></i>
-                <h3>No Followed Authors</h3>
-                <p>Follow some character creators to see their new characters here!</p>
-                <a href="https://pygmalion.chat" target="_blank" class="action-btn primary">
+                <h3 data-cl-i18n-text="ui.no-followed-authors">No Followed Authors</h3>
+                <p data-cl-i18n-text="ui.follow-some-character-creators-to-see-d4ba4edd">Follow some character creators to see their new characters here!</p>
+                <a data-cl-i18n-text="ui.find-authors-on-pygmalion-f5295115" href="https://pygmalion.chat" target="_blank" class="action-btn primary">
                     <i class="fa-solid fa-external-link"></i> Find Authors on Pygmalion
                 </a>
             </div>
@@ -1351,8 +1354,8 @@ function renderPygFollowingEmpty(reason) {
         grid.innerHTML = `
             <div class="chub-timeline-empty">
                 <i class="fa-solid fa-inbox"></i>
-                <h3>No Characters Yet</h3>
-                <p>Authors you follow haven't posted characters yet.</p>
+                <h3 data-cl-i18n-text="ui.no-characters-yet">No Characters Yet</h3>
+                <p data-cl-i18n-text="ui.authors-you-follow-haven-t-posted-309fec07">Authors you follow haven't posted characters yet.</p>
             </div>
         `;
     }
@@ -1437,8 +1440,8 @@ function renderPygFollowing() {
         grid.innerHTML = `
             <div class="chub-timeline-empty">
                 <i class="fa-solid fa-filter"></i>
-                <h3>No Matching Characters</h3>
-                <p>No characters match your current filters. Try adjusting them.</p>
+                <h3 data-cl-i18n-text="ui.no-matching-characters">No Matching Characters</h3>
+                <p data-cl-i18n-text="ui.no-characters-match-your-current-filters-try">No characters match your current filters. Try adjusting them.</p>
             </div>
         `;
         return;
@@ -1517,8 +1520,8 @@ function updateLoginUI() {
     // Login button state
     if (loginBtn) {
         loginBtn.innerHTML = pygLoginInProgress
-            ? '<i class="fa-solid fa-spinner fa-spin"></i> Logging in...'
-            : '<i class="fa-solid fa-sign-in-alt"></i> Log In';
+            ? ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.logging-in-fdc871a3", []) + "")
+            : ("<i class=\"fa-solid fa-sign-in-alt\"></i>" + " " + clLocaleMarkup("ui.log-in", []) + "");
     }
 
     // Token status area
@@ -1530,14 +1533,14 @@ function updateLoginUI() {
             if (ttl === Infinity) {
                 ttlText = 'no expiry';
             } else if (ttl <= 0) {
-                ttlText = '<span style="color: var(--cl-error-bright);">expired</span>';
+                ttlText = "<span data-cl-i18n-text=\"ui.expired-989159a2\" style=\"color: var(--cl-error-bright);\">expired</span>";
             } else {
                 const min = Math.floor(ttl / 60);
                 ttlText = min > 0 ? `${min}m remaining` : `${ttl}s remaining`;
             }
             statusArea.innerHTML = `
                 <i class="fa-solid fa-check-circle" style="color: var(--cl-success-bright);"></i>
-                <strong>Authenticated</strong> — token ${ttlText}
+                <strong data-cl-i18n-text="ui.authenticated-2f077c9a">Authenticated</strong> ${clLocaleMarkup("ui.token-981d23b6", [(ttlText)])}
             `;
             statusArea.style.display = '';
         } else {
@@ -1583,23 +1586,23 @@ async function loginWithCredentials(email, password) {
             pygNsfwEnabled = getSetting('pygmalionNsfw') === true;
             updateNsfwToggle();
 
-            showToast('Logged in to Pygmalion!', 'success');
+            showToast(clLocaleText("ui.logged-in-to-pygmalion-efae4e0f"), 'success');
             closePygTokenModal();
 
             pygFollowedUserIds = null;
             pygFollowedUsers = [];
             pygFollowingCharacters = [];
         } else if (resp.status === 422) {
-            showToast('Invalid email or password', 'error');
+            showToast(clLocaleText("ui.invalid-email-or-password-c4633c2a"), 'error');
         } else if (resp.status === 502) {
-            showToast('Pygmalion auth server unreachable', 'error');
+            showToast(clLocaleText("ui.pygmalion-auth-server-unreachable-7c44e04a"), 'error');
         } else {
             const text = await resp.text().catch(() => '');
-            showToast(`Login failed (${resp.status}): ${text || 'Unknown error'}`, 'error');
+            showToast(clLocaleText("ui.login-failed-77998912", { p0: (resp.status), p1: (text || 'Unknown error') }), 'error');
         }
     } catch (err) {
         console.error('[PygAuth] Login error:', err);
-        showToast(`Login error: ${err.message}`, 'error');
+        showToast(clLocaleText("ui.login-error-0a8a2ad4", { p0: (err.message) }), 'error');
     } finally {
         pygLoginInProgress = false;
         updateLoginUI();
@@ -1702,7 +1705,7 @@ async function ensureFreshPygToken() {
     if (pygNsfwEnabled) {
         pygNsfwEnabled = false;
         updateNsfwToggle();
-        showToast('Pygmalion token expired, please re-authenticate.', 'warning', 5000);
+        showToast(clLocaleText("ui.pygmalion-token-expired-please-re-authenticate-8dd26819"), 'warning', 5000);
         openPygTokenModal();
     }
 }
@@ -1824,25 +1827,25 @@ async function updatePygFollowButton(ownerId) {
 
     followBtn.disabled = false;
     if (pygIsFollowingCurrentAuthor) {
-        followBtn.innerHTML = '<i class="fa-solid fa-heart"></i> <span>Following</span>';
+        followBtn.innerHTML = '<i class="fa-solid fa-heart"></i> <span data-cl-i18n-text="ui.following">Following</span>';
         followBtn.classList.add('following');
-        followBtn.title = 'Unfollow this author';
+        followBtn.title = clLocaleText("ui.unfollow-this-author-ff945899");
     } else {
-        followBtn.innerHTML = '<i class="fa-solid fa-heart"></i> <span>Follow</span>';
+        followBtn.innerHTML = '<i class="fa-solid fa-heart"></i> <span data-cl-i18n-text="ui.follow">Follow</span>';
         followBtn.classList.remove('following');
-        followBtn.title = 'Follow this author';
+        followBtn.title = clLocaleText("ui.follow-this-author-bf9cef01");
     }
 }
 
 async function togglePygFollowAuthor() {
     if (!pygToken) {
-        showToast('Login required to follow authors', 'warning');
+        showToast(clLocaleText("ui.login-required-to-follow-authors-44503801"), 'warning');
         openPygTokenModal();
         return;
     }
 
     if (!pygAuthorOwnerId) {
-        showToast('Cannot determine author ID', 'warning');
+        showToast(clLocaleText("ui.cannot-determine-author-id-03b88e49"), 'warning');
         return;
     }
 
@@ -1859,16 +1862,16 @@ async function togglePygFollowAuthor() {
             result = await toggleFollowUser(pygToken, pygAuthorOwnerId);
         } catch (e) {
             if (e.authFailed) {
-                showToast('Pygmalion token expired, please re-authenticate.', 'warning', 5000);
+                showToast(clLocaleText("ui.pygmalion-token-expired-please-re-authenticate-8dd26819"), 'warning', 5000);
                 openPygTokenModal();
             } else {
-                showToast(`Follow failed: ${e.message}`, 'error');
+                showToast(clLocaleText("ui.follow-failed-227e8cb3", { p0: (e.message) }), 'error');
             }
             if (followBtn) {
                 followBtn.disabled = false;
                 followBtn.innerHTML = pygIsFollowingCurrentAuthor
-                    ? '<i class="fa-solid fa-heart"></i> <span>Following</span>'
-                    : '<i class="fa-solid fa-heart"></i> <span>Follow</span>';
+                    ? '<i class="fa-solid fa-heart"></i> <span data-cl-i18n-text="ui.following">Following</span>'
+                    : '<i class="fa-solid fa-heart"></i> <span data-cl-i18n-text="ui.follow">Follow</span>';
             }
             return;
         }
@@ -1884,15 +1887,15 @@ async function togglePygFollowAuthor() {
         }
 
         if (pygIsFollowingCurrentAuthor) {
-            showToast(`Now following ${pygAuthorFilter}!`, 'success');
+            showToast(clLocaleText("ui.now-following-4485e2c3", { p0: (pygAuthorFilter) }), 'success');
             if (followBtn) {
-                followBtn.innerHTML = '<i class="fa-solid fa-heart"></i> <span>Following</span>';
+                followBtn.innerHTML = '<i class="fa-solid fa-heart"></i> <span data-cl-i18n-text="ui.following">Following</span>';
                 followBtn.classList.add('following');
             }
         } else {
-            showToast(`Unfollowed ${pygAuthorFilter}`, 'info');
+            showToast(clLocaleText("ui.unfollowed-c5acf82c", { p0: (pygAuthorFilter) }), 'info');
             if (followBtn) {
-                followBtn.innerHTML = '<i class="fa-solid fa-heart"></i> <span>Follow</span>';
+                followBtn.innerHTML = '<i class="fa-solid fa-heart"></i> <span data-cl-i18n-text="ui.follow">Follow</span>';
                 followBtn.classList.remove('following');
             }
         }
@@ -1904,13 +1907,13 @@ async function togglePygFollowAuthor() {
         if (followBtn) followBtn.disabled = false;
     } catch (e) {
         console.error('[PygFollow] Error:', e);
-        showToast(`Follow action failed: ${e.message}`, 'error');
+        showToast(clLocaleText("ui.follow-action-failed-9f169bcb", { p0: (e.message) }), 'error');
 
         if (followBtn) {
             followBtn.disabled = false;
             followBtn.innerHTML = pygIsFollowingCurrentAuthor
-                ? '<i class="fa-solid fa-heart"></i> <span>Following</span>'
-                : '<i class="fa-solid fa-heart"></i> <span>Follow</span>';
+                ? '<i class="fa-solid fa-heart"></i> <span data-cl-i18n-text="ui.following">Following</span>'
+                : '<i class="fa-solid fa-heart"></i> <span data-cl-i18n-text="ui.follow">Follow</span>';
         }
     }
 }
@@ -2004,7 +2007,7 @@ function initPygView() {
             if (newMode === 'following') {
                 loadPygToken();
                 if (!pygToken) {
-                    showToast('Session token required for Following. Click the key icon to add your Pygmalion token.', 'warning');
+                    showToast(clLocaleText("ui.session-token-required-for-following-click-51bd55fb"), 'warning');
                     openPygTokenModal();
                     return;
                 }
@@ -2019,7 +2022,7 @@ function initPygView() {
     on('pygNsfwToggle', 'click', () => {
         loadPygToken();
         if (!pygToken) {
-            showToast('Session token required for NSFW content. Add your Pygmalion token in Settings or click the key icon.', 'warning');
+            showToast(clLocaleText("ui.session-token-required-for-nsfw-content-2f2453b6"), 'warning');
             openPygTokenModal();
             return;
         }
@@ -2240,7 +2243,7 @@ function initPygView() {
             const email = document.getElementById('pygLoginEmail')?.value.trim();
             const password = document.getElementById('pygLoginPassword')?.value;
             if (!email || !password) {
-                showToast('Please enter both email and password', 'warning');
+                showToast(clLocaleText("ui.please-enter-both-email-and-password-38529be7"), 'warning');
                 return;
             }
             loginWithCredentials(email, password);
@@ -2310,7 +2313,7 @@ class PygmalionBrowseView extends BrowseView {
 
     async followCreator(query) {
         if (!pygToken) {
-            showToast('Login required to follow users on Pygmalion', 'warning');
+            showToast(clLocaleText("ui.login-required-to-follow-users-on-b554e580"), 'warning');
             return null;
         }
         const trimmed = query.trim();
@@ -2319,7 +2322,7 @@ class PygmalionBrowseView extends BrowseView {
         // Pygmalion requires userId UUID to follow
         const uuidMatch = trimmed.match(/^[0-9a-f-]{36}$/i);
         if (!uuidMatch) {
-            showToast('Enter a Pygmalion user ID (UUID) to follow', 'info');
+            showToast(clLocaleText("ui.enter-a-pygmalion-user-id-uuid-240a1684"), 'info');
             return null;
         }
 
@@ -2328,15 +2331,15 @@ class PygmalionBrowseView extends BrowseView {
             const result = await toggleFollowUser(pygToken, trimmed);
             if (result.isFollowing) {
                 if (pygFollowedUserIds) pygFollowedUserIds.add(trimmed);
-                showToast('Followed user!', 'success');
+                showToast(clLocaleText("ui.followed-user-c053cfbc"), 'success');
                 return { id: trimmed, name: trimmed };
             }
             return null;
         } catch (e) {
             if (e.authFailed) {
-                showToast('Token expired, please re-authenticate', 'warning');
+                showToast(clLocaleText("ui.token-expired-please-re-authenticate-27852594"), 'warning');
             } else {
-                showToast(`Failed: ${e.message}`, 'error');
+                showToast(clLocaleText("ui.failed-c0554638", { p0: (e.message) }), 'error');
             }
             return null;
         }
@@ -2351,12 +2354,12 @@ class PygmalionBrowseView extends BrowseView {
                 if (pygFollowedUserIds) pygFollowedUserIds.delete(id);
                 // Clear cached following data so it reloads
                 pygFollowedUsers = pygFollowedUsers.filter(u => (u.id || u.userId) !== id);
-                showToast('Unfollowed user', 'info');
+                showToast(clLocaleText("ui.unfollowed-user-c5fc4446"), 'info');
                 return true;
             }
             return false;
         } catch (e) {
-            showToast(`Failed: ${e.message}`, 'error');
+            showToast(clLocaleText("ui.failed-c0554638", { p0: (e.message) }), 'error');
             return false;
         }
     }
@@ -2373,24 +2376,24 @@ class PygmalionBrowseView extends BrowseView {
     getSettingsConfig() {
         return {
             browseSortOptions: [
-                { value: 'downloads', label: 'Downloads' },
-                { value: 'stars', label: 'Stars' },
-                { value: 'views', label: 'Views' },
-                { value: 'approved_at', label: 'Newest' },
-                { value: 'token_count', label: 'Tokens' },
-                { value: 'display_name', label: 'Name' },
+                { value: 'downloads', get label() { return clLocaleLabel("ui.downloads"); } },
+                { value: 'stars', get label() { return clLocaleLabel("ui.stars-35c3ae25"); } },
+                { value: 'views', get label() { return clLocaleLabel("ui.views-de84283b"); } },
+                { value: 'approved_at', get label() { return clLocaleLabel("ui.newest-f286119e"); } },
+                { value: 'token_count', get label() { return clLocaleLabel("ui.tokens-726934ea"); } },
+                { value: 'display_name', get label() { return clLocaleLabel("smart.field.name"); } },
             ],
             followingSortOptions: [
-                { value: 'newest', label: 'Newest Created' },
-                { value: 'oldest', label: 'Oldest First' },
-                { value: 'name_asc', label: 'Name A-Z' },
-                { value: 'name_desc', label: 'Name Z-A' },
-                { value: 'downloads', label: 'Most Downloads' },
-                { value: 'stars', label: 'Most Stars' },
+                { value: 'newest', get label() { return clLocaleLabel("ui.newest-created-99410245"); } },
+                { value: 'oldest', get label() { return clLocaleLabel("ui.oldest-first"); } },
+                { value: 'name_asc', get label() { return clLocaleLabel("ui.name-a-z-aa3c75d2"); } },
+                { value: 'name_desc', get label() { return clLocaleLabel("ui.name-z-a-058e9db5"); } },
+                { value: 'downloads', get label() { return clLocaleLabel("ui.most-downloads-37446481"); } },
+                { value: 'stars', get label() { return clLocaleLabel("ui.most-stars-237e15eb"); } },
             ],
             viewModes: [
-                { value: 'browse', label: 'Browse' },
-                { value: 'following', label: 'Following' },
+                { value: 'browse', get label() { return clLocaleLabel("ui.browse-d64fe04c"); } },
+                { value: 'following', get label() { return clLocaleLabel("ui.following"); } },
             ],
         };
     }
@@ -2423,7 +2426,7 @@ class PygmalionBrowseView extends BrowseView {
                     <i class="fa-solid fa-compass"></i> <span>Browse</span>
                 </button>
                 <button class="pyg-view-btn" data-pyg-view="following" title="New from followed authors (requires token)">
-                    <i class="fa-solid fa-users"></i> <span>Following</span>
+                    <i class="fa-solid fa-users"></i> <span data-cl-i18n-text="ui.following">Following</span>
                 </button>
             </div>
 
@@ -2452,12 +2455,12 @@ class PygmalionBrowseView extends BrowseView {
             <!-- Tags Dropdown -->
             <div class="browse-tags-dropdown-container" style="position: relative;">
                 <button id="pygTagsBtn" class="glass-btn" title="Tag filters">
-                    <i class="fa-solid fa-tags"></i> <span id="pygTagsBtnLabel">Tags</span>
+                    <i class="fa-solid fa-tags"></i> <span data-cl-i18n-text="ui.tags" id="pygTagsBtnLabel">Tags</span>
                 </button>
                 <div id="pygTagsDropdown" class="dropdown-menu browse-tags-dropdown hidden">
                     <div class="browse-tags-search-row">
                         <input type="search" id="pygTagsSearchInput" placeholder="Search tags..." autocomplete="one-time-code">
-                        <button id="pygTagsClearBtn" class="glass-btn icon-only" title="Clear all tag filters">
+                        <button data-cl-i18n-title="ui.clear-all-tag-filters" id="pygTagsClearBtn" class="glass-btn icon-only" title="Clear all tag filters">
                             <i class="fa-solid fa-rotate-left"></i>
                         </button>
                     </div>
@@ -2468,7 +2471,7 @@ class PygmalionBrowseView extends BrowseView {
             <!-- Feature Filters -->
             <div class="browse-more-filters" style="position: relative;">
                 <button id="pygFiltersBtn" class="glass-btn" title="Additional filters">
-                    <i class="fa-solid fa-sliders"></i> <span>Features</span>
+                    <i class="fa-solid fa-sliders"></i> <span data-cl-i18n-text="ui.features">Features</span>
                 </button>
                 <div id="pygFiltersDropdown" class="dropdown-menu browse-features-dropdown hidden" style="width: 240px;">
                     <div class="dropdown-section-title">Sort:</div>
@@ -2482,11 +2485,11 @@ class PygmalionBrowseView extends BrowseView {
 
             <!-- NSFW toggle (requires auth token for sensitive content) -->
             <button id="pygNsfwToggle" class="glass-btn nsfw-toggle" title="Showing SFW only - click to include NSFW (requires auth token)" style="opacity: 0.5;">
-                <i class="fa-solid fa-shield-halved"></i> <span>SFW Only</span>
+                <i class="fa-solid fa-shield-halved"></i> <span data-cl-i18n-text="ui.sfw-only">SFW Only</span>
             </button>
 
             <!-- Refresh -->
-            <button id="pygRefreshBtn" class="glass-btn icon-only" title="Refresh">
+            <button data-cl-i18n-title="ui.refresh" id="pygRefreshBtn" class="glass-btn icon-only" title="Refresh">
                 <i class="fa-solid fa-sync"></i>
             </button>
         `;
@@ -2502,7 +2505,7 @@ class PygmalionBrowseView extends BrowseView {
                     <div class="browse-search-input-wrapper">
                         <i class="fa-solid fa-search"></i>
                         <input type="search" id="pygSearchInput" placeholder="Search Pygmalion characters..." autocomplete="one-time-code">
-                        <button id="pygClearSearchBtn" class="browse-search-clear hidden" title="Clear search">
+                        <button data-cl-i18n-title="ui.clear-search" id="pygClearSearchBtn" class="browse-search-clear hidden" title="Clear search">
                             <i class="fa-solid fa-xmark"></i>
                         </button>
                         <button id="pygSearchBtn" class="browse-search-submit">
@@ -2514,7 +2517,7 @@ class PygmalionBrowseView extends BrowseView {
                 <div id="pygAuthorBanner" class="browse-author-banner hidden">
                     <div class="browse-author-banner-content">
                         <i class="fa-solid fa-user"></i>
-                        <span>Showing characters by <strong id="pygAuthorBannerName">Author</strong></span>
+                        <span>Showing characters by <strong data-cl-i18n-text="smart.field.creator" id="pygAuthorBannerName">Author</strong></span>
                     </div>
                     <div class="browse-author-banner-actions">
                         <select id="pygAuthorSortSelect" class="glass-select" title="Sort author's characters">
@@ -2524,9 +2527,9 @@ class PygmalionBrowseView extends BrowseView {
                             <option value="views">👁️ Most Views</option>
                         </select>
                         <button id="pygFollowAuthorBtn" class="glass-btn" title="Follow this author" style="display: none;">
-                            <i class="fa-solid fa-heart"></i> <span>Follow</span>
+                            <i class="fa-solid fa-heart"></i> <span data-cl-i18n-text="ui.follow">Follow</span>
                         </button>
-                        <button id="pygClearAuthorBtn" class="glass-btn icon-only" title="Clear author filter">
+                        <button data-cl-i18n-title="ui.clear-author-filter" id="pygClearAuthorBtn" class="glass-btn icon-only" title="Clear author filter">
                             <i class="fa-solid fa-times"></i>
                         </button>
                     </div>
@@ -2537,7 +2540,7 @@ class PygmalionBrowseView extends BrowseView {
 
                 <!-- Load More -->
                 <div class="browse-load-more" id="pygLoadMore" style="display: none;">
-                    <button id="pygLoadMoreBtn" class="glass-btn">
+                    <button data-cl-i18n-text="ui.load-more" id="pygLoadMoreBtn" class="glass-btn">
                         <i class="fa-solid fa-plus"></i> Load More
                     </button>
                 </div>
@@ -2547,11 +2550,11 @@ class PygmalionBrowseView extends BrowseView {
             <div id="pygFollowingSection" class="browse-section hidden">
                 <div class="chub-timeline-header">
                     <div class="chub-timeline-header-left">
-                        <h3><i class="fa-solid fa-clock"></i> Timeline</h3>
+                        <h3 data-cl-i18n-text="ui.timeline"><i class="fa-solid fa-clock"></i> Timeline</h3>
                         <p>New characters from authors you follow</p>
                     </div>
                     <div class="chub-timeline-header-right">
-                        <button class="follow-mgr-toggle-btn glass-btn" id="pygmalionFollowMgrToggle"
+                        <button data-cl-i18n-title="ui.manage-followed-creators" data-cl-i18n-text="ui.manage" class="follow-mgr-toggle-btn glass-btn" id="pygmalionFollowMgrToggle"
                                 title="Manage followed creators">
                             <i class="fa-solid fa-users-gear"></i> Manage
                         </button>
@@ -2560,7 +2563,7 @@ class PygmalionBrowseView extends BrowseView {
                 ${this.renderFollowingManagerPanel()}
                 <div id="pygFollowingGrid" class="browse-grid"></div>
                 <div class="browse-load-more" id="pygFollowingLoadMore" style="display: none;">
-                    <button id="pygFollowingLoadMoreBtn" class="glass-btn">
+                    <button data-cl-i18n-text="ui.load-more" id="pygFollowingLoadMoreBtn" class="glass-btn">
                         <i class="fa-solid fa-plus"></i> Load More
                     </button>
                 </div>
@@ -2579,17 +2582,17 @@ class PygmalionBrowseView extends BrowseView {
     <div id="pygLoginModal" class="modal-overlay hidden">
         <div class="modal-glass browse-login-modal">
             <div class="modal-header">
-                <h2><i class="fa-solid fa-key"></i> Pygmalion Authentication</h2>
+                <h2 data-cl-i18n-text="ui.pygmalion-authentication-7ca49139"><i class="fa-solid fa-key"></i> Pygmalion Authentication</h2>
                 <button class="close-btn" id="pygLoginClose">&times;</button>
             </div>
             <div class="browse-login-body">
                 <p class="browse-login-info">
                     <i class="fa-solid fa-check-circle" style="color: var(--cl-success-bright);"></i>
-                    <strong>Browsing and downloading public characters works without logging in!</strong>
+                    <strong data-cl-i18n-text="ui.browsing-and-downloading-public-characters-works-without">Browsing and downloading public characters works without logging in!</strong>
                 </p>
-                <p class="browse-login-info">
+                <p data-cl-i18n-text="ui.log-in-to-enable-nsfw-content-2e03a304" class="browse-login-info">
                     <i class="fa-solid fa-key" style="color: var(--accent);"></i>
-                    <strong>Optional:</strong> Log in to enable NSFW content, follow authors, and access your Following timeline.
+                    <strong data-cl-i18n-text="ui.optional">Optional:</strong> Log in to enable NSFW content, follow authors, and access your Following timeline.
                 </p>
 
                 <!-- Token status -->
@@ -2598,30 +2601,30 @@ class PygmalionBrowseView extends BrowseView {
                 <!-- Login form (requires cl-helper plugin) -->
                 <div class="pyg-login-section">
                     <div class="pyg-plugin-status">
-                        <span id="pygPluginStatusOk" style="display:none;">
+                        <span data-cl-i18n-text="ui.cl-helper-plugin-detected" id="pygPluginStatusOk" style="display:none;">
                             <i class="fa-solid fa-plug-circle-check" style="color: var(--cl-success-bright);"></i> cl-helper plugin detected
                         </span>
-                        <span id="pygPluginStatusMissing" style="display:none;">
+                        <span data-cl-i18n-text="ui.cl-helper-plugin-not-found-see" id="pygPluginStatusMissing" style="display:none;">
                             <i class="fa-solid fa-plug-circle-xmark" style="color: var(--cl-warning-bright-darker);"></i>
-                            cl-helper plugin not found — see <a href="https://github.com/Sillyanonymous/SillyTavern-CharacterLibrary#cl-helper-plugin-not-detected" target="_blank" style="color: var(--accent);">setup instructions</a>
+                            cl-helper plugin not found — see <a data-cl-i18n-text="ui.setup-instructions" href="https://github.com/Sillyanonymous/SillyTavern-CharacterLibrary#cl-helper-plugin-not-detected" target="_blank" style="color: var(--accent);">setup instructions</a>
                         </span>
                     </div>
 
                     <div id="pygLoginForm" class="browse-login-form">
                         <div class="form-group">
-                            <label for="pygLoginEmail">Email</label>
+                            <label data-cl-i18n-text="ui.email-2" for="pygLoginEmail">Email</label>
                             <input type="email" id="pygLoginEmail" class="glass-input" placeholder="your-email@example.com" autocomplete="email">
                         </div>
                         <div class="form-group" style="margin-top: 8px;">
-                            <label for="pygLoginPassword">Password</label>
-                            <input type="password" id="pygLoginPassword" class="glass-input" placeholder="Your Pygmalion password" autocomplete="current-password">
+                            <label data-cl-i18n-text="ui.password-2" for="pygLoginPassword">Password</label>
+                            <input data-cl-i18n-placeholder="ui.your-pygmalion-password" type="password" id="pygLoginPassword" class="glass-input" placeholder="Your Pygmalion password" autocomplete="current-password">
                         </div>
 
                         <div class="browse-login-actions" style="margin-top: 15px; display: flex; gap: 8px; justify-content: flex-start;">
-                            <button id="pygLoginBtn" class="glass-btn" disabled style="color: var(--cl-success-bright); border-color: rgba(var(--cl-success-bright-rgb), 0.4);">
+                            <button data-cl-i18n-text="ui.log-in" id="pygLoginBtn" class="glass-btn" disabled style="color: var(--cl-success-bright); border-color: rgba(var(--cl-success-bright-rgb), 0.4);">
                                 <i class="fa-solid fa-sign-in-alt"></i> Log In
                             </button>
-                            <a href="https://pygmalion.chat" target="_blank" class="glass-btn" title="Go to Pygmalion Website">
+                            <a data-cl-i18n-title="ui.go-to-pygmalion-website-ce3db1b7" data-cl-i18n-text="ui.website-b30aaac5" href="https://pygmalion.chat" target="_blank" class="glass-btn" title="Go to Pygmalion Website">
                                 <i class="fa-solid fa-external-link"></i> Website
                             </a>
                         </div>
@@ -2640,18 +2643,18 @@ class PygmalionBrowseView extends BrowseView {
                 <div class="browse-char-header-info">
                     <img id="pygCharAvatar" src="/img/ai4.png" alt="" class="browse-char-avatar">
                     <div>
-                        <h2 id="pygCharName">Character Name</h2>
-                        <p class="browse-char-meta">
-                            by <a id="pygCharCreator" class="browse-meta-identity" href="#" title="Click to see all characters by this author">Creator</a>
-                            <a id="pygCreatorExternal" href="#" target="_blank" class="creator-external-link" title="Open author's Pygmalion profile"><i class="fa-solid fa-external-link"></i></a>
+                        <h2 data-cl-i18n-text="ui.character-name" id="pygCharName">Character Name</h2>
+                        <p data-cl-i18n-text="ui.by-0d5228c8" class="browse-char-meta">
+                            by <a data-cl-i18n-title="ui.click-to-see-all-characters-by-this" data-cl-i18n-text="ui.creator" id="pygCharCreator" class="browse-meta-identity" href="#" title="Click to see all characters by this author">Creator</a>
+                            <a data-cl-i18n-title="ui.open-author-s-pygmalion-profile" id="pygCreatorExternal" href="#" target="_blank" class="creator-external-link" title="Open author's Pygmalion profile"><i class="fa-solid fa-external-link"></i></a>
                         </p>
                     </div>
                 </div>
                 <div class="modal-controls">
-                    <a id="pygOpenInBrowserBtn" href="#" target="_blank" class="action-btn secondary" title="Open on Pygmalion">
+                    <a data-cl-i18n-title="ui.open-on-pygmalion" data-cl-i18n-text="ui.open" id="pygOpenInBrowserBtn" href="#" target="_blank" class="action-btn secondary" title="Open on Pygmalion">
                         <i class="fa-solid fa-external-link"></i> Open
                     </a>
-                    <button id="pygImportBtn" class="action-btn primary" title="Download to SillyTavern">
+                    <button data-cl-i18n-title="ui.download-to-sillytavern" data-cl-i18n-text="ui.import" id="pygImportBtn" class="action-btn primary" title="Download to SillyTavern">
                         <i class="fa-solid fa-download"></i> Import
                     </button>
                     <button class="close-btn" id="pygCharClose">&times;</button>
@@ -2665,35 +2668,35 @@ class PygmalionBrowseView extends BrowseView {
 
                 <div class="browse-char-meta-grid">
                     <div class="browse-char-stats">
-                        <div class="browse-stat">
+                        <div data-cl-i18n-text="ui.downloads-1182c122" class="browse-stat">
                             <i class="fa-solid fa-download"></i>
                             <span id="pygCharDownloads">0</span> downloads
                         </div>
-                        <div class="browse-stat">
+                        <div data-cl-i18n-text="ui.stars-33454007" class="browse-stat">
                             <i class="fa-solid fa-star"></i>
                             <span id="pygCharStars">0</span> stars
                         </div>
-                        <div class="browse-stat">
+                        <div data-cl-i18n-text="ui.views-d4b1d6d7" class="browse-stat">
                             <i class="fa-solid fa-eye"></i>
                             <span id="pygCharViews">0</span> views
                         </div>
-                        <div class="browse-stat">
+                        <div data-cl-i18n-text="ui.chats-7827098c" class="browse-stat">
                             <i class="fa-solid fa-comments"></i>
                             <span id="pygCharChats">0</span> chats
                         </div>
                         <div class="browse-stat">
                             <i class="fa-solid fa-calendar"></i>
-                            <span id="pygCharDate">Unknown</span>
+                            <span data-cl-i18n-text="ui.unknown" id="pygCharDate">Unknown</span>
                         </div>
                         <div class="browse-stat" id="pygCharSourceStat" style="display: none;">
                             <i class="fa-solid fa-tag"></i>
                             <span id="pygCharSource"></span>
                         </div>
-                        <div class="browse-stat" id="pygCharGalleryStat" style="display: none;">
+                        <div data-cl-i18n-text="ui.images-e1f303da" class="browse-stat" id="pygCharGalleryStat" style="display: none;">
                             <i class="fa-solid fa-images"></i>
                             <span id="pygCharGalleryCount">0</span> images
                         </div>
-                        <div class="browse-stat" id="pygCharGreetingsStat" style="display: none;">
+                        <div data-cl-i18n-text="ui.greetings-a3661db7" class="browse-stat" id="pygCharGreetingsStat" style="display: none;">
                             <i class="fa-solid fa-comment-dots"></i>
                             <span id="pygCharGreetingsCount">0</span> greetings
                         </div>
@@ -2703,7 +2706,7 @@ class PygmalionBrowseView extends BrowseView {
 
                 <!-- Creator's Notes -->
                 <div class="browse-char-section" id="pygCharCreatorNotesSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="pygCharCreatorNotes" data-label="Creator's Notes" data-icon="fa-solid fa-feather-pointed" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="ui.creator-s-notes" class="browse-section-title" data-section="pygCharCreatorNotes" data-label="Creator's Notes" data-icon="fa-solid fa-feather-pointed" title="Click to expand">
                         <i class="fa-solid fa-feather-pointed"></i> Creator's Notes
                     </h3>
                     <div id="pygCharCreatorNotes" class="scrolling-text"></div>
@@ -2711,7 +2714,7 @@ class PygmalionBrowseView extends BrowseView {
 
                 <!-- Description (Persona) -->
                 <div class="browse-char-section" id="pygCharDescriptionSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="pygCharDescription" data-label="Description" data-icon="fa-solid fa-scroll" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="smart.field.description" class="browse-section-title" data-section="pygCharDescription" data-label="Description" data-icon="fa-solid fa-scroll" title="Click to expand">
                         <i class="fa-solid fa-scroll"></i> Description
                     </h3>
                     <div id="pygCharDescription" class="scrolling-text"></div>
@@ -2719,16 +2722,16 @@ class PygmalionBrowseView extends BrowseView {
 
                 <!-- Example Dialogs -->
                 <div class="browse-char-section browse-section-collapsed" id="pygCharExamplesSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="pygCharExamples" data-label="Example Dialogs" data-icon="fa-solid fa-comments" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="ui.example-dialogs" class="browse-section-title" data-section="pygCharExamples" data-label="Example Dialogs" data-icon="fa-solid fa-comments" title="Click to expand">
                         <i class="fa-solid fa-comments"></i> Example Dialogs
-                        <span class="browse-section-inline-toggle" title="Toggle inline"><i class="fa-solid fa-chevron-down"></i></span>
+                        <span data-cl-i18n-title="ui.toggle-inline" class="browse-section-inline-toggle" title="Toggle inline"><i class="fa-solid fa-chevron-down"></i></span>
                     </h3>
                     <div id="pygCharExamples" class="scrolling-text"></div>
                 </div>
 
                 <!-- First Message -->
                 <div class="browse-char-section" id="pygCharFirstMsgSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="pygCharFirstMsg" data-label="First Message" data-icon="fa-solid fa-message" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="ui.first-message" class="browse-section-title" data-section="pygCharFirstMsg" data-label="First Message" data-icon="fa-solid fa-message" title="Click to expand">
                         <i class="fa-solid fa-message"></i> First Message
                     </h3>
                     <div id="pygCharFirstMsg" class="scrolling-text first-message-preview"></div>
@@ -2736,7 +2739,7 @@ class PygmalionBrowseView extends BrowseView {
 
                 <!-- Alternate Greetings -->
                 <div class="browse-char-section" id="pygCharAltGreetingsSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="browseAltGreetings" data-label="Alternate Greetings" data-icon="fa-solid fa-comments" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="ui.alternate-greetings" class="browse-section-title" data-section="browseAltGreetings" data-label="Alternate Greetings" data-icon="fa-solid fa-comments" title="Click to expand">
                         <i class="fa-solid fa-comments"></i> Alternate Greetings <span class="browse-section-count" id="pygCharAltGreetingsCount"></span>
                     </h3>
                     <div id="pygCharAltGreetings" class="browse-alt-greetings-list"></div>
@@ -2744,7 +2747,7 @@ class PygmalionBrowseView extends BrowseView {
 
                 <!-- Gallery -->
                 <div class="browse-char-section" id="pygCharGallerySection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="pygCharGalleryGrid" data-label="Gallery" data-icon="fa-solid fa-images" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="ui.gallery" class="browse-section-title" data-section="pygCharGalleryGrid" data-label="Gallery" data-icon="fa-solid fa-images" title="Click to expand">
                         <i class="fa-solid fa-images"></i> Gallery <span class="browse-section-count" id="pygCharGalleryLabel"></span>
                     </h3>
                     <div id="pygCharGalleryGrid" class="browse-gallery-grid"></div>

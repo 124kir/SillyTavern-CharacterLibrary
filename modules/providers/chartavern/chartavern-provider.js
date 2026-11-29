@@ -1,3 +1,4 @@
+import { t as clLocaleLabel } from '../../i18n.js';
 // CharacterTavern Provider - implementation for character-tavern.com character source
 //
 // Uses the CT REST API for search and character details. Cards are served as
@@ -122,14 +123,14 @@ class ChartavernProvider extends ProviderBase {
     get iconUrl() { return `${CT_SITE_BASE}/favicon.ico`; }
     // Base SFW browse works without cl-helper (ctFetch falls to ST /proxy/ when no session), so
     // NO global minClHelperVersion. Only NSFW (cookie session via /ct-proxy) is cl-helper-gated.
-    get clHelperFeatures() { return { nsfw: { minVersion: '1.0.0', label: 'NSFW browsing' } }; }
+    get clHelperFeatures() { return { nsfw: { minVersion: '1.0.0', get label() { return clLocaleLabel("ui.nsfw-browsing-d76eef84"); } } }; }
     get browseView() { return chartavernBrowseView; }
 
     get linkStatFields() {
         return {
-            stat1: { icon: 'fa-solid fa-download', label: 'Downloads' },
-            stat2: { icon: 'fa-solid fa-heart', label: 'Likes' },
-            stat3: { icon: 'fa-solid fa-coins', label: 'Tokens' },
+            stat1: { icon: 'fa-solid fa-download', get label() { return clLocaleLabel("ui.downloads"); } },
+            stat2: { icon: 'fa-solid fa-heart', get label() { return clLocaleLabel("ui.likes"); } },
+            stat3: { icon: 'fa-solid fa-coins', get label() { return clLocaleLabel("ui.tokens-726934ea"); } },
         };
     }
 
@@ -450,7 +451,7 @@ class ChartavernProvider extends ProviderBase {
         return [
             {
                 path: 'extensions.chartavern.tagline',
-                label: 'CT Tagline',
+                get label() { return clLocaleLabel("ui.ct-tagline-45619a2e"); },
                 icon: 'fa-solid fa-quote-left',
                 optional: true,
                 group: 'tagline',
@@ -500,7 +501,7 @@ class ChartavernProvider extends ProviderBase {
         return [
             {
                 key: 'ctCookie',
-                label: 'Session Cookies',
+                get label() { return clLocaleLabel("ui.session-cookies"); },
                 type: 'textarea',
                 defaultValue: null,
                 hint: 'Paste your CharacterTavern cookie string from browser DevTools (requires cl-helper plugin)',

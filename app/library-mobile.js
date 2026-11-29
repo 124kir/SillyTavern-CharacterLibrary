@@ -1038,19 +1038,19 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
         switch (view) {
             case 'characters':
                 fab.classList.remove('hidden');
-                fab.setAttribute('aria-label', 'Search characters');
+                fab.setAttribute('aria-label', (globalThis.clTranslateUi?.("ui.search-characters-2") ?? 'Search characters'));
                 if (icon) icon.className = 'fa-solid fa-magnifying-glass';
                 fab.onclick = triggerSharedSearch;
                 break;
             case 'chats':
                 fab.classList.remove('hidden');
-                fab.setAttribute('aria-label', 'Search chats');
+                fab.setAttribute('aria-label', (globalThis.clTranslateUi?.("ui.search-chats-2c1abab6") ?? 'Search chats'));
                 if (icon) icon.className = 'fa-solid fa-magnifying-glass';
                 fab.onclick = triggerSharedSearch;
                 break;
             case 'online':
                 fab.classList.remove('hidden');
-                fab.setAttribute('aria-label', 'Search online');
+                fab.setAttribute('aria-label', (globalThis.clTranslateUi?.("ui.search-online-60613f1b") ?? 'Search online'));
                 if (icon) icon.className = 'fa-solid fa-magnifying-glass';
                 fab.onclick = triggerOnlineSearch;
                 break;
@@ -1104,9 +1104,9 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
         }
 
         const initialMode = modes[0];
-        title.textContent = `Search ${providerName}`;
+        title.textContent = (globalThis.clTranslateUi?.("ui.search-2f824d00", { p0: (providerName) }) ?? `Search ${providerName}`);
         input.placeholder = browseView?.getSearchPlaceholder?.(initialMode)
-            || (initialMode === 'creator' ? 'Creator name...' : 'Character name...');
+            || (initialMode === 'creator' ? (globalThis.clTranslateUi?.("ui.creator-name-c3476067") ?? 'Creator name...') : (globalThis.clTranslateUi?.("ui.character-name-8c5b886a") ?? 'Character name...'));
         input.dataset.activeMode = initialMode;
         input.value = '';
         overlay.querySelector('.mobile-online-search-clear').classList.add('hidden');
@@ -1145,7 +1145,7 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
                 modeButtons.forEach(b => b.classList.toggle('active', b === btn));
                 input.dataset.activeMode = mode;
                 input.placeholder = getActiveBrowseView()?.getSearchPlaceholder?.(mode)
-                    || (mode === 'creator' ? 'Creator name...' : 'Character name...');
+                    || (mode === 'creator' ? (globalThis.clTranslateUi?.("ui.creator-name-c3476067") ?? 'Creator name...') : (globalThis.clTranslateUi?.("ui.character-name-8c5b886a") ?? 'Character name...'));
                 input.focus();
             });
         });
@@ -1542,7 +1542,7 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
         const btn = document.createElement('button');
         btn.id = 'mobileSearchBtn';
         btn.innerHTML = '<i class="fa-solid fa-search"></i>';
-        btn.title = 'Search';
+        btn.title = (globalThis.clTranslateUi?.("ui.search") ?? 'Search');
         btn.style.cssText = 'display:flex!important;align-items:center;justify-content:center';
         searchArea.appendChild(btn);
 
@@ -1650,7 +1650,7 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
         const btn = document.createElement('button');
         btn.id = 'mobileSettingsBtn';
         btn.innerHTML = '<i class="fa-solid fa-sliders"></i>';
-        btn.title = 'Settings';
+        btn.title = (globalThis.clTranslateUi?.("ui.settings") ?? 'Settings');
         btn.style.cssText = 'display:flex!important;align-items:center;justify-content:center';
         topbar.appendChild(btn);
 
@@ -1679,7 +1679,7 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
         const filterRow = document.createElement('div');
         filterRow.className = 'mobile-settings-row';
 
-        const favChip = createChip('<i class="fa-solid fa-star"></i> Favorites');
+        const favChip = createChip(("<i class=\"fa-solid fa-star\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.favorites", []) ?? "Favorites") + ""));
         const favCheckbox = document.getElementById('searchFavoritesOnly');
         if (favCheckbox && favCheckbox.checked) favChip.classList.add('active');
         favChip.addEventListener('click', () => {
@@ -1694,13 +1694,13 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
             }, 50);
         });
 
-        const tagChip = createChip('<i class="fa-solid fa-tags"></i> Tags');
+        const tagChip = createChip(("<i class=\"fa-solid fa-tags\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.tags", []) ?? "Tags") + ""));
         tagChip.addEventListener('click', () => {
             const tagBtn = document.getElementById('tagFilterBtn');
             if (tagBtn) { close(); setTimeout(() => tagBtn.click(), 300); }
         });
 
-        const playlistChip = createChip('<i class="fa-solid fa-list-ul"></i> Playlists');
+        const playlistChip = createChip(("<i class=\"fa-solid fa-list-ul\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.playlists", []) ?? "Playlists") + ""));
         playlistChip.addEventListener('click', () => {
             const plBtn = document.getElementById('playlistFilterBtn');
             if (plBtn) { close(); setTimeout(() => plBtn.click(), 300); }
@@ -1747,7 +1747,7 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
 
         // Refresh
         const charRefresh = createSection('');
-        const charRefreshBtn = createChip('<i class="fa-solid fa-sync"></i> Refresh Characters');
+        const charRefreshBtn = createChip(("<i class=\"fa-solid fa-sync\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.refresh-characters-18347d06", []) ?? "Refresh Characters") + ""));
         charRefreshBtn.style.width = '100%';
         charRefreshBtn.addEventListener('click', () => {
             const r = document.getElementById('menuRefreshBtn');
@@ -1768,8 +1768,8 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
         const modeRow = document.createElement('div');
         modeRow.className = 'mobile-settings-row';
 
-        const browseChip = createChip('<i class="fa-solid fa-compass"></i> Browse');
-        const followChip = createChip('<i class="fa-solid fa-users"></i> Following');
+        const browseChip = createChip(("<i class=\"fa-solid fa-compass\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.browse-d64fe04c", []) ?? "Browse") + ""));
+        const followChip = createChip(("<i class=\"fa-solid fa-users\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.following", []) ?? "Following") + ""));
         browseChip.classList.add('active');
 
         function getIds() {
@@ -1854,7 +1854,7 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
         mtFilterRow.className = 'mobile-settings-row';
         mtFilterRow.style.flexWrap = 'wrap';
 
-        const mtTagsChip = createChip('<i class="fa-solid fa-tags"></i> Tags');
+        const mtTagsChip = createChip(("<i class=\"fa-solid fa-tags\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.tags", []) ?? "Tags") + ""));
         mtTagsChip.addEventListener('click', () => {
             const ids = getIds();
             const realBtn = ids?.tags ? document.getElementById(ids.tags) : null;
@@ -1870,14 +1870,14 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
             mtTagsChip.style.display = (box && box.classList.contains('browse-filter-hidden')) ? 'none' : '';
         }
 
-        const mtFeaturesChip = createChip('<i class="fa-solid fa-sliders"></i> Features');
+        const mtFeaturesChip = createChip(("<i class=\"fa-solid fa-sliders\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.features", []) ?? "Features") + ""));
         mtFeaturesChip.addEventListener('click', () => {
             const ids = getIds();
             const realBtn = ids?.filters ? document.getElementById(ids.filters) : null;
             if (realBtn) { close(); setTimeout(() => realBtn.click(), 300); }
         });
 
-        const mtNsfwChip = createChip('<i class="fa-solid fa-shield-halved"></i> SFW Only');
+        const mtNsfwChip = createChip(("<i class=\"fa-solid fa-shield-halved\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.sfw-only", []) ?? "SFW Only") + ""));
         function syncMtNsfwState() {
             const ids = getIds();
             const realBtn = ids?.nsfw ? document.getElementById(ids.nsfw) : null;
@@ -1905,7 +1905,7 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
         const mtActionsRow = document.createElement('div');
         mtActionsRow.className = 'mobile-settings-row';
 
-        const mtRefreshChip = createChip('<i class="fa-solid fa-sync"></i> Refresh');
+        const mtRefreshChip = createChip(("<i class=\"fa-solid fa-sync\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.refresh", []) ?? "Refresh") + ""));
         mtRefreshChip.style.width = '100%';
         mtRefreshChip.addEventListener('click', () => {
             const ids = getIds();
@@ -1944,7 +1944,7 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
         genericFilterRow.className = 'mobile-settings-row';
         genericFilterRow.style.flexWrap = 'wrap';
 
-        const genericTagsChip = createChip('<i class="fa-solid fa-tags"></i> Tags');
+        const genericTagsChip = createChip(("<i class=\"fa-solid fa-tags\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.tags", []) ?? "Tags") + ""));
         genericTagsChip.addEventListener('click', () => {
             const ids = window.ProviderRegistry?.getActiveMobileFilterIds?.();
             const realBtn = ids?.tags ? document.getElementById(ids.tags) : null;
@@ -1953,21 +1953,21 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
 
         // Fandoms: only providers that expose an ids.fandoms button (Saucepan) show this;
         // its visibility is synced per active provider when the online view opens.
-        const genericFandomsChip = createChip('<i class="fa-solid fa-masks-theater"></i> Fandoms');
+        const genericFandomsChip = createChip(("<i class=\"fa-solid fa-masks-theater\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.fandoms-4a51ab98", []) ?? "Fandoms") + ""));
         genericFandomsChip.addEventListener('click', () => {
             const ids = window.ProviderRegistry?.getActiveMobileFilterIds?.();
             const realBtn = ids?.fandoms ? document.getElementById(ids.fandoms) : null;
             if (realBtn) { close(); setTimeout(() => realBtn.click(), 300); }
         });
 
-        const genericFeaturesChip = createChip('<i class="fa-solid fa-sliders"></i> Features');
+        const genericFeaturesChip = createChip(("<i class=\"fa-solid fa-sliders\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.features", []) ?? "Features") + ""));
         genericFeaturesChip.addEventListener('click', () => {
             const ids = window.ProviderRegistry?.getActiveMobileFilterIds?.();
             const realBtn = ids?.filters ? document.getElementById(ids.filters) : null;
             if (realBtn) { close(); setTimeout(() => realBtn.click(), 300); }
         });
 
-        const genericNsfwChip = createChip('<i class="fa-solid fa-shield-halved"></i> SFW Only');
+        const genericNsfwChip = createChip(("<i class=\"fa-solid fa-shield-halved\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.sfw-only", []) ?? "SFW Only") + ""));
         function syncGenericNsfwState() {
             const ids = window.ProviderRegistry?.getActiveMobileFilterIds?.();
             const realBtn = ids?.nsfw ? document.getElementById(ids.nsfw) : null;
@@ -1993,7 +1993,7 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
 
         // Refresh
         const genericActionsSection = createSection('');
-        const genericRefreshChip = createChip('<i class="fa-solid fa-sync"></i> Refresh');
+        const genericRefreshChip = createChip(("<i class=\"fa-solid fa-sync\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.refresh", []) ?? "Refresh") + ""));
         genericRefreshChip.style.width = '100%';
         genericRefreshChip.addEventListener('click', () => {
             const ids = window.ProviderRegistry?.getActiveMobileFilterIds?.();
@@ -2035,8 +2035,8 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
         const groupRow = document.createElement('div');
         groupRow.className = 'mobile-settings-row';
 
-        const flatChip = createChip('<i class="fa-solid fa-list"></i> Flat List');
-        const groupedChip = createChip('<i class="fa-solid fa-layer-group"></i> Grouped');
+        const flatChip = createChip(("<i class=\"fa-solid fa-list\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.flat-list-debb914e", []) ?? "Flat List") + ""));
+        const groupedChip = createChip(("<i class=\"fa-solid fa-layer-group\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.grouped-96cfc76e", []) ?? "Grouped") + ""));
         flatChip.classList.add('active');
 
         function syncGrouping() {
@@ -2067,7 +2067,7 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
 
         // Refresh
         const chatsRefresh = createSection('');
-        const chatsRefreshBtn = createChip('<i class="fa-solid fa-sync"></i> Refresh Chats');
+        const chatsRefreshBtn = createChip(("<i class=\"fa-solid fa-sync\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.refresh-chats", []) ?? "Refresh Chats") + ""));
         chatsRefreshBtn.style.width = '100%';
         chatsRefreshBtn.addEventListener('click', () => {
             const r = document.getElementById('refreshChatsViewBtn');
@@ -2095,7 +2095,7 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
 
                 if (!hasModeToggle) {
                     const prov = reg?.getActiveProvider?.();
-                    genericProviderLabel.textContent = prov ? prov.name : 'Online';
+                    genericProviderLabel.textContent = prov ? prov.name : (globalThis.clTranslateUi?.("ui.online") ?? 'Online');
                     genericSortChip._syncLabel();
                     syncGenericNsfwState();
                     genericFandomsChip.style.display = ids?.fandoms ? '' : 'none';
@@ -2254,7 +2254,7 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
         const btn = document.createElement('button');
         btn.id = 'mobileMenuBtn';
         btn.innerHTML = '<i class="fa-solid fa-ellipsis-vertical"></i>';
-        btn.title = 'More';
+        btn.title = (globalThis.clTranslateUi?.("ui.more") ?? 'More');
         btn.style.cssText = 'display:flex!important;align-items:center;justify-content:center';
         topbar.appendChild(btn);
 
@@ -2299,7 +2299,7 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
         if (syncDropdown) {
             const syncItem = document.createElement('button');
             syncItem.className = 'mobile-sheet-item';
-            syncItem.innerHTML = '<i class="fa-solid fa-bell"></i> Notifications';
+            syncItem.innerHTML = ("<i class=\"fa-solid fa-bell\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.notifications", []) ?? "Notifications") + "");
             syncItem.addEventListener('click', () => {
                 close();
                 // Small delay so the sheet closes first
@@ -2313,7 +2313,7 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
         const providerSwitchItem = document.createElement('button');
         providerSwitchItem.className = 'mobile-sheet-item';
         providerSwitchItem.style.display = 'none';
-        providerSwitchItem.innerHTML = '<i class="fa-solid fa-shuffle"></i> Switch Provider <i class="fa-solid fa-chevron-right" style="margin-left:auto;font-size:0.7rem;opacity:0.5;"></i>';
+        providerSwitchItem.innerHTML = ("<i class=\"fa-solid fa-shuffle\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.switch-provider", []) ?? "Switch Provider") + " " + "<i class=\"fa-solid fa-chevron-right\" style=\"margin-left:auto;font-size:0.7rem;opacity:0.5;\"></i>");
         sheet.appendChild(providerSwitchItem);
 
         // Sub-drawer for provider selection
@@ -2327,7 +2327,7 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
 
             const subTitle = document.createElement('div');
             subTitle.style.cssText = 'font-size: 0.8rem; font-weight: 700; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.5px; padding: 16px 20px 8px;';
-            subTitle.textContent = 'Switch Provider';
+            subTitle.textContent = (globalThis.clTranslateUi?.("ui.switch-provider") ?? 'Switch Provider');
             provSubSheet.appendChild(subTitle);
 
             providers.forEach(p => {
@@ -2365,7 +2365,7 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
         const backToSTItem = document.createElement('button');
         backToSTItem.className = 'mobile-sheet-item';
         backToSTItem.id = 'mobileBackToSTItem';
-        backToSTItem.innerHTML = '<i class="fa-solid fa-arrow-left"></i> Back to SillyTavern';
+        backToSTItem.innerHTML = ("<i class=\"fa-solid fa-arrow-left\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.back-to-sillytavern-64e79560", []) ?? "Back to SillyTavern") + "");
         backToSTItem.style.display = (window.isEmbedded && !window.embeddedShowTopBar) ? '' : 'none';
         backToSTItem.addEventListener('click', () => {
             close();
@@ -2399,7 +2399,7 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
         const btn = document.createElement('button');
         btn.id = 'mobileProviderQuickSwitch';
         btn.className = 'mobile-provider-quick-switch hidden';
-        btn.title = 'Switch Provider';
+        btn.title = (globalThis.clTranslateUi?.("ui.switch-provider") ?? 'Switch Provider');
         btn.innerHTML = '<i class="fa-solid fa-globe"></i>';
         btn.style.cssText = 'touch-action:manipulation';
 
@@ -2464,7 +2464,7 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
 
             const title = document.createElement('div');
             title.className = 'mobile-provider-sheet-title';
-            title.textContent = 'Switch Provider';
+            title.textContent = (globalThis.clTranslateUi?.("ui.switch-provider") ?? 'Switch Provider');
             sheet.appendChild(title);
 
             providers.forEach(p => {
@@ -2758,7 +2758,7 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
             const avatar = document.createElement('img');
             avatar.className = 'mobile-header-avatar';
             avatar.src = thumbSrcFor(modalImg.src);
-            avatar.alt = 'Avatar';
+            avatar.alt = (globalThis.clTranslateUi?.("ui.avatar-5acd6a94") ?? 'Avatar');
             avatar.addEventListener('click', (e) => {
                 e.stopPropagation();
                 // When edit lock is unlocked, tapping the avatar opens the
@@ -2842,7 +2842,7 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
         spinner.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
 
         const img = document.createElement('img');
-        img.alt = 'Avatar';
+        img.alt = (globalThis.clTranslateUi?.("ui.avatar-5acd6a94") ?? 'Avatar');
         img.onload = () => spinner.remove();
         img.onerror = () => { img.onerror = null; spinner.remove(); if (fallbackSrc) img.src = fallbackSrc; };
         img.src = src;
@@ -3730,7 +3730,7 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
 
             const cancelBtn = document.createElement('button');
             cancelBtn.className = 'mobile-confirm-cancel';
-            cancelBtn.textContent = 'Cancel';
+            cancelBtn.textContent = (globalThis.clTranslateUi?.("ui.cancel") ?? 'Cancel');
             cancelBtn.addEventListener('click', () => {
                 close();
                 setTimeout(() => overlay.remove(), 350);
@@ -3808,7 +3808,7 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
                 const item = document.createElement('button');
                 item.type = 'button';
                 item.className = 'mobile-more-actions-item';
-                item.innerHTML = `<i class="fa-${faved ? 'solid' : 'regular'} fa-heart"></i> ${faved ? 'Unfavorite' : 'Favorite'}`;
+                item.innerHTML = `<i class="fa-${faved ? 'solid' : 'regular'} fa-heart"></i> ${faved ? (globalThis.clTranslateMarkup?.("ui.unfavorite-7595075f", []) ?? 'Unfavorite') : (globalThis.clTranslateMarkup?.("ui.favorite", []) ?? 'Favorite')}`;
                 item.addEventListener('click', (ev) => {
                     ev.stopPropagation();
                     closeMenu();
@@ -3879,7 +3879,7 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
                 const btn = document.createElement('button');
                 btn.type = 'button';
                 btn.className = 'mobile-more-actions-btn';
-                btn.setAttribute('aria-label', 'More actions');
+                btn.setAttribute('aria-label', (globalThis.clTranslateUi?.("ui.more-actions-906f39b4") ?? 'More actions'));
                 btn.innerHTML = '<i class="fa-solid fa-ellipsis-vertical"></i>';
 
                 const closeBtn = controls.querySelector('.close-btn');
@@ -3898,7 +3898,7 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
                 const quickBtn = document.createElement('button');
                 quickBtn.type = 'button';
                 quickBtn.className = 'mobile-quick-import-btn';
-                quickBtn.setAttribute('aria-label', 'Import');
+                quickBtn.setAttribute('aria-label', (globalThis.clTranslateUi?.("ui.import") ?? 'Import'));
                 syncQuickImportState(quickBtn, sourceBtn);
 
                 const closeBtn = controls.querySelector('.close-btn');
@@ -3947,7 +3947,7 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
                 }
                 const stat = document.createElement('div');
                 stat.className = 'browse-stat browse-stat-identity';
-                stat.title = src.title || 'Creator';
+                stat.title = src.title || (globalThis.clTranslateUi?.("ui.creator") ?? 'Creator');
                 const icon = document.createElement('i');
                 icon.className = src.dataset.identityIcon || 'fa-solid fa-user-pen';
                 const label = document.createElement('span');
@@ -4534,9 +4534,9 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
             row.className = 'form-group edit-tags-row';
             row.id = 'editTagsRow';
             row.innerHTML = `
-                <label><i class="fa-solid fa-tags" style="margin-right:4px; opacity:0.7;"></i>Tags</label>
+                <label data-cl-i18n-text="ui.tags"><i class="fa-solid fa-tags" style="margin-right:4px; opacity:0.7;"></i>Tags</label>
                 <div class="edit-tags-preview" id="editTagsPreview"></div>
-                <button type="button" id="editTagsBtn" class="action-btn secondary small edit-tags-btn" disabled>
+                <button data-cl-i18n-text="ui.edit-tags" type="button" id="editTagsBtn" class="action-btn secondary small edit-tags-btn" disabled>
                     <i class="fa-solid fa-pen"></i> Edit Tags
                 </button>
             `;
@@ -4552,18 +4552,18 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
             <div class="tag-editor-sheet-backdrop"></div>
             <div class="tag-editor-sheet-panel">
                 <div class="tag-editor-sheet-header">
-                    <h3><i class="fa-solid fa-tags"></i> Edit Tags</h3>
+                    <h3 data-cl-i18n-text="ui.edit-tags"><i class="fa-solid fa-tags"></i> Edit Tags</h3>
                     <button type="button" class="close-btn" id="tagEditorSheetClose">&times;</button>
                 </div>
                 <div class="tag-editor-sheet-body">
                     <div class="tag-editor-sheet-tags" id="tagEditorSheetTags"></div>
                     <div class="tag-editor-sheet-input-row">
-                        <input type="text" id="tagEditorSheetInput" class="glass-input tag-input" placeholder="Type a tag and press Enter...">
+                        <input data-cl-i18n-placeholder="ui.type-a-tag-and-press-enter-ce60b2a4" type="text" id="tagEditorSheetInput" class="glass-input tag-input" placeholder="Type a tag and press Enter...">
                         <div id="tagEditorSheetAutocomplete" class="tag-autocomplete hidden"></div>
                     </div>
                 </div>
                 <div class="tag-editor-sheet-footer">
-                    <button type="button" id="tagEditorSheetDone" class="action-btn primary small"><i class="fa-solid fa-check"></i> Done</button>
+                    <button data-cl-i18n-text="ui.done" type="button" id="tagEditorSheetDone" class="action-btn primary small"><i class="fa-solid fa-check"></i> Done</button>
                 </div>
             </div>
         `;
@@ -4590,7 +4590,7 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
             container.innerHTML = tags.map(t => `
                 <span class="modal-tag editable">
                     ${esc(t)}
-                    <button class="tag-remove-btn" data-tag="${esc(t)}" title="Remove tag">
+                    <button data-cl-i18n-title="ui.remove-tag-fe0bfe14" class="tag-remove-btn" data-tag="${esc(t)}" title="Remove tag">
                         <i class="fa-solid fa-times"></i>
                     </button>
                 </span>
@@ -4621,7 +4621,8 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
             if (suggestions.length === 0 && filterText.trim()) {
                 autocomplete.innerHTML = `
                     <div class="tag-autocomplete-item create-new" data-tag="${esc(filterText.trim())}">
-                        <i class="fa-solid fa-plus"></i> Create "${esc(filterText.trim())}"
+                        <i class="fa-solid fa-plus"></i> ${(globalThis.clTranslateMarkup?.("ui.create-a842f36c", [(esc(filterText.trim()))]) ?? ` Create "${esc(filterText.trim())}"
+                    `)}
                     </div>`;
                 autocomplete.classList.add('visible');
             } else if (suggestions.length > 0) {

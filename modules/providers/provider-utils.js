@@ -1,3 +1,4 @@
+import { t as clLocaleText, markupText as clLocaleMarkup } from '../i18n.js';
 // Provider Utilities - shared helpers used across all providers
 //
 // Contains network helpers, text utilities, image processing,
@@ -340,9 +341,14 @@ function wireBrowseErrorDelegate() {
         }
         if (e.target.closest('.browse-banner-report')) {
             const ok = await CoreAPI.copyTextToClipboard(await buildBrowseErrorReport(ctx));
-            CoreAPI.showToast(ok ? 'Error report copied to clipboard' : 'Could not copy to clipboard', ok ? 'success' : 'error');
+            CoreAPI.showToast(ok ? clLocaleText("ui.error-report-copied-to-clipboard-5f64befd") : clLocaleText("ui.could-not-copy-to-clipboard-db0be965"), ok ? 'success' : 'error');
         }
     });
+}
+
+export function providerErrorText(error) {
+    if (error?.uiKey) return clLocaleText(error.uiKey, error.uiValues);
+    return error?.message || clLocaleText('ui.unknown-error');
 }
 
 /**
@@ -367,10 +373,10 @@ export function renderBrowseError(grid, { provider, error, message, title, view 
         <div class="browse-error-banner">
             <i class="fa-solid fa-exclamation-triangle"></i>
             ${title ? `<h3>${esc(title)}</h3>` : ''}
-            <p>${esc(message || error?.message || 'Unknown error')}</p>
+            <p>${esc(message || providerErrorText(error))}</p>
             <div class="browse-error-actions">
-                ${retry ? '<button class="glass-btn browse-banner-retry"><i class="fa-solid fa-redo"></i> Retry</button>' : ''}
-                <button class="glass-btn browse-banner-report"><i class="fa-solid fa-copy"></i> Copy error report</button>
+                ${retry ? "<button data-cl-i18n-text=\"ui.retry\" class=\"glass-btn browse-banner-retry\"><i class=\"fa-solid fa-redo\"></i> Retry</button>" : ''}
+                <button data-cl-i18n-text="ui.copy-error-report" class="glass-btn browse-banner-report"><i class="fa-solid fa-copy"></i> Copy error report</button>
             </div>
         </div>
     `;
@@ -695,12 +701,12 @@ export async function finishBrowseImport({ view, summaryArgs, showSummary, close
             CoreAPI.showImportSummaryModal(summaryArgs);
         }
     } else {
-        if (importBtn) importBtn.innerHTML = '<i class="fa-solid fa-check"></i> Imported';
+        if (importBtn) importBtn.innerHTML = ("<i class=\"fa-solid fa-check\"></i>" + " " + clLocaleMarkup("ui.imported-cb245ae7", []) + "");
         await new Promise(r => setTimeout(r, 350));
         closePreview();
     }
 
-    CoreAPI.showToast(`Imported "${characterName}"`, 'success');
+    CoreAPI.showToast(clLocaleText("ui.imported-a1f78540", { p0: (characterName) }), 'success');
 
     await new Promise(r => setTimeout(r, 200));
     // Lightweight single-character add (avoids OOM from a full list reload on mobile).
@@ -853,7 +859,7 @@ export async function importFromPng({
             console.warn('[Import] Failed to restore raw data.name:', e?.message || e);
         }
         if (!restoreOk) {
-            api.showToast?.(`Imported "${characterName}" but couldn't restore special characters in the name; update checks may show false differences.`, 'warning', 6000);
+            api.showToast?.(clLocaleText("ui.imported-but-couldn-t-restore-special-aa9806df", { p0: (characterName) }), 'warning', 6000);
         }
     }
 

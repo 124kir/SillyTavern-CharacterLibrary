@@ -1,3 +1,4 @@
+import { t as clLocaleLabel } from '../i18n.js';
 // Provider Interface - contract for external character sources
 
 import { saveGalleryImage, resolveGalleryMediaName } from './provider-utils.js';
@@ -286,9 +287,9 @@ export class ProviderBase {
      */
     get linkStatFields() {
         return {
-            stat1: { icon: 'fa-solid fa-download', label: 'Downloads' },
-            stat2: { icon: 'fa-solid fa-heart', label: 'Favorites' },
-            stat3: { icon: 'fa-solid fa-coins', label: 'Tokens' },
+            stat1: { icon: 'fa-solid fa-download', get label() { return clLocaleLabel("ui.downloads"); } },
+            stat2: { icon: 'fa-solid fa-heart', get label() { return clLocaleLabel("ui.favorites"); } },
+            stat3: { icon: 'fa-solid fa-coins', get label() { return clLocaleLabel("ui.tokens-726934ea"); } },
         };
     }
 

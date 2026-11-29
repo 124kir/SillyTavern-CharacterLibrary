@@ -1,3 +1,5 @@
+import { markupText as clLocaleMarkup } from './i18n.js';
+import { t as clLocaleText } from './i18n.js';
 // AI CSS Assistant: chat interface for generating snippets via LLM.
 
 import CoreAPI from './core-api.js';
@@ -529,22 +531,22 @@ async function loadProfiles() {
 
         if (!s.hasProfiles) {
             loadedProfiles = [];
-            if (statusEl) statusEl.textContent = 'No Connection Profiles found in SillyTavern.';
-            selectEl.innerHTML = '<option value="">(no profiles)</option>';
+            if (statusEl) statusEl.textContent = clLocaleText("ui.no-connection-profiles-found-in-sillytavern-4f6b05e7");
+            selectEl.innerHTML = "<option data-cl-i18n-text=\"ui.no-profiles-6d55feb6\" value=\"\">(no profiles)</option>";
             selectEl._customSelect?.refresh();
             return;
         }
         if (!ccProfiles.length) {
             loadedProfiles = [];
-            if (statusEl) statusEl.textContent = 'No Chat Completion profiles in SillyTavern.';
-            selectEl.innerHTML = '<option value="">(no CC profiles)</option>';
+            if (statusEl) statusEl.textContent = clLocaleText("ui.no-chat-completion-profiles-in-sillytavern-0df475c5");
+            selectEl.innerHTML = "<option data-cl-i18n-text=\"ui.no-cc-profiles-11cd1846\" value=\"\">(no CC profiles)</option>";
             selectEl._customSelect?.refresh();
             return;
         }
         loadedProfiles = ccProfiles;
 
         selectEl.innerHTML = ccProfiles.map(p =>
-            `<option value="${CoreAPI.escapeHtml(p.id)}">${CoreAPI.escapeHtml(p.name || p.api || 'Unnamed')}</option>`
+            `<option value="${CoreAPI.escapeHtml(p.id)}">${CoreAPI.escapeHtml(p.name || p.api || clLocaleText("collection.unnamed"))}</option>`
         ).join('');
 
         const savedId = getSavedProfileId();
@@ -560,7 +562,7 @@ async function loadProfiles() {
         updateConnectionStatus();
     } catch (err) {
         console.error('[CSSAssistant] loadProfiles failed:', err);
-        if (statusEl) statusEl.textContent = 'Could not reach SillyTavern server.';
+        if (statusEl) statusEl.textContent = clLocaleText("ui.could-not-reach-sillytavern-server-07ca6962");
     }
 }
 
@@ -569,7 +571,7 @@ function updateConnectionStatus() {
     if (!statusEl) return;
     const profile = getSelectedProfile();
     if (!profile) {
-        statusEl.textContent = activeSource ? `${activeSource}${activeModel ? ' / ' + activeModel : ''}` : 'No profile selected.';
+        statusEl.textContent = activeSource ? `${activeSource}${activeModel ? ' / ' + activeModel : ''}` : clLocaleText("ui.no-profile-selected-a294a502");
         return;
     }
     const label = profile.model || profile.api || 'unknown';
@@ -657,27 +659,27 @@ function buildModalHTML() {
     <div class="cl-modal css-assistant-modal" id="cssAssistantModal">
         <div class="cl-modal-content">
             <div class="cl-modal-header">
-                <h3><i class="fa-solid fa-wand-magic-sparkles"></i> CSS Assistant</h3>
-                <button class="cl-modal-close" id="cssAssistantCloseBtn" title="Close"><i class="fa-solid fa-xmark"></i></button>
+                <h3 data-cl-i18n-text="ui.css-assistant-c4207437"><i class="fa-solid fa-wand-magic-sparkles"></i> CSS Assistant</h3>
+                <button data-cl-i18n-title="ui.close" class="cl-modal-close" id="cssAssistantCloseBtn" title="Close"><i class="fa-solid fa-xmark"></i></button>
             </div>
             <div class="cl-modal-body css-assistant-body">
                 <div class="css-assistant-toolbar">
                     <div class="css-assistant-profile-row">
-                        <label for="cssAssistantProfile">Connection</label>
+                        <label data-cl-i18n-text="ui.connection" for="cssAssistantProfile">Connection</label>
                         <select id="cssAssistantProfile" class="glass-select"></select>
-                        <span id="cssAssistantConnectionStatus" class="css-assistant-status">Loading...</span>
+                        <span data-cl-i18n-text="ui.loading" id="cssAssistantConnectionStatus" class="css-assistant-status">Loading...</span>
                     </div>
-                    <button class="cl-btn cl-btn-sm cl-btn-secondary" id="cssAssistantResetBtn" title="Start a new conversation"><i class="fa-solid fa-rotate-left"></i> Reset</button>
+                    <button data-cl-i18n-title="ui.start-a-new-conversation-2a1dc4f7" data-cl-i18n-text="ui.reset-1273fbb7" class="cl-btn cl-btn-sm cl-btn-secondary" id="cssAssistantResetBtn" title="Start a new conversation"><i class="fa-solid fa-rotate-left"></i> Reset</button>
                 </div>
                 <div class="css-assistant-context-banner" id="cssAssistantContextBanner" hidden>
                     <i class="fa-solid fa-link"></i>
-                    <span class="css-assistant-context-text">Iterating on snippet <strong id="cssAssistantContextName"></strong>. Its current CSS will be attached to your next message.</span>
-                    <button class="css-assistant-context-dismiss" id="cssAssistantContextDismiss" title="Discard context (fresh chat)"><i class="fa-solid fa-xmark"></i></button>
+                    <span data-cl-i18n-text="ui.iterating-on-snippet-20e6a63c ui.its-current-css-will-be-attached-d1b69c74" class="css-assistant-context-text">Iterating on snippet <strong id="cssAssistantContextName"></strong>. Its current CSS will be attached to your next message.</span>
+                    <button data-cl-i18n-title="ui.discard-context-fresh-chat-1b5ca544" class="css-assistant-context-dismiss" id="cssAssistantContextDismiss" title="Discard context (fresh chat)"><i class="fa-solid fa-xmark"></i></button>
                 </div>
                 <div class="css-assistant-chat" id="cssAssistantChat"></div>
                 <div class="css-assistant-empty" id="cssAssistantEmpty">
                     <i class="fa-solid fa-comments"></i>
-                    <p>Describe the look you want. Examples:</p>
+                    <p data-cl-i18n-text="ui.describe-the-look-you-want-examples-bd29cea7">Describe the look you want. Examples:</p>
                     <ul>
                         <li>"Pink synthwave theme with glowing accents"</li>
                         <li>"Make character cards round and bigger"</li>
@@ -686,10 +688,10 @@ function buildModalHTML() {
                 </div>
             </div>
             <div class="cl-modal-footer css-assistant-footer">
-                <textarea id="cssAssistantInput" class="glass-input css-assistant-input" placeholder="Describe a UI tweak (Enter to send, Shift+Enter for newline)" rows="1"></textarea>
+                <textarea data-cl-i18n-placeholder="ui.describe-a-ui-tweak-enter-to-ec71d061" id="cssAssistantInput" class="glass-input css-assistant-input" placeholder="Describe a UI tweak (Enter to send, Shift+Enter for newline)" rows="1"></textarea>
                 <div class="css-assistant-footer-actions">
-                    <button class="cl-btn cl-btn-danger cl-hidden" id="cssAssistantCancelBtn"><i class="fa-solid fa-stop"></i> Stop</button>
-                    <button class="cl-btn cl-btn-primary" id="cssAssistantSendBtn"><i class="fa-solid fa-paper-plane"></i> Send</button>
+                    <button data-cl-i18n-text="ui.stop" class="cl-btn cl-btn-danger cl-hidden" id="cssAssistantCancelBtn"><i class="fa-solid fa-stop"></i> Stop</button>
+                    <button data-cl-i18n-text="ui.send" class="cl-btn cl-btn-primary" id="cssAssistantSendBtn"><i class="fa-solid fa-paper-plane"></i> Send</button>
                 </div>
             </div>
         </div>
@@ -711,7 +713,7 @@ function renderAssistantMessage(content, messageIndex) {
     }
     const prose = content.replace(/```css\s*\n[\s\S]*?```/i, '').replace(/```\s*\n[\s\S]*?```/i, '').trim();
     const updateBtn = iterationSnippetId
-        ? `<button class="cl-btn cl-btn-sm cl-btn-primary css-assistant-update-snippet" data-msg-index="${messageIndex}" title="Replace the current snippet with this CSS"><i class="fa-solid fa-floppy-disk"></i> Update &ldquo;${escapeHtml(iterationSnippetName)}&rdquo;</button>`
+        ? `<button data-cl-i18n-title="ui.replace-the-current-snippet-with-this-8f0add1a" class="cl-btn cl-btn-sm cl-btn-primary css-assistant-update-snippet" data-msg-index="${messageIndex}" title="Replace the current snippet with this CSS"><i class="fa-solid fa-floppy-disk"></i> ${clLocaleMarkup("ui.update-b22d7d5a", [(escapeHtml(iterationSnippetName))])}</button>`
         : '';
     const addBtnVariant = iterationSnippetId ? 'cl-btn-secondary' : 'cl-btn-primary';
     return `
@@ -749,14 +751,14 @@ function renderChat() {
         if (msg.role === 'user') {
             return `
                 <div class="css-assistant-msg user">
-                    <div class="css-assistant-msg-role"><i class="fa-solid fa-user"></i> You</div>
+                    <div data-cl-i18n-text="ui.you" class="css-assistant-msg-role"><i class="fa-solid fa-user"></i> You</div>
                     <div class="css-assistant-msg-text">${renderMarkdownLite(msg.content)}</div>
                 </div>
             `;
         }
         return `
             <div class="css-assistant-msg assistant">
-                <div class="css-assistant-msg-role"><i class="fa-solid fa-wand-magic-sparkles"></i> Assistant</div>
+                <div data-cl-i18n-text="ui.assistant" class="css-assistant-msg-role"><i class="fa-solid fa-wand-magic-sparkles"></i> Assistant</div>
                 ${renderAssistantMessage(msg.content, conversationIndex)}
             </div>
         `;
@@ -772,7 +774,7 @@ function renderThinking() {
     ind.className = 'css-assistant-msg assistant thinking';
     ind.id = 'cssAssistantThinking';
     ind.innerHTML = `
-        <div class="css-assistant-msg-role"><i class="fa-solid fa-wand-magic-sparkles"></i> Assistant</div>
+        <div data-cl-i18n-text="ui.assistant" class="css-assistant-msg-role"><i class="fa-solid fa-wand-magic-sparkles"></i> Assistant</div>
         <div class="css-assistant-thinking-dots"><span></span><span></span><span></span></div>
     `;
     chatEl.appendChild(ind);
@@ -799,7 +801,7 @@ function setPendingContext(ctx) {
     const nameEl = document.getElementById('cssAssistantContextName');
     if (!banner || !nameEl) return;
     if (ctx) {
-        nameEl.textContent = ctx.name || 'Untitled';
+        nameEl.textContent = ctx.name || clLocaleText("ui.untitled-598b22e5");
         banner.hidden = false;
     } else {
         banner.hidden = true;
@@ -846,7 +848,7 @@ async function sendMessage() {
         removeThinking();
         CoreAPI.debugLog?.('[CSSAssistant] Reply:', reply);
         if (!reply || !reply.trim()) {
-            CoreAPI.showToast?.('Model returned empty response. It may be overloaded or the request too large. Try again.', 'warning', 4000);
+            CoreAPI.showToast?.(clLocaleText("ui.model-returned-empty-response-it-may-39d22720"), 'warning', 4000);
             conversation.pop();
         } else {
             conversation.push({ role: 'assistant', content: reply });
@@ -857,7 +859,7 @@ async function sendMessage() {
         conversation.pop();
         if (!err.isCancelled) {
             console.error('[CSSAssistant] send failed:', err);
-            CoreAPI.showToast?.(err.message || 'Generation failed', 'error');
+            CoreAPI.showToast?.(err.message || clLocaleText("ui.generation-failed-ffd4a26d"), 'error');
             if (input) input.value = text;
         }
         renderChat();
@@ -873,10 +875,10 @@ function cancelSend() {
 
 function resetConversation() {
     if (conversation.filter(m => m.role !== 'system').length === 0) {
-        CoreAPI.showToast?.('Conversation is already empty', 'info', 1500);
+        CoreAPI.showToast?.(clLocaleText("ui.conversation-is-already-empty-b41834ce"), 'info', 1500);
         return;
     }
-    if (!window.confirm('Reset the conversation? This clears all messages in this session.')) return;
+    if (!window.confirm(clLocaleText("ui.reset-the-conversation-this-clears-all-ae4375a6"))) return;
     conversation = [];
     iterationSnippetId = null;
     iterationSnippetName = '';
@@ -893,7 +895,7 @@ async function addAsSnippet(messageIndex) {
     if (!msg || msg.role !== 'assistant') return;
     const css = extractCssBlock(msg.content);
     if (!css) {
-        CoreAPI.showToast?.('No CSS block found in this message', 'warning');
+        CoreAPI.showToast?.(clLocaleText("ui.no-css-block-found-in-this-814ba822"), 'warning');
         return;
     }
     const name = snippetNameFromCss(css);
@@ -901,7 +903,7 @@ async function addAsSnippet(messageIndex) {
     await createSnippet({ name, css: body, enabled: false });
     try { renderCustomCssSidebar(); } catch { /* not rendered yet */ }
     try { setSnippetsDirty(true); } catch { /* ditto */ }
-    CoreAPI.showToast?.(`Snippet "${name}" added`, 'success', 2000);
+    CoreAPI.showToast?.(clLocaleText("ui.snippet-added-5d996e3b", { p0: (name) }), 'success', 2000);
 }
 
 function stripTitleComment(css) {
@@ -915,14 +917,14 @@ async function updateIterationSnippet(messageIndex) {
     if (!msg || msg.role !== 'assistant') return;
     const css = extractCssBlock(msg.content);
     if (!css) {
-        CoreAPI.showToast?.('No CSS block found in this message', 'warning');
+        CoreAPI.showToast?.(clLocaleText("ui.no-css-block-found-in-this-814ba822"), 'warning');
         return;
     }
     // Could have been deleted in another modal.
     const data = await loadSnippets();
     const snippet = data?.snippets?.find(s => s.id === iterationSnippetId);
     if (!snippet) {
-        CoreAPI.showToast?.(`Snippet "${iterationSnippetName}" no longer exists. Saved as new instead.`, 'warning', 3000);
+        CoreAPI.showToast?.(clLocaleText("ui.snippet-no-longer-exists-saved-as-ac3b409a", { p0: (iterationSnippetName) }), 'warning', 3000);
         await createSnippet({ name: iterationSnippetName || snippetNameFromCss(css), css: stripTitleComment(css), enabled: false });
         iterationSnippetId = null;
         iterationSnippetName = '';
@@ -931,14 +933,14 @@ async function updateIterationSnippet(messageIndex) {
         try { setSnippetsDirty(true); } catch { /* ignore */ }
         return;
     }
-    if (!window.confirm(`Replace the CSS in "${snippet.name || 'Untitled'}" with this new version? The previous CSS will be overwritten.`)) return;
+    if (!window.confirm(clLocaleText("ui.replace-the-css-in-with-this-5292ddb0", { p0: (snippet.name || 'Untitled') }))) return;
     await updateSnippet(iterationSnippetId, { css: stripTitleComment(css) });
     try { renderCustomCssSidebar(); } catch { /* ignore */ }
     try { setSnippetsDirty(true); } catch { /* ignore */ }
     try {
         if (getActiveSnippetId() === iterationSnippetId) loadSnippetIntoEditor(iterationSnippetId);
     } catch { /* custom-css editor not open, nothing to refresh */ }
-    CoreAPI.showToast?.(`Snippet "${snippet.name}" updated`, 'success', 2000);
+    CoreAPI.showToast?.(clLocaleText("ui.snippet-updated-12aabb38", { p0: (snippet.name) }), 'success', 2000);
 }
 
 // ========================================
@@ -960,7 +962,7 @@ function injectModal() {
     // Shorter hint on mobile, re-synced on live mode flips since injectModal only runs once.
     const desktopPlaceholder = input.placeholder;
     const syncPlaceholder = () => {
-        input.placeholder = CoreAPI.isMobileMode() ? 'Describe a UI tweak' : desktopPlaceholder;
+        input.placeholder = CoreAPI.isMobileMode() ? clLocaleText("ui.describe-a-ui-tweak-b7cdd29d") : desktopPlaceholder;
     };
     syncPlaceholder();
     document.addEventListener('cl-mobile-mode-change', syncPlaceholder);
@@ -998,9 +1000,9 @@ function injectModal() {
             if (css) {
                 try {
                     await navigator.clipboard.writeText(css);
-                    CoreAPI.showToast?.('CSS copied to clipboard', 'success', 1500);
+                    CoreAPI.showToast?.(clLocaleText("ui.css-copied-to-clipboard-6ccbcefb"), 'success', 1500);
                 } catch {
-                    CoreAPI.showToast?.('Clipboard write blocked by browser', 'warning');
+                    CoreAPI.showToast?.(clLocaleText("ui.clipboard-write-blocked-by-browser-e0bc1a0a"), 'warning');
                 }
             }
             return;

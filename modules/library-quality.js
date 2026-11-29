@@ -1,3 +1,5 @@
+import { t as clLocaleText } from './i18n.js';
+import { t } from './i18n.js';
 import CoreAPI from './core-api.js';
 import { inspectCard, scanCards } from './library-quality-engine.js';
 import { summarizeCard, aggregateInsightsAsync } from './library-insights.js';
@@ -18,16 +20,16 @@ function setup() {
     const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./library-quality.css', import.meta.url).href; document.head.append(css);
     modal = document.createElement('div'); modal.className = 'cl-modal'; modal.id = 'libraryQualityModal';
     modal.innerHTML = `<div class="cl-modal-content lq-dialog" role="dialog" aria-modal="true" aria-labelledby="lqTitle">
-        <div class="cl-modal-header"><h3 id="lqTitle"><i class="fa-solid fa-heart-pulse"></i> Library Quality &amp; Insights</h3><button class="cl-modal-close" id="lqClose" aria-label="Close"><i class="fa-solid fa-xmark"></i></button></div>
+        <div class="cl-modal-header"><h3 data-cl-i18n-text="ui.library-quality-insights" id="lqTitle"><i class="fa-solid fa-heart-pulse"></i> Library Quality &amp; Insights</h3><button data-cl-i18n-aria-label="ui.close" class="cl-modal-close" id="lqClose" aria-label="Close"><i class="fa-solid fa-xmark"></i></button></div>
         <div class="cl-modal-body lq-body">
-          <details class="lq-note"><summary>Local scan · review suggestions manually</summary><p>Only cards returned by SillyTavern can be checked; corrupt or unnamed files may be absent. Source availability is not checked online. Matching PNG hashes identify identical files; parsed data excludes images. Text, name and content matches are review hints. Chat statistics are not used. Cards opened here use plain-text previews and hide lorebooks; the connected editor is read-only.</p></details>
-          <div class="lq-controls"><button class="action-btn primary" id="lqScan">Scan library</button><button class="action-btn secondary" id="lqCancel" disabled>Cancel scan</button><span id="lqProgress" role="status">Ready to scan locally.</span></div>
-          <label class="lq-note"><input type="checkbox" id="lqExperimental"> Experimental content matching (manual review; applies on next scan)</label><progress id="lqBar" value="0" max="1" aria-label="Scan progress"></progress>
-          <div id="lqMessage" role="status"></div><div id="lqSummary" class="lq-summary"></div><div id="lqHealth" class="lq-health" aria-label="Collection status"></div>
-          <div class="lq-tabs"><button class="action-btn secondary" id="lqShowIssues">Review findings</button><button class="action-btn secondary" id="lqShowInsights">Insights</button></div>
-          <section id="lqIssueView"><div class="lq-controls"><label>Severity <select id="lqSeverity"><option value="all">All</option><option value="error">Errors</option><option value="warning">Warnings</option><option value="recommendation">Recommendations</option><option value="unavailable">Unavailable</option></select></label><label>Category <select id="lqCategory"><option value="all">All</option></select></label><label>Sort <select id="lqSort"><option value="severity">Severity</option><option value="name">Name</option></select></label><label><input type="checkbox" id="lqAccepted"> Show accepted</label></div><div id="lqIssues"></div></section>
-          <section id="lqInsightsView" hidden><p class="lq-note">Values describe card metadata and text length, not chat activity. Select a count to review matching cards.</p><div id="lqInsights"></div><div id="lqSelection"></div></section>
-          <div class="lq-controls lq-paging"><button class="action-btn secondary" id="lqPrev">Previous</button><span id="lqPage"></span><button class="action-btn secondary" id="lqNext">Next</button></div>
+          <details class="lq-note"><summary data-cl-i18n-text="ui.local-scan-review-suggestions-manually">Local scan · review suggestions manually</summary><p data-cl-i18n-text="ui.only-cards-returned-by-sillytavern-can-be">Only cards returned by SillyTavern can be checked; corrupt or unnamed files may be absent. Source availability is not checked online. Matching PNG hashes identify identical files; parsed data excludes images. Text, name and content matches are review hints. Chat statistics are not used. Cards opened here use plain-text previews and hide lorebooks; the connected editor is read-only.</p></details>
+          <div class="lq-controls"><button data-cl-i18n-text="ui.scan-library" class="action-btn primary" id="lqScan">Scan library</button><button data-cl-i18n-text="ui.cancel-scan" class="action-btn secondary" id="lqCancel" disabled>Cancel scan</button><span data-cl-i18n-text="ui.ready-to-scan-locally" id="lqProgress" role="status">Ready to scan locally.</span></div>
+          <label data-cl-i18n-text="ui.experimental-content-matching-manual-review-applies-on" class="lq-note"><input type="checkbox" id="lqExperimental"> Experimental content matching (manual review; applies on next scan)</label><progress data-cl-i18n-aria-label="ui.scan-progress" id="lqBar" value="0" max="1" aria-label="Scan progress"></progress>
+          <div id="lqMessage" role="status"></div><div id="lqSummary" class="lq-summary"></div><div data-cl-i18n-aria-label="ui.collection-status" id="lqHealth" class="lq-health" aria-label="Collection status"></div>
+          <div class="lq-tabs"><button data-cl-i18n-text="ui.review-findings" class="action-btn secondary" id="lqShowIssues">Review findings</button><button data-cl-i18n-text="ui.insights" class="action-btn secondary" id="lqShowInsights">Insights</button></div>
+          <section id="lqIssueView"><div class="lq-controls"><label data-cl-i18n-text="ui.severity">Severity <select id="lqSeverity"><option data-cl-i18n-text="ui.all" value="all">All</option><option data-cl-i18n-text="ui.errors" value="error">Errors</option><option data-cl-i18n-text="ui.warnings" value="warning">Warnings</option><option data-cl-i18n-text="ui.recommendations" value="recommendation">Recommendations</option><option data-cl-i18n-text="ui.unavailable" value="unavailable">Unavailable</option></select></label><label data-cl-i18n-text="ui.category">Category <select id="lqCategory"><option data-cl-i18n-text="ui.all" value="all">All</option></select></label><label data-cl-i18n-text="ui.sort">Sort <select id="lqSort"><option data-cl-i18n-text="ui.severity" value="severity">Severity</option><option data-cl-i18n-text="ui.name" value="name">Name</option></select></label><label data-cl-i18n-text="ui.show-accepted"><input type="checkbox" id="lqAccepted"> Show accepted</label></div><div id="lqIssues"></div></section>
+          <section id="lqInsightsView" hidden><p data-cl-i18n-text="ui.values-describe-card-metadata-and-text-length" class="lq-note">Values describe card metadata and text length, not chat activity. Select a count to review matching cards.</p><div id="lqInsights"></div><div id="lqSelection"></div></section>
+          <div class="lq-controls lq-paging"><button data-cl-i18n-text="ui.previous" class="action-btn secondary" id="lqPrev">Previous</button><span id="lqPage"></span><button data-cl-i18n-text="ui.next" class="action-btn secondary" id="lqNext">Next</button></div>
         </div></div>`;
     document.body.append(modal);
     store = createExceptions(createQualityStorage(CoreAPI));
@@ -49,7 +51,7 @@ window.openLibraryQualityResults = openModal;
 function status(message) { byId('lqMessage').textContent = message; }
 function paged(list) {
     const total = Math.max(1, Math.ceil(list.length / PAGE_SIZE)); page = Math.min(page, total - 1);
-    byId('lqPage').textContent = `${list.length} items · ${page + 1} / ${total}`;
+    byId('lqPage').textContent = clLocaleText("ui.items-b04a7f89", { p0: (list.length), p1: (page + 1), p2: (total) });
     byId('lqPrev').disabled = page === 0; byId('lqNext').disabled = page >= total - 1;
     return list.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
 }
@@ -116,7 +118,7 @@ async function run() {
     if (controller) return;
     const current = controller = new AbortController();
     const includeContent = byId('lqExperimental').checked; byId('lqExperimental').disabled = true;
-    byId('lqScan').disabled = true; byId('lqCancel').disabled = false; byId('lqIssueView').inert = true; byId('lqInsightsView').inert = true; byId('lqProgress').textContent = 'Preparing scan...'; status('');
+    byId('lqScan').disabled = true; byId('lqCancel').disabled = false; byId('lqIssueView').inert = true; byId('lqInsightsView').inert = true; byId('lqProgress').textContent = t("ui.preparing-scan"); status('');
     const chars = CoreAPI.getAllCharacters().slice();
     byId('lqBar').max = Math.max(chars.length, 1); byId('lqBar').value = 0;
     try {
@@ -136,9 +138,9 @@ async function run() {
                 try { duplicate = await summarizeDuplicates(card, checks?.links, undefined, checks?.fileHash); if (duplicate) duplicate.cardHash = checks?.cardHash; } catch (_) {}
                 return { ...summarizeCard(card, checks?.sources, checks?.linkKnown !== false, checks?.fileBytes), duplicate, duplicateUnavailable: !!card && !duplicate, fileHashUnavailable: !!card && !!checks?.fileHashUnavailable, cardHashUnavailable: !!card && !!checks?.cardHashUnavailable };
             },
-            onProgress(done, total) { byId('lqBar').value = done; byId('lqProgress').textContent = `Scanning ${done} / ${total}`; },
+            onProgress(done, total) { byId('lqBar').value = done; byId('lqProgress').textContent = clLocaleText("ui.scanning-52cf6f6d", { p0: (done), p1: (total) }); },
         });
-        if (result.cancelled) { byId('lqProgress').textContent = `Cancelled after ${result.completed} / ${chars.length}; previous results retained.`; return; }
+        if (result.cancelled) { byId('lqProgress').textContent = clLocaleText("ui.cancelled-after-previous-results-retained-d96e191d", { p0: (result.completed), p1: (chars.length) }); return; }
         for (const row of result.results) if (row.summary.fileHashUnavailable) row.findings.push({ code: 'file-duplicate-check-unavailable', severity: 'unavailable', target: 'card', reason: 'Exact PNG comparison could not be completed for this card.', evidence: null });
         for (const row of result.results) if (row.summary.cardHashUnavailable) row.findings.push({ code: 'card-data-comparison-unavailable', severity: 'unavailable', target: 'card', reason: 'Card data comparison could not be completed for this card.', evidence: null });
         for (const row of result.results) if (row.summary.duplicateUnavailable) row.findings.push({ code: 'duplicate-check-unavailable', severity: 'unavailable', target: 'card', reason: 'Duplicate comparison could not be completed for this card.', evidence: null });
@@ -155,6 +157,7 @@ async function run() {
                 for (const [index, keys] of matches) result.results[index].findings.push({
                     code: 'possible-content-duplicate', severity: 'recommendation', target: 'card',
                     reason: `${keys.length} similar card text ${keys.length === 1 ? 'match suggests' : 'matches suggest'} a possible variant; review manually.`,
+                    count:keys.length,
                     evidence: keys.sort(),
                 });
                 continue;
@@ -162,14 +165,14 @@ async function run() {
             for (const group of list) for (const index of group.indexes) {
                 const row = result.results[index];
                 const finding = type === 'files'
-                    ? { code: 'duplicate-png', severity: 'warning', target: 'card', reason: `${group.indexes.length} PNG files have identical SHA-256 fingerprints.` }
+                    ? { code: 'duplicate-png', severity: 'warning', target: 'card', count:group.indexes.length, reason: `${group.indexes.length} PNG files have identical SHA-256 fingerprints.` }
                     : type === 'cardData'
-                    ? { code: 'duplicate-card-data', severity: 'warning', target: 'card', reason: `${group.indexes.length} cards have matching parsed card data; PNG images may differ.` }
+                    ? { code: 'duplicate-card-data', severity: 'warning', target: 'card', count:group.indexes.length, reason: `${group.indexes.length} cards have matching parsed card data; PNG images may differ.` }
                     : type === 'exact'
-                    ? { code: 'duplicate-text', severity: 'warning', target: 'card', reason: `Selected text fields exactly match on ${group.indexes.length} cards; other data may differ.` }
+                    ? { code: 'duplicate-text', severity: 'warning', target: 'card', count:group.indexes.length, reason: `Selected text fields exactly match on ${group.indexes.length} cards; other data may differ.` }
                     : type === 'probable'
-                        ? { code: 'possible-duplicate', severity: 'recommendation', target: 'card', reason: `${group.indexes.length} cards share a normalized name and author; they may be variants.` }
-                        : { code: 'duplicate-identifier:' + JSON.parse(group.key)[0], severity: 'warning', target: 'card', reason: `An identifier is shared by ${group.indexes.length} cards; review whether this is intentional.` };
+                        ? { code: 'possible-duplicate', severity: 'recommendation', target: 'card', count:group.indexes.length, reason: `${group.indexes.length} cards share a normalized name and author; they may be variants.` }
+                        : { code: 'duplicate-identifier:' + JSON.parse(group.key)[0], severity: 'warning', target: 'card', count:group.indexes.length, reason: `An identifier is shared by ${group.indexes.length} cards; review whether this is intentional.` };
                 finding.evidence = duplicateGroupEvidence(type, group, row.summary.duplicate.fingerprint);
                 row.findings.push(finding);
             }
@@ -178,11 +181,11 @@ async function run() {
         let checked = 0;
         for (const row of result.results) {
             for (const finding of row.findings) nextEntries.push({ char: row.item, finding, accepted: false });
-            if (++checked % 100 === 0) { byId('lqProgress').textContent = `Preparing findings ${checked} / ${result.completed}`; await new Promise(resolve => setTimeout(resolve, 0)); }
-            if (current.signal.aborted) { byId('lqProgress').textContent = 'Cancelled; previous results retained.'; return; }
+            if (++checked % 100 === 0) { byId('lqProgress').textContent = clLocaleText("ui.preparing-findings-5ceab089", { p0: (checked), p1: (result.completed) }); await new Promise(resolve => setTimeout(resolve, 0)); }
+            if (current.signal.aborted) { byId('lqProgress').textContent = t("ui.cancelled-previous-results-retained"); return; }
         }
         try {
-            byId('lqProgress').textContent = 'Checking exceptions…';
+            byId('lqProgress').textContent = t("ui.checking-exceptions");
             const accepted = await store.checkMany(nextEntries, current.signal);
             nextEntries.forEach((entry, index) => { entry.accepted = accepted[index]; });
         } catch (error) {
@@ -192,20 +195,20 @@ async function run() {
         }
         rows = result.results; entries = nextEntries; duplicateGroups = groups; contentEnabledAtScan = includeContent; metricLimits = {}; insightCache = null; insightEpoch++; hasScan = true; selection = null; page = 0;
         if (!chars.length) byId('lqBar').value = 1;
-        byId('lqProgress').textContent = `Scan complete: ${result.completed} cards.`;
+        byId('lqProgress').textContent = clLocaleText("ui.scan-complete-cards-05e26f97", { p0: (result.completed) });
         renderSummary(); renderCurrent();
-    } catch (error) { if (current.signal.aborted) byId('lqProgress').textContent = 'Cancelled; previous results retained.'; else status(`Scan failed: ${error.message}. Previous results were retained.`); }
+    } catch (error) { if (current.signal.aborted) byId('lqProgress').textContent = t("ui.cancelled-previous-results-retained"); else status(`Scan failed: ${error.message}. Previous results were retained.`); }
     finally { if (controller === current) controller = null; byId('lqScan').disabled = false; byId('lqExperimental').disabled = false; byId('lqCancel').disabled = true; byId('lqIssueView').inert = false; byId('lqInsightsView').inert = false; }
 }
 function renderSummary() {
     const categories = new Map();
     for (const item of entries) if (!item.accepted) categories.set(item.finding.code, (categories.get(item.finding.code) || 0) + 1);
     const select = byId('lqCategory'), previous = select.value;
-    select.replaceChildren(new Option('All', 'all'));
+    select.replaceChildren(new Option(clLocaleText("ui.all"), 'all'));
     for (const [code, count] of [...categories].sort((a,b) => a[0].localeCompare(b[0]))) select.add(new Option(`${code.replaceAll(/[-:]/g, ' ')} (${count})`, code));
     if ([...select.options].some(option => option.value === previous)) select.value = previous;
     const root = byId('lqSummary'); root.replaceChildren();
-    const allCards = el('button', `${rows.length} cards`, 'lq-counter lq-counter-total');
+    const allCards = el('button', clLocaleText("ui.cards-cf6ebe07", { p0: (rows.length) }), 'lq-counter lq-counter-total');
     allCards.onclick = () => { byId('lqShowInsights').click(); selectAndReveal({ label: 'All cards', indices: rows.map((_, index) => index) }); }; root.append(allCards);
     for (const severity of ['error', 'warning', 'recommendation', 'unavailable']) {
         const count = entries.filter(e => e.finding.severity === severity && !e.accepted).length;
@@ -229,6 +232,24 @@ function renderSummary() {
         health.append(segment);
     }
 }
+function findingMessage(finding) {
+    const [family, qualifier] = finding.code.split(':');
+    let key = family;
+    if (family === 'possible-content-duplicate') key = 'similar-text';
+    if (family === 'source-address-unavailable') {
+        if (finding.reason.endsWith('does not expose an address for local validation.')) key = 'source-address-missing';
+        else if (finding.reason.endsWith('source address could not be checked by its URL parser.')) key = 'source-address-check';
+    }
+    const provider = qualifier ? CoreAPI.getProvider(qualifier)?.name || qualifier : undefined;
+    const messageKey = 'quality.' + key;
+    if (family === 'source-address-unavailable' && key !== family || finding.count !== undefined || qualifier === undefined ||
+        family.endsWith('-identifier') || provider) {
+        const translated = clLocaleText(messageKey, { field:qualifier, provider, count:finding.count });
+        if (translated !== messageKey) return translated;
+    }
+    return finding.reason;
+}
+
 function renderIssues() {
     const severity = byId('lqSeverity').value, category = byId('lqCategory').value, accepted = byId('lqAccepted').checked;
     const filtered = entries.filter(e => (severity === 'all' || e.finding.severity === severity) && (category === 'all' || e.finding.code === category) && (accepted || !e.accepted));
@@ -236,10 +257,11 @@ function renderIssues() {
     const root = byId('lqIssues'); root.replaceChildren();
     for (const item of paged(filtered)) {
         const row = el('article', null, 'lq-row'); const info = el('div');
-        info.append(el('strong', item.char.name || item.char.avatar || 'Unnamed card'), el('p', `${item.finding.severity}: ${item.finding.reason}`));
+        const severityLabel = clLocaleText('quality.severity.' + item.finding.severity);
+        info.append(el('strong', item.char.name || item.char.avatar || clLocaleText("ui.unnamed-card-4e9b9cbf")), el('p', `${severityLabel}: ${findingMessage(item.finding)}`));
         const actions = el('div', null, 'lq-row-actions');
-        const open = el('button', item.finding.target === 'card' ? 'Open card' : 'Open field', 'action-btn secondary'); open.onclick = () => goToCard(item.char, item.finding.target);
-        const accept = el('button', item.accepted ? 'Undo acceptance' : 'Accept finding', 'action-btn secondary');
+        const open = el('button', item.finding.target === 'card' ? t("ui.open-card") : t("ui.open-field"), 'action-btn secondary'); open.onclick = () => goToCard(item.char, item.finding.target);
+        const accept = el('button', item.accepted ? t("ui.undo-acceptance") : t("ui.accept-finding"), 'action-btn secondary');
         accept.disabled = !exceptionsAvailable;
         accept.onclick = async () => {
             accept.disabled = true;
@@ -248,15 +270,15 @@ function renderIssues() {
         };
         actions.append(open, accept); row.append(info, actions); root.append(row);
     }
-    if (!filtered.length) root.append(el('p', 'No findings in this view.'));
+    if (!filtered.length) root.append(el('p', t("ui.no-findings-in-this-view")));
 }
 async function renderInsights() {
     const epoch = ++insightEpoch, currentRows = rows;
     const root = byId('lqInsights'); root.replaceChildren();
-    if (!hasScan) { root.append(el('p', 'Run a scan to see insights.')); paged([]); return; }
+    if (!hasScan) { root.append(el('p', t("ui.run-a-scan-to-see-insights"))); paged([]); return; }
     let stats = insightCache;
     if (!stats) {
-        root.append(el('p', 'Preparing insights…'));
+        root.append(el('p', t("ui.preparing-insights")));
         byId('lqSelection').replaceChildren(); paged([]);
         try { stats = await aggregateInsightsAsync(currentRows.map(row => row.summary), { shouldCancel: () => epoch !== insightEpoch || rows !== currentRows }); }
         catch (error) { status(`Could not prepare insights: ${error.message}`); return; }
@@ -271,7 +293,7 @@ async function renderInsights() {
     }
     root.append(totals);
     const ranking = el('details', null, 'lq-metric'); ranking.open = true;
-    ranking.append(el('summary', 'Most common findings'));
+    ranking.append(el('summary', t("ui.most-common-findings")));
     const counts = new Map();
     for (const entry of entries) if (!entry.accepted) counts.set(entry.finding.code, (counts.get(entry.finding.code) || 0) + 1);
     for (const [code, count] of [...counts].sort((a,b) => b[1]-a[1]).slice(0, 8)) {
@@ -279,12 +301,12 @@ async function renderInsights() {
         button.onclick = () => { byId('lqCategory').value = code; byId('lqSeverity').value = 'all'; byId('lqShowIssues').click(); };
         ranking.append(button);
     }
-    if (!counts.size) ranking.append(el('p', 'No active findings.'));
+    if (!counts.size) ranking.append(el('p', t("ui.no-active-findings")));
     root.append(ranking);
-    const duplicates = el('details', null, 'lq-metric'); duplicates.open = true; duplicates.append(el('summary', 'Duplicate candidates'));
+    const duplicates = el('details', null, 'lq-metric'); duplicates.open = true; duplicates.append(el('summary', t("ui.duplicate-candidates")));
     for (const [label, groups] of [['Identical PNG groups', duplicateGroups.files], ['Matching card data groups', duplicateGroups.cardData], ['Matching text groups', duplicateGroups.exact], ['Similar name and author groups', duplicateGroups.probable], ...(contentEnabledAtScan ? [['Experimental content pairs (manual review)', duplicateGroups.content]] : [])]) {
         const indices = [...new Set(groups.flatMap(group => group.indexes))];
-        const button = el('button', `${label}: ${groups.length} groups / ${indices.length} cards`, 'lq-chip');
+        const button = el('button', clLocaleText("ui.groups-cards-fe2a32a5", { p0: (label), p1: (groups.length), p2: (indices.length) }), 'lq-chip');
         button.onclick = () => { selectAndReveal({ label, groups }); };
         duplicates.append(button);
     }
@@ -293,7 +315,7 @@ async function renderInsights() {
         const block = el('details', null, 'lq-metric'); block.open = ['Sources', 'Authors', 'Tags'].includes(name);
         block.append(el('summary', name));
         const sorted = [...map].sort((a, b) => b[1].length - a[1].length);
-        const search = el('input', null, 'lq-search'); search.type = 'search'; search.placeholder = `Search ${name.toLowerCase()}`; search.setAttribute('aria-label', search.placeholder);
+        const search = el('input', null, 'lq-search'); search.type = 'search'; search.placeholder = clLocaleText("ui.search-2f824d00", { p0: (name.toLowerCase()) }); search.setAttribute('aria-label', search.placeholder);
         const list = el('div', null, 'lq-metric-list');
         const draw = () => {
             list.replaceChildren();
@@ -308,10 +330,10 @@ async function renderInsights() {
                 list.append(button);
             }
             if (filtered.length > limit) {
-                const more = el('button', `Show more (${limit} / ${filtered.length})`, 'lq-chip');
+                const more = el('button', clLocaleText("ui.show-more-ff43e80e", { p0: (limit), p1: (filtered.length) }), 'lq-chip');
                 more.onclick = () => { metricLimits[name] = limit + 10; draw(); }; list.append(more);
             }
-            if (!filtered.length) list.append(el('p', 'No matching values.'));
+            if (!filtered.length) list.append(el('p', t("ui.no-matching-values")));
         };
         search.oninput = () => { metricLimits[name] = 10; draw(); }; block.append(search, list); draw(); root.append(block);
     }
@@ -333,16 +355,16 @@ function renderSelection() {
                 list.replaceChildren();
                 const matches = group.indexes.filter(index => String(rows[index].item.name || rows[index].item.avatar || '').toLowerCase().includes(query));
                 for (const index of matches.slice(0, limit)) {
-                    const char = rows[index].item, button = el('button', char.name || char.avatar || 'Unnamed card', 'lq-selection');
+                    const char = rows[index].item, button = el('button', char.name || char.avatar || clLocaleText("ui.unnamed-card-4e9b9cbf"), 'lq-selection');
                     button.onclick = () => goToCard(char, 'card'); list.append(button);
                 }
                 if (matches.length > limit) {
-                    const more = el('button', `Show more (${limit} / ${matches.length})`, 'lq-chip');
+                    const more = el('button', clLocaleText("ui.show-more-ff43e80e", { p0: (limit), p1: (matches.length) }), 'lq-chip');
                     more.onclick = () => { limit += 20; draw(); }; list.append(more);
                 }
             };
             if (group.indexes.length > 20) {
-                const search = el('input', null, 'lq-search'); search.type = 'search'; search.placeholder = 'Search this group'; search.setAttribute('aria-label', 'Search this duplicate group');
+                const search = el('input', null, 'lq-search'); search.type = 'search'; search.placeholder = t("ui.search-this-group"); search.setAttribute('aria-label', t("ui.search-this-duplicate-group"));
                 search.oninput = () => { query = search.value.toLowerCase(); limit = 20; draw(); }; box.append(search);
             }
             box.append(list); draw(); root.append(box);
@@ -350,7 +372,7 @@ function renderSelection() {
         return;
     }
     for (const index of paged(selection.indices)) {
-        const char = rows[index].item, button = el('button', char.name || char.avatar || 'Unnamed card', 'lq-selection');
+        const char = rows[index].item, button = el('button', char.name || char.avatar || clLocaleText("ui.unnamed-card-4e9b9cbf"), 'lq-selection');
         button.onclick = () => goToCard(char, 'card'); root.append(button);
     }
 }

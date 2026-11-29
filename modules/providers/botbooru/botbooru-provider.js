@@ -1,3 +1,4 @@
+import { t as clLocaleLabel } from '../../i18n.js';
 // Botbooru Provider - full implementation for the Botbooru character source
 //
 // Handles browsing, linking, card fetching, update checking, and import
@@ -62,7 +63,7 @@ class BotbooruProvider extends ProviderBase {
     get iconUrl() { return `${BOTBOORU_BASE}/favicon.ico`; }
     // Base SFW browse/import needs no cl-helper; only the account login handshake does
     // (/botbooru-login shipped 1.6.0; the basic-auth reroute in 1.7.0 is an edge, not gated here).
-    get clHelperFeatures() { return { login: { minVersion: '1.6.0', label: 'Logging in' } }; }
+    get clHelperFeatures() { return { login: { minVersion: '1.6.0', get label() { return clLocaleLabel("ui.logging-in-8a00bfd9"); } } }; }
     get browseView() { return botbooruBrowseView; }
 
     // ── Lifecycle ───────────────────────────────────────────
@@ -306,7 +307,7 @@ class BotbooruProvider extends ProviderBase {
         return [
             {
                 path: 'extensions.botbooru.tagline',
-                label: 'Botbooru Tagline',
+                get label() { return clLocaleLabel("ui.botbooru-tagline-de4c0799"); },
                 icon: 'fa-solid fa-quote-left',
                 optional: true,
                 group: 'tagline',
@@ -396,7 +397,7 @@ class BotbooruProvider extends ProviderBase {
         return [
             {
                 key: 'botbooruToken',
-                label: 'Bearer Token',
+                get label() { return clLocaleLabel("ui.bearer-token-14e54541"); },
                 type: 'password',
                 defaultValue: null,
                 hint: 'JWT from Botbooru login (valid ~90 days)',
@@ -404,7 +405,7 @@ class BotbooruProvider extends ProviderBase {
             },
             {
                 key: 'botbooruTrackDownloads',
-                label: 'Report downloads to Botbooru',
+                get label() { return clLocaleLabel("ui.report-downloads-to-botbooru"); },
                 type: 'checkbox',
                 defaultValue: true,
                 hint: 'Feeds the download counters on the site',
@@ -412,7 +413,7 @@ class BotbooruProvider extends ProviderBase {
             },
             {
                 key: 'botbooruShowNsfl',
-                label: 'Include NSFL posts',
+                get label() { return clLocaleLabel("ui.include-nsfl-posts"); },
                 type: 'checkbox',
                 defaultValue: false,
                 hint: 'Only applies while NSFW browsing is enabled',

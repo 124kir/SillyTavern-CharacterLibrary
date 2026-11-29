@@ -1,3 +1,4 @@
+import { t as clLocaleLabel } from '../i18n.js';
 import { CL_HELPER_PLUGIN_BASE, supportsDiscoveryProxy } from './provider-utils.js';
 import { makeBookmark } from '../saved-for-later.js';
 import { searchSpicyCharacters, fetchSpicyDetail, parseSpicyDetail, spicyPublicCardFields } from './spicychat/spicychat-api.js';
@@ -29,9 +30,9 @@ const normalize = (provider, id, name, author, raw, fields) => {
 
 const sources = {
     spicychat: {
-        sorts: { trending:'Trending', rating:'Top rated', popular:'Most messages', newest:'Newest' },
-        options: { excludeTags: 'Exclude tags (comma separated)' },
-        tagsHelp: 'matches any listed tag',
+        sorts: { get trending() { return clLocaleLabel("ui.trending-ddfe68ad"); }, get rating() { return clLocaleLabel("ui.top-rated-5982f035"); }, get popular() { return clLocaleLabel("ui.most-messages-670310b5"); }, get newest() { return clLocaleLabel("ui.newest-f286119e"); } },
+        options: { get excludeTags() { return clLocaleLabel("ui.exclude-tags-comma-separated-8a4b9749"); } },
+        get tagsHelp() { return clLocaleLabel("ui.matches-any-listed-tag-4ba1e3ba"); },
         globalMature: true,
         publicFilter: true,
         async search({ query, options, page, signal, request }, api) {
@@ -86,8 +87,8 @@ const sources = {
     },
     chartavern: {
         sorts: CT_SORT_OPTIONS,
-        options: { excludeTags: 'Exclude tags (comma separated)', minimumTokens: 'Minimum tokens', hasLorebook: 'Has lorebook', isOC: 'Original characters' },
-        tagsHelp: 'uses CharacterTavern tag matching',
+        options: { get excludeTags() { return clLocaleLabel("ui.exclude-tags-comma-separated-8a4b9749"); }, get minimumTokens() { return clLocaleLabel("ui.minimum-tokens-b8d0c7e6"); }, get hasLorebook() { return clLocaleLabel("ui.has-lorebook-346dc395"); }, get isOC() { return clLocaleLabel("ui.original-characters-b9b18984"); } },
+        get tagsHelp() { return clLocaleLabel("ui.uses-charactertavern-tag-matching-498a3810"); },
         globalMature: true,
         async search({ query, options, page, signal, request }, api) {
             const result = await searchCards({
@@ -124,9 +125,9 @@ const sources = {
         },
     },
     botbooru: {
-        sorts: { latest:'Latest', favorites:'Most favorites', views:'Most views', downloads:'Most downloads' },
-        options: { excludeTags: 'Exclude tags (comma separated)', minimumTokens: 'Minimum tokens', hideAi: 'Hide AI content' },
-        tagsHelp: 'adds tag terms to Botbooru’s search syntax',
+        sorts: { get latest() { return clLocaleLabel("ui.latest-74aca8d4"); }, get favorites() { return clLocaleLabel("ui.most-favorites-86309784"); }, get views() { return clLocaleLabel("ui.most-views-677ed423"); }, get downloads() { return clLocaleLabel("ui.most-downloads-cb47d838"); } },
+        options: { get excludeTags() { return clLocaleLabel("ui.exclude-tags-comma-separated-8a4b9749"); }, get minimumTokens() { return clLocaleLabel("ui.minimum-tokens-b8d0c7e6"); }, get hideAi() { return clLocaleLabel("ui.hide-ai-content-ede95c89"); } },
+        get tagsHelp() { return clLocaleLabel("ui.adds-tag-terms-to-botbooru-s-4e0f17bc"); },
         async search({ query, options, page, signal, request }) {
             const offset = (page - 1) * size;
             const tagTerm = tag => tag.replace(/\s+/g, '_');
@@ -177,7 +178,7 @@ export function createDiscoveryAdapters(providers, api) {
         const source = sources[provider.id];
         return {
             id: provider.id, name: provider.name, provider,
-            sorts: source.sorts, options: source.options, tagsHelp: source.tagsHelp,
+            sorts: source.sorts, options: source.options, get tagsHelp() { return source.tagsHelp; },
             globalMature: !!source.globalMature, publicFilter: !!source.publicFilter,
             canPreview: provider.supportsInAppPreview, canImport: provider.supportsImport,
             search: ({ query, filters, page, signal, request }) => source.search({

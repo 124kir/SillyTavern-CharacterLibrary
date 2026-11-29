@@ -1,3 +1,6 @@
+import { t as clLocaleLabel } from '../i18n.js';
+import { markupText as clLocaleMarkup } from '../i18n.js';
+import { t as clLocaleText } from '../i18n.js';
 // BrowseView - base class for provider browse views in the Online tab
 
 import CoreAPI from '../core-api.js';
@@ -779,7 +782,7 @@ export class BrowseView {
             for (const btn of list.querySelectorAll('.follow-mgr-unfollow-btn[data-confirming]')) {
                 delete btn.dataset.confirming;
                 btn.classList.remove('confirming');
-                btn.title = 'Unfollow';
+                btn.title = clLocaleText("ui.unfollow");
                 btn.innerHTML = '<i class="fa-solid fa-user-minus"></i>';
             }
         }
@@ -905,9 +908,9 @@ export class BrowseView {
     getPossibleMatchTier(name, creator) {
         const score = this.getPossibleMatchScore(name, creator);
         if (score < getPossibleMatchMinScore()) return { show: false, tier: '', tooltip: '' };
-        if (score >= POSSIBLE_MATCH_TIER_HIGH) return { show: true, tier: 'high', tooltip: 'Very likely in your library' };
-        if (score >= POSSIBLE_MATCH_TIER_MED) return { show: true, tier: 'med', tooltip: 'Likely the same character' };
-        return { show: true, tier: 'low', tooltip: 'Possible match (same name)' };
+        if (score >= POSSIBLE_MATCH_TIER_HIGH) return { show: true, tier: 'high', tooltip: clLocaleText("ui.very-likely-in-your-library-5b0d68fb") };
+        if (score >= POSSIBLE_MATCH_TIER_MED) return { show: true, tier: 'med', tooltip: clLocaleText("ui.likely-the-same-character-bc692286") };
+        return { show: true, tier: 'low', tooltip: clLocaleText("ui.possible-match-same-name-6f27ed56") };
     }
 
     _computePossibleMatchScore(name, creator) {
@@ -1073,7 +1076,7 @@ export class BrowseView {
                 if (badgesEl) {
                     badgesEl.querySelector('.possible-library')?.remove();
                     if (!badgesEl.querySelector('.in-library')) {
-                        badgesEl.insertAdjacentHTML('afterbegin', '<span class="browse-feature-badge in-library" title="In Your Library"><i class="fa-solid fa-check"></i></span>');
+                        badgesEl.insertAdjacentHTML('afterbegin', '<span data-cl-i18n-title="ui.in-your-library" class="browse-feature-badge in-library" title="In Your Library"><i class="fa-solid fa-check"></i></span>');
                     }
                 }
             }
@@ -1511,8 +1514,8 @@ export class BrowseView {
      */
     getFollowingManagerSortOptions() {
         return [
-            { value: 'name_asc', label: 'Name A-Z' },
-            { value: 'name_desc', label: 'Name Z-A' },
+            { value: 'name_asc', get label() { return clLocaleLabel("ui.name-a-z-aa3c75d2"); } },
+            { value: 'name_desc', get label() { return clLocaleLabel("ui.name-z-a-058e9db5"); } },
         ];
     }
 
@@ -1535,7 +1538,7 @@ export class BrowseView {
                 <div class="follow-mgr-toolbar">
                     <div class="follow-mgr-search-wrap">
                         <i class="fa-solid fa-magnifying-glass"></i>
-                        <input type="search" class="follow-mgr-search glass-input"
+                        <input data-cl-i18n-placeholder="ui.filter-creators" type="search" class="follow-mgr-search glass-input"
                                id="${pid}FollowMgrSearch" placeholder="Filter creators...">
                     </div>
                     <div class="follow-mgr-toolbar-actions">
@@ -1547,12 +1550,12 @@ export class BrowseView {
                 <div class="follow-mgr-list" id="${pid}FollowMgrList"></div>
                 <div class="follow-mgr-empty hidden" id="${pid}FollowMgrEmpty">
                     <i class="fa-solid fa-user-group"></i>
-                    <p>No followed creators</p>
+                    <p data-cl-i18n-text="ui.no-followed-creators">No followed creators</p>
                 </div>
                 <div class="follow-mgr-add">
-                    <input type="search" class="follow-mgr-add-input glass-input"
+                    <input data-cl-i18n-placeholder="ui.follow-by-name-or-url" type="search" class="follow-mgr-add-input glass-input"
                            id="${pid}FollowMgrAddInput" placeholder="Follow by name or URL...">
-                    <button class="follow-mgr-add-btn glass-btn" id="${pid}FollowMgrAddBtn"
+                    <button data-cl-i18n-title="ui.follow-creator" class="follow-mgr-add-btn glass-btn" id="${pid}FollowMgrAddBtn"
                             title="Follow creator">
                         <i class="fa-solid fa-user-plus"></i>
                     </button>
@@ -1603,7 +1606,7 @@ export class BrowseView {
                 }
             } catch (e) {
                 console.error('[FollowingManager] Follow failed:', e);
-                CoreAPI.showToast?.('Failed to follow creator', 'error');
+                CoreAPI.showToast?.(clLocaleText("ui.failed-to-follow-creator-0c5c9dc3"), 'error');
             } finally {
                 addBtn?.classList.remove('loading');
             }
@@ -1745,11 +1748,11 @@ export class BrowseView {
                     <div class="follow-mgr-card-name">${name}</div>
                     <div class="follow-mgr-card-meta">
                         ${username ? `<span class="follow-mgr-card-handle">@${username}</span>` : ''}
-                        ${charCount >= 0 ? `<span class="follow-mgr-card-count">${charCount} char${charCount !== 1 ? 's' : ''}</span>` : ''}
+                        ${charCount >= 0 ? `<span class="follow-mgr-card-count">${clLocaleMarkup("ui.characters-27d474b0", [(charCount)])}</span>` : ''}
                     </div>
                 </div>
                 <div class="follow-mgr-card-actions">
-                    <button class="follow-mgr-unfollow-btn glass-btn icon-only"
+                    <button data-cl-i18n-title="ui.unfollow" class="follow-mgr-unfollow-btn glass-btn icon-only"
                             title="Unfollow">
                         <i class="fa-solid fa-user-minus"></i>
                     </button>
@@ -1779,12 +1782,12 @@ export class BrowseView {
         if (!btn.dataset.confirming) {
             btn.dataset.confirming = '1';
             btn.classList.add('confirming');
-            btn.title = 'Click again to confirm';
+            btn.title = clLocaleText("ui.click-again-to-confirm-a8b37d36");
             btn.innerHTML = '<i class="fa-solid fa-check"></i>';
             this._mgrConfirmTimer = setTimeout(() => {
                 delete btn.dataset.confirming;
                 btn.classList.remove('confirming');
-                btn.title = 'Unfollow';
+                btn.title = clLocaleText("ui.unfollow");
                 btn.innerHTML = '<i class="fa-solid fa-user-minus"></i>';
             }, 3000);
             return;
@@ -1797,7 +1800,7 @@ export class BrowseView {
             success = await this.unfollowCreator(creator.id);
         } catch (e) {
             console.error('[FollowingManager] Unfollow failed:', e);
-            CoreAPI.showToast?.('Failed to unfollow creator', 'error');
+            CoreAPI.showToast?.(clLocaleText("ui.failed-to-unfollow-creator-b4ba8768"), 'error');
         }
         if (success) {
             card.addEventListener('animationend', () => {
@@ -1808,7 +1811,7 @@ export class BrowseView {
             card.classList.remove('removing');
             delete btn.dataset.confirming;
             btn.classList.remove('confirming');
-            btn.title = 'Unfollow';
+            btn.title = clLocaleText("ui.unfollow");
             btn.innerHTML = '<i class="fa-solid fa-user-minus"></i>';
         }
     }
@@ -1826,7 +1829,7 @@ export class BrowseView {
         if (!actions || actions.querySelector('.browse-cdl-btn')) return;
         const btn = document.createElement('button');
         btn.className = 'glass-btn icon-only browse-cdl-btn';
-        btn.title = 'Download all cards by this creator';
+        btn.title = clLocaleText("ui.download-all-cards-by-this-creator-894cdb52");
         btn.innerHTML = '<i class="fa-solid fa-download"></i>';
         btn.addEventListener('click', () => this.runCreatorDownload(btn));
         const last = actions.lastElementChild;
@@ -1850,7 +1853,7 @@ export class BrowseView {
         if (!this.creatorDownloadEnabled()) return;
         // one shared modal, so one active run across ALL views
         if (_cdActiveView) {
-            CoreAPI.showToast?.('A creator download is already running', 'warning');
+            CoreAPI.showToast?.(clLocaleText("ui.a-creator-download-is-already-running-ebddf236"), 'warning');
             return;
         }
         _cdActiveView = this;
@@ -1869,11 +1872,11 @@ export class BrowseView {
             try {
                 cards = await this.fetchAllCreatorCards();
             } catch (e) {
-                CoreAPI.showToast?.(`Could not fetch creator catalog: ${e?.message || e}`, 'error');
+                CoreAPI.showToast?.(clLocaleText("ui.could-not-fetch-creator-catalog-eaa203d2", { p0: (e?.message || e) }), 'error');
                 return;
             }
             if (!cards.length) {
-                CoreAPI.showToast?.('No cards found for this creator', 'info');
+                CoreAPI.showToast?.(clLocaleText("ui.no-cards-found-for-this-creator-0f4b46c2"), 'info');
                 return;
             }
 
@@ -1888,7 +1891,7 @@ export class BrowseView {
             }
 
             if (!toImport.length) {
-                CoreAPI.showToast?.(`All ${cards.length} card${cards.length === 1 ? '' : 's'} by ${creatorName} are already in your library`, 'info');
+                CoreAPI.showToast?.(clLocaleText("ui.all-cards-by-are-already-in-9bb90c3e", { p0: (cards.length), p1: (creatorName) }), 'info');
                 return;
             }
 
@@ -1944,7 +1947,7 @@ export class BrowseView {
             modal.innerHTML = `
                 <div class="cl-modal-content browse-cdl-content">
                     <div class="cl-modal-header">
-                        <h3><i class="fa-solid fa-download"></i> Creator Download</h3>
+                        <h3 data-cl-i18n-text="ui.creator-download"><i class="fa-solid fa-download"></i> Creator Download</h3>
                         <button class="cl-modal-close" id="creatorDlCloseX"><i class="fa-solid fa-xmark"></i></button>
                     </div>
                     <div class="cl-modal-body browse-cdl-body" id="creatorDlBody"></div>
@@ -1977,7 +1980,7 @@ export class BrowseView {
     _cdRequestCancel() {
         this._cdCancelled = true;
         const label = document.getElementById('creatorDlCurrent');
-        if (label) label.textContent = 'Cancelling after the current card...';
+        if (label) label.textContent = clLocaleText("ui.cancelling-after-the-current-card-3c7bc6cd");
         const btn = document.getElementById('creatorDlCancelBtn');
         if (btn) btn.disabled = true;
     }
@@ -1989,12 +1992,12 @@ export class BrowseView {
         const body = document.getElementById('creatorDlBody');
         const footer = document.getElementById('creatorDlFooter');
         body.innerHTML = `
-            <p class="browse-cdl-lead">Download <strong>${toImport}</strong> of ${total} card${total === 1 ? '' : 's'} by <strong>${esc(creatorName)}</strong>?</p>
-            ${skipped > 0 ? `<p class="browse-cdl-sub">${skipped} already in your library will be skipped.</p>` : ''}
-            <p class="browse-cdl-sub">Cards import one at a time; media downloads continue in the background queue.</p>`;
+            <p data-cl-i18n-text="ui.download" class="browse-cdl-lead">Download <strong>${toImport}</strong> ${clLocaleMarkup("ui.of-cards-by-339e2814", [(total)])} <strong>${esc(creatorName)}</strong>?</p>
+            ${skipped > 0 ? `<p class="browse-cdl-sub">${clLocaleMarkup("ui.already-in-your-library-will-be-85310106", [(skipped)])}</p>` : ''}
+            <p data-cl-i18n-text="ui.cards-import-one-at-a-time-media" class="browse-cdl-sub">Cards import one at a time; media downloads continue in the background queue.</p>`;
         footer.innerHTML = `
-            <button class="cl-btn" id="creatorDlCancelConfirm">Cancel</button>
-            <button class="cl-btn cl-btn-primary" id="creatorDlGo"><i class="fa-solid fa-download"></i> Download</button>`;
+            <button data-cl-i18n-text="ui.cancel" class="cl-btn" id="creatorDlCancelConfirm">Cancel</button>
+            <button data-cl-i18n-text="ui.download" class="cl-btn cl-btn-primary" id="creatorDlGo"><i class="fa-solid fa-download"></i> Download</button>`;
         modal.classList.add('visible');
         return new Promise(resolve => {
             this._cdConfirmResolve = resolve;
@@ -2017,11 +2020,11 @@ export class BrowseView {
         const body = document.getElementById('creatorDlBody');
         const footer = document.getElementById('creatorDlFooter');
         body.innerHTML = `
-            <p class="browse-cdl-lead">Downloading cards by <strong>${esc(creatorName)}</strong></p>
+            <p data-cl-i18n-text="ui.downloading-cards-by" class="browse-cdl-lead">Downloading cards by <strong>${esc(creatorName)}</strong></p>
             <div class="browse-cdl-bar"><div class="browse-cdl-bar-fill" id="creatorDlBarFill"></div></div>
             <div class="browse-cdl-count" id="creatorDlCount">0 / ${total}</div>
             <div class="browse-cdl-current" id="creatorDlCurrent"></div>`;
-        footer.innerHTML = `<button class="cl-btn" id="creatorDlCancelBtn">Cancel</button>`;
+        footer.innerHTML = `<button data-cl-i18n-text="ui.cancel" class="cl-btn" id="creatorDlCancelBtn">Cancel</button>`;
         document.getElementById('creatorDlCancelBtn')?.addEventListener('click', () => this._cdRequestCancel());
         modal.classList.add('visible');
     }
@@ -2039,7 +2042,7 @@ export class BrowseView {
         this._cdPhase = 'done';
         const modal = document.getElementById('creatorDlModal');
         if (modal && !modal.classList.contains('visible')) {
-            CoreAPI.showToast?.(`Creator download ${cancelled ? 'cancelled' : 'finished'}: ${imported} imported${failed > 0 ? `, ${failed} failed` : ''}`, failed > 0 ? 'warning' : 'success');
+            CoreAPI.showToast?.(clLocaleText("ui.creator-download-imported-2907a8a9", { p0: (cancelled ? 'cancelled' : 'finished'), p1: (imported), p2: (failed > 0 ? `, ${failed} failed` : '') }), failed > 0 ? 'warning' : 'success');
             return;
         }
         const esc = (s) => CoreAPI.escapeHtml?.(s) ?? s;
@@ -2050,10 +2053,10 @@ export class BrowseView {
             ? `<div class="browse-cdl-failures">${failures.map(n => `<div>${esc(n)}</div>`).join('')}</div>`
             : '';
         body.innerHTML = `
-            <p class="browse-cdl-lead">${cancelled ? 'Cancelled' : 'Done'}: <strong>${imported}</strong> imported${failed > 0 ? `, <strong>${failed}</strong> failed` : ''}${skipped > 0 ? `, ${skipped} skipped` : ''}</p>
+            <p class="browse-cdl-lead">${cancelled ? clLocaleMarkup("ui.cancelled-0ec9befc", []) : clLocaleMarkup("ui.done", [])}: <strong>${imported}</strong> ${clLocaleMarkup("ui.imported-c24ee383", [(failed > 0 ? `, <strong>${failed}</strong> failed` : ''), (skipped > 0 ? `, ${skipped} skipped` : '')])}</p>
             ${failList}
-            ${imported > 0 ? '<p class="browse-cdl-sub">Media downloads are running in the background queue (see Notifications).</p>' : ''}`;
-        footer.innerHTML = `<button class="cl-btn cl-btn-primary" id="creatorDlDoneBtn">Close</button>`;
+            ${imported > 0 ? '<p data-cl-i18n-text="ui.media-downloads-are-running-in-the-background" class="browse-cdl-sub">Media downloads are running in the background queue (see Notifications).</p>' : ''}`;
+        footer.innerHTML = `<button data-cl-i18n-text="ui.close" class="cl-btn cl-btn-primary" id="creatorDlDoneBtn">Close</button>`;
         document.getElementById('creatorDlDoneBtn')?.addEventListener('click', () => {
             document.getElementById('creatorDlModal')?.classList.remove('visible');
         });
@@ -2161,7 +2164,7 @@ export class BrowseView {
 
         const img = document.createElement('img');
         img.className = 'browse-av-image';
-        img.alt = 'Image';
+        img.alt = clLocaleText("ui.image-0ef98c9b");
         img.onload = () => spinner.remove();
         img.onerror = () => { img.onerror = null; spinner.remove(); if (fallbackSrc) img.src = fallbackSrc; else img.style.display = 'none'; };
         img.src = src;

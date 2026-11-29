@@ -1,3 +1,4 @@
+import { t as clLocaleLabel } from '../../i18n.js';
 // Pygmalion Provider - implementation for pygmalion.chat character source
 //
 // Uses Connect RPC API (public, no auth required for read operations).
@@ -137,14 +138,14 @@ class PygmalionProvider extends ProviderBase {
     get iconUrl() { return `${PYGMALION_SITE_BASE}/icons/favicon-32x32.png`; }
     // Base browse works without cl-helper; only the password login handshake needs it
     // (/pyg-login since 1.0.0). Pasting a token is the no-cl-helper fallback.
-    get clHelperFeatures() { return { login: { minVersion: '1.0.0', label: 'Password login' } }; }
+    get clHelperFeatures() { return { login: { minVersion: '1.0.0', get label() { return clLocaleLabel("ui.password-login-dc162817"); } } }; }
     get browseView() { return pygmalionBrowseView; }
 
     get linkStatFields() {
         return {
-            stat1: { icon: 'fa-solid fa-download', label: 'Downloads' },
-            stat2: { icon: 'fa-solid fa-star', label: 'Stars' },
-            stat3: { icon: 'fa-solid fa-coins', label: 'Tokens' },
+            stat1: { icon: 'fa-solid fa-download', get label() { return clLocaleLabel("ui.downloads"); } },
+            stat2: { icon: 'fa-solid fa-star', get label() { return clLocaleLabel("ui.stars-35c3ae25"); } },
+            stat3: { icon: 'fa-solid fa-coins', get label() { return clLocaleLabel("ui.tokens-726934ea"); } },
         };
     }
 
@@ -277,7 +278,7 @@ class PygmalionProvider extends ProviderBase {
         return [
             {
                 path: 'extensions.pygmalion.tagline',
-                label: 'Tagline',
+                get label() { return clLocaleLabel("ui.tagline"); },
                 icon: 'fa-solid fa-quote-left',
                 optional: true,
                 group: 'tagline',
@@ -442,7 +443,7 @@ class PygmalionProvider extends ProviderBase {
         return [
             {
                 key: 'pygmalionEmail',
-                label: 'Email',
+                get label() { return clLocaleLabel("ui.email-2"); },
                 type: 'text',
                 defaultValue: null,
                 hint: 'Pygmalion account email (requires cl-helper plugin)',
@@ -450,7 +451,7 @@ class PygmalionProvider extends ProviderBase {
             },
             {
                 key: 'pygmalionPassword',
-                label: 'Password',
+                get label() { return clLocaleLabel("ui.password-2"); },
                 type: 'password',
                 defaultValue: null,
                 hint: 'Pygmalion account password (stored locally, never sent to third parties)',
@@ -458,7 +459,7 @@ class PygmalionProvider extends ProviderBase {
             },
             {
                 key: 'pygmalionRememberCredentials',
-                label: 'Remember credentials (auto-refresh token)',
+                get label() { return clLocaleLabel("ui.remember-credentials-auto-refresh-token"); },
                 type: 'checkbox',
                 defaultValue: false,
                 section: 'Login'

@@ -1,3 +1,4 @@
+import { markupText as clLocaleMarkup } from './i18n.js';
 // Flags characters missing a gallery_id and offers one-click assignment (folder names are computed live by the index.js Proxy).
 
 import * as CoreAPI from './core-api.js';
@@ -58,7 +59,7 @@ export function updateWarningIndicator(audit = null) {
             visible: true,
             level: 'activity',
             icon: 'fa-solid fa-spinner fa-spin',
-            title: 'Gallery sync — recovering character data…',
+            title: clLocaleText("ui.gallery-sync-recovering-character-data-8e7b382f"),
         };
         if (dropdown) showRecoveryDropdown(dropdown);
         CoreAPI.refreshNotificationsUI();
@@ -73,7 +74,7 @@ export function updateWarningIndicator(audit = null) {
             visible: true,
             level: 'warning',
             badge: missingIds > 99 ? '99+' : missingIds,
-            title: `${missingIds} character${missingIds !== 1 ? 's' : ''} without gallery_id - click to review`,
+            title: clLocaleText("ui.characters-without-gallery-id-click-to-263bae87", { p0: missingIds }),
         };
     } else {
         _sectionStatus = {
@@ -81,8 +82,8 @@ export function updateWarningIndicator(audit = null) {
             level: 'none',
             badge: '',
             title: (audit.issues.unknown || 0) > 0
-                ? 'Gallery sync status - all checked characters have IDs'
-                : 'Gallery sync status - all characters have IDs',
+                ? clLocaleText("ui.gallery-sync-status-all-checked-characters-82cc17ee")
+                : clLocaleText("ui.gallery-sync-status-all-characters-have-789c68af"),
         };
     }
 
@@ -97,10 +98,10 @@ function showRecoveryDropdown(dropdown) {
     content.innerHTML = `
         <div class="sync-dropdown-header" style="justify-content:center;gap:10px;opacity:0.8;">
             <i class="fa-solid fa-spinner fa-spin"></i>
-            <span>Recovering character data…</span>
+            <span data-cl-i18n-text="ui.recovering-character-data-f19c88e4">Recovering character data…</span>
         </div>
         <div class="sync-dropdown-stats" style="opacity:0.5;text-align:center;">
-            <span>Gallery sync status will update automatically once complete.</span>
+            <span data-cl-i18n-text="ui.gallery-sync-status-will-update-automatically-316006d0">Gallery sync status will update automatically once complete.</span>
         </div>
     `;
 }
@@ -118,25 +119,25 @@ function updateDropdownContent(dropdown, audit) {
     content.innerHTML = `
         <div class="sync-dropdown-header ${statusClass}">
             <i class="fa-solid ${missingIds === 0 ? 'fa-circle-check' : 'fa-triangle-exclamation'}"></i>
-            <span>${missingIds === 0 ? (unknown > 0 ? 'All checked characters have gallery IDs' : 'All characters have gallery IDs') : `${missingIds} missing gallery_id`}</span>
+            <span>${missingIds === 0 ? (unknown > 0 ? clLocaleMarkup("ui.all-checked-characters-have-gallery-56a3e80c", []) : clLocaleMarkup("ui.all-characters-have-gallery-ids-6a214233", [])) : clLocaleMarkup("ui.missing-gallery-id-e5c994ff", [missingIds])}</span>
         </div>
         <div class="sync-dropdown-stats">
-            <span><i class="fa-solid fa-users"></i> ${audit.totalCharacters} chars</span>
-            <span><i class="fa-solid fa-check"></i> ${hasId} with ID</span>
-            ${unknown > 0 ? `<span title="Character data could not be loaded for these; they are not counted as missing"><i class="fa-solid fa-circle-question"></i> ${unknown} not checked</span>` : ''}
+            <span><i class="fa-solid fa-users"></i> ${clLocaleMarkup("ui.chars-97dedde9", [(audit.totalCharacters)])}</span>
+            <span><i class="fa-solid fa-check"></i> ${clLocaleMarkup("ui.with-id-59f8f9e8", [(hasId)])}</span>
+            ${unknown > 0 ? `<span data-cl-i18n-title="ui.character-data-could-not-be-loaded-8e46a4f8" title="Character data could not be loaded for these; they are not counted as missing"><i class="fa-solid fa-circle-question"></i> ${clLocaleMarkup("ui.not-checked-d368cd11", [(unknown)])}</span>` : ''}
         </div>
         ${missingIds > 0 ? `
         <div class="sync-dropdown-actions">
-            <button class="action-btn secondary small" id="syncDropdownDetailsBtn">
+            <button data-cl-i18n-text="ui.details" class="action-btn secondary small" id="syncDropdownDetailsBtn">
                 <i class="fa-solid fa-magnifying-glass"></i> Details
             </button>
-            <button class="action-btn primary small" id="syncDropdownFixBtn">
+            <button data-cl-i18n-text="ui.assign-ids-6df5267a" class="action-btn primary small" id="syncDropdownFixBtn">
                 <i class="fa-solid fa-fingerprint"></i> Assign IDs
             </button>
         </div>
         ` : `
         <div class="sync-dropdown-actions">
-            <button class="action-btn secondary small" id="syncDropdownDetailsBtn">
+            <button data-cl-i18n-text="ui.settings" class="action-btn secondary small" id="syncDropdownDetailsBtn">
                 <i class="fa-solid fa-gear"></i> Settings
             </button>
         </div>
@@ -183,7 +184,7 @@ export async function init() {
         id: 'gallery-sync',
         getStatus: () => _sectionStatus,
         onOpen: (sectionEl) => {
-            sectionEl.innerHTML = '<div class="sync-dropdown-loading"><i class="fa-solid fa-spinner fa-spin"></i> Checking...</div>';
+            sectionEl.innerHTML = "<div data-cl-i18n-text=\"ui.checking\" class=\"sync-dropdown-loading\"><i class=\"fa-solid fa-spinner fa-spin\"></i> Checking...</div>";
             const dropdown = document.getElementById('notificationsDropdown');
             if (CoreAPI.isExtensionsRecoveryInProgress()) {
                 showRecoveryDropdown(dropdown);

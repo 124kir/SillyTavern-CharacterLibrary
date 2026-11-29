@@ -1,3 +1,6 @@
+import { markupText as clLocaleMarkup } from './i18n.js';
+import { t as clLocaleText } from './i18n.js';
+import { t as clText } from './i18n.js';
 // Character version history - local snapshots + remote provider versions
 
 import * as CoreAPI from './core-api.js';
@@ -488,32 +491,32 @@ function buildPaneHtml() {
     const hasRemote = !!currentProvider;
     return `
         <div class="vt-container">
-            <button class="vt-btn vt-back-btn"><i class="fa-solid fa-arrow-left"></i> Back to list</button>
+            <button data-cl-i18n-text="ui.back-to-list-81dd8ae4" class="vt-btn vt-back-btn"><i class="fa-solid fa-arrow-left"></i> Back to list</button>
             <div class="vt-toolbar">
                 ${hasRemote ? `
                 <div class="vt-sub-tabs">
-                    <button class="vt-sub-tab ${activeTab === 'remote' ? 'active' : ''}" data-vt-tab="remote">
+                    <button data-cl-i18n-text="ui.remote-d495ab6c" class="vt-sub-tab ${activeTab === 'remote' ? 'active' : ''}" data-vt-tab="remote">
                         <i class="fa-solid fa-cloud"></i> Remote
                     </button>
-                    <button class="vt-sub-tab ${activeTab === 'local' ? 'active' : ''}" data-vt-tab="local">
+                    <button data-cl-i18n-text="smart.local" class="vt-sub-tab ${activeTab === 'local' ? 'active' : ''}" data-vt-tab="local">
                         <i class="fa-solid fa-bookmark"></i> Local
                     </button>
                 </div>` : `
                 <div class="vt-sub-tabs">
-                    <span class="vt-sub-tab active" style="cursor:default;">
+                    <span data-cl-i18n-text="ui.local-snapshots-055da858" class="vt-sub-tab active" style="cursor:default;">
                         <i class="fa-solid fa-bookmark"></i> Local Snapshots
                     </span>
                 </div>`}
                 <div class="vt-toolbar-right">
-                    <button class="vt-btn vt-save-snapshot" title="Save current card state as a snapshot">
+                    <button data-cl-i18n-title="ui.save-current-card-state-as-a-c8209d95" data-cl-i18n-text="ui.save-snapshot-9762b02f" class="vt-btn vt-save-snapshot" title="Save current card state as a snapshot">
                         <i class="fa-solid fa-camera"></i> Save Snapshot
                     </button>
-                    <button class="vt-btn vt-refresh" title="Refresh">
+                    <button data-cl-i18n-title="ui.refresh" class="vt-btn vt-refresh" title="Refresh">
                         <i class="fa-solid fa-arrows-rotate"></i>
                     </button>
                 </div>
             </div>
-            <div class="vt-status">
+            <div data-cl-i18n-text="ui.loading" class="vt-status">
                 <i class="fa-solid fa-spinner fa-spin"></i> Loading...
             </div>
             <div class="vt-body">
@@ -522,12 +525,12 @@ function buildPaneHtml() {
             </div>
             <div class="vt-actions vt-hidden">
                 <div class="vt-actions-left">
-                    <button class="vt-btn vt-rename" title="Rename snapshot"><i class="fa-solid fa-pen"></i></button>
-                    <button class="vt-btn vt-delete" title="Delete snapshot"><i class="fa-solid fa-trash-can"></i></button>
+                    <button data-cl-i18n-title="ui.rename-snapshot-cece9475" class="vt-btn vt-rename" title="Rename snapshot"><i class="fa-solid fa-pen"></i></button>
+                    <button data-cl-i18n-title="ui.delete-snapshot-62c42bc2" class="vt-btn vt-delete" title="Delete snapshot"><i class="fa-solid fa-trash-can"></i></button>
                 </div>
                 <div class="vt-actions-right">
-                    <button class="vt-btn vt-undo" title="Undo last restore"><i class="fa-solid fa-rotate-left"></i> Undo</button>
-                    <button class="vt-btn vt-restore" title="Restore this version"><i class="fa-solid fa-download"></i> Restore</button>
+                    <button data-cl-i18n-title="ui.undo-last-restore-8a072bb9" data-cl-i18n-text="ui.undo-70374434" class="vt-btn vt-undo" title="Undo last restore"><i class="fa-solid fa-rotate-left"></i> Undo</button>
+                    <button data-cl-i18n-text="ui.restore-051d2f4d" data-cl-i18n-title="ui.restore-this-version-1f8ece00" class="vt-btn vt-restore" title="Restore this version"><i class="fa-solid fa-download"></i> Restore</button>
                 </div>
             </div>
         </div>
@@ -653,14 +656,14 @@ async function loadRemoteVersions() {
             return;
         }
 
-        status.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Fetching version history...';
+        status.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.fetching-version-history-d30d1ee7", []) + "");
         list.innerHTML = '';
 
         const versions = await currentProvider.fetchVersionList(currentLinkInfo);
         if (gen !== _renderGen) return;
 
         if (!versions.length) {
-            status.innerHTML = '<i class="fa-solid fa-info-circle"></i> No version history found';
+            status.innerHTML = ("<i class=\"fa-solid fa-info-circle\"></i>" + " " + clLocaleMarkup("ui.no-version-history-found-ae7300b3", []) + "");
             return;
         }
 
@@ -670,14 +673,14 @@ async function loadRemoteVersions() {
     } catch (e) {
         if (gen !== _renderGen) return;
         console.error('[CharVersions] loadRemoteVersions:', e);
-        status.innerHTML = `<i class="fa-solid fa-xmark"></i> Error: ${esc(e.message)}`;
+        status.innerHTML = `<i class="fa-solid fa-xmark"></i> ${clLocaleMarkup("ui.error-76cdcc51", [(esc(e.message))])}`;
     }
 }
 
 function renderRemoteList(versions) {
     const status = el('.vt-status');
     const list = el('.vt-list');
-    status.innerHTML = `<i class="fa-solid fa-clock-rotate-left"></i> ${versions.length} version${versions.length !== 1 ? 's' : ''} found`;
+    status.innerHTML = `<i class="fa-solid fa-clock-rotate-left"></i> ${clLocaleMarkup("ui.versions-found-0082eb06", [(versions.length)])}`;
 
     // Provider "page" entry - shows what the provider's metadata API returns,
     // which can differ from the Git-exported card.json that versions are based on.
@@ -690,15 +693,15 @@ function renderRemoteList(versions) {
     function buildPageEntry() {
         if (!showPageEntry) return '';
         const dateHtml = pageDateValid
-            ? `<i class="fa-regular fa-clock"></i> <span title="${esc(pageDate.toLocaleString())}">Last activity ${relTime(pageDate)}</span>`
-            : `<i class="fa-solid fa-globe"></i> <span>Metadata API</span>`;
+            ? `<i class="fa-regular fa-clock"></i> <span title="${esc(pageDate.toLocaleString())}">${clLocaleMarkup("ui.last-activity-f7bfbb6b", [(relTime(pageDate))])}</span>`
+            : `<i class="fa-solid fa-globe"></i> <span data-cl-i18n-text="ui.metadata-api-8bfb8a30">Metadata API</span>`;
         return `
             <div class="vt-item provider-page" data-ref="__provider_page__">
                 <div class="vt-item-header">
                     <span class="vt-item-id">${esc(pageLabel)}</span>
                     <span class="vt-badge provider-page">API</span>
                 </div>
-                <div class="vt-item-title">Current published state from ${esc(currentProvider.name)}</div>
+                <div class="vt-item-title">${clLocaleMarkup("ui.current-published-state-from-0e1f9cfa", [(esc(currentProvider.name))])}</div>
                 <div class="vt-item-date">${dateHtml}</div>
             </div>`;
     }
@@ -722,7 +725,7 @@ function renderRemoteList(versions) {
             <div class="vt-item ${isLatest ? 'latest' : ''}" data-ref="${esc(vid)}" data-full-id="${esc(v.ref)}">
                 <div class="vt-item-header">
                     <span class="vt-item-id">${esc(vid)}</span>
-                    ${isLatest ? '<span class="vt-badge latest">Latest</span>' : ''}
+                    ${isLatest ? "<span data-cl-i18n-text=\"ui.latest-551423f1\" class=\"vt-badge latest\">Latest</span>" : ''}
                 </div>
                 <div class="vt-item-title">${esc(CoreAPI.truncate(title, 55))}</div>
                 <div class="vt-item-date">
@@ -758,7 +761,7 @@ async function loadLocalSnapshots() {
     const actions = el('.vt-actions');
     if (!status || !list) return;
 
-    status.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Loading snapshots...';
+    status.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.loading-snapshots-803b86a0", []) + "");
     list.innerHTML = '';
     if (preview) { preview.innerHTML = ''; preview.classList.add('vt-hidden'); }
     if (actions) actions.classList.add('vt-hidden');
@@ -771,15 +774,15 @@ async function loadLocalSnapshots() {
         selectedSnapshotId = null;
 
         if (!snaps.length) {
-            status.innerHTML = '<i class="fa-solid fa-info-circle"></i><span>No snapshots yet — click <b>Save Snapshot</b> to create one</span>';
+            status.innerHTML = "<i class=\"fa-solid fa-info-circle\"></i><span data-cl-i18n-text=\"ui.no-snapshots-yet-click-c69dd63b ui.to-create-one-7feaad06\">No snapshots yet — click <b data-cl-i18n-text=\"ui.save-snapshot-9762b02f\">Save Snapshot</b> to create one</span>";
             return;
         }
-        status.innerHTML = `<i class="fa-solid fa-bookmark"></i> ${snaps.length} snapshot${snaps.length !== 1 ? 's' : ''}`;
+        status.innerHTML = `<i class="fa-solid fa-bookmark"></i> ${clLocaleMarkup("ui.snapshots-3c401d89", [(snaps.length)])}`;
         renderSnapshotList(snaps);
     } catch (e) {
         if (gen !== _renderGen) return;
         console.error('[CharVersions] loadLocalSnapshots:', e);
-        status.innerHTML = '<i class="fa-solid fa-xmark"></i> Error loading snapshots';
+        status.innerHTML = ("<i class=\"fa-solid fa-xmark\"></i>" + " " + clLocaleMarkup("ui.error-loading-snapshots-d9ec2b75", []) + "");
     }
 }
 
@@ -827,7 +830,7 @@ async function selectVersion(shortId, fullId) {
 
     const preview = el('.vt-preview');
     preview.classList.remove('vt-hidden');
-    preview.innerHTML = '<div class="vt-loading"><i class="fa-solid fa-spinner fa-spin"></i> Loading version data...</div>';
+    preview.innerHTML = "<div data-cl-i18n-text=\"ui.loading-version-data-e89be018\" class=\"vt-loading\"><i class=\"fa-solid fa-spinner fa-spin\"></i> Loading version data...</div>";
 
     const ref = fullId || shortId;
     const cacheKey = `${currentProvider.id}:${ref}`;
@@ -845,13 +848,13 @@ async function selectVersion(shortId, fullId) {
                 versionDataCache.set(cacheKey, card);
             }
         }
-        if (!card) { preview.innerHTML = '<div class="vt-error"><i class="fa-solid fa-exclamation-triangle"></i> Could not load version data</div>'; return; }
+        if (!card) { preview.innerHTML = "<div data-cl-i18n-text=\"ui.could-not-load-version-data-d3c63697\" class=\"vt-error\"><i class=\"fa-solid fa-exclamation-triangle\"></i> Could not load version data</div>"; return; }
         // Display copy only: the cached fetch stays raw so restore aliases exactly once.
         const display = Array.isArray(card.tags) ? { ...card, tags: CoreAPI.applyTagAliases(card.tags) } : card;
         renderDiffPreview(preview, currentChar?.data || currentChar, display);
         resolveVersionWorldFileStatus(preview, currentChar?.avatar).catch(() => {});
     } catch (e) {
-        preview.innerHTML = '<div class="vt-error"><i class="fa-solid fa-xmark"></i> Error loading preview</div>';
+        preview.innerHTML = "<div data-cl-i18n-text=\"ui.error-loading-preview-a27d9f35\" class=\"vt-error\"><i class=\"fa-solid fa-xmark\"></i> Error loading preview</div>";
     }
 }
 
@@ -876,12 +879,12 @@ async function selectProviderPageVersion() {
     const preview = el('.vt-preview');
     preview.classList.remove('vt-hidden');
     const provName = currentProvider.name;
-    preview.innerHTML = `<div class="vt-loading"><i class="fa-solid fa-spinner fa-spin"></i> Loading ${esc(provName)} page data...</div>`;
+    preview.innerHTML = `<div class="vt-loading"><i class="fa-solid fa-spinner fa-spin"></i> ${clLocaleMarkup("ui.loading-page-data-be49916b", [(esc(provName))])}</div>`;
 
     try {
         const card = await currentProvider.fetchRemotePageCard(currentLinkInfo);
         if (gen !== _renderGen) return;
-        if (!card) { preview.innerHTML = '<div class="vt-error"><i class="fa-solid fa-xmark"></i> Could not load page data</div>'; return; }
+        if (!card) { preview.innerHTML = "<div data-cl-i18n-text=\"ui.could-not-load-page-data-bd15be75\" class=\"vt-error\"><i class=\"fa-solid fa-xmark\"></i> Could not load page data</div>"; return; }
         // Same display-copy aliasing as the version diff; banner reads stay on the raw card
         const display = Array.isArray(card.tags) ? { ...card, tags: CoreAPI.applyTagAliases(card.tags) } : card;
         renderDiffPreview(preview, currentChar?.data || currentChar, display);
@@ -902,7 +905,7 @@ async function selectProviderPageVersion() {
 
         resolveVersionWorldFileStatus(preview, currentChar?.avatar).catch(() => {});
     } catch (e) {
-        preview.innerHTML = `<div class="vt-error"><i class="fa-solid fa-xmark"></i> Error loading ${esc(provName)} page data</div>`;
+        preview.innerHTML = `<div class="vt-error"><i class="fa-solid fa-xmark"></i> ${clLocaleMarkup("ui.error-loading-page-data-2d65baf2", [(esc(provName))])}</div>`;
     }
 }
 
@@ -920,18 +923,18 @@ async function selectSnapshot(id) {
 
     const preview = el('.vt-preview');
     preview.classList.remove('vt-hidden');
-    preview.innerHTML = '<div class="vt-loading"><i class="fa-solid fa-spinner fa-spin"></i> Loading snapshot...</div>';
+    preview.innerHTML = "<div data-cl-i18n-text=\"ui.loading-snapshot-c89e2db7\" class=\"vt-loading\"><i class=\"fa-solid fa-spinner fa-spin\"></i> Loading snapshot...</div>";
 
     try {
         const uid = getVersionUid(currentChar) || await lookupUidByAvatar(currentChar.avatar);
         if (gen !== _renderGen) return;
         const snap = uid ? await storageGetSnapshot(uid, id) : null;
         if (gen !== _renderGen) return;
-        if (!snap) { preview.innerHTML = '<div class="vt-error"><i class="fa-solid fa-exclamation-triangle"></i> Snapshot not found</div>'; return; }
+        if (!snap) { preview.innerHTML = "<div data-cl-i18n-text=\"ui.snapshot-not-found-cfdd465a\" class=\"vt-error\"><i class=\"fa-solid fa-exclamation-triangle\"></i> Snapshot not found</div>"; return; }
         renderDiffPreview(preview, currentChar?.data || currentChar, snap.data);
         resolveVersionWorldFileStatus(preview, currentChar?.avatar).catch(() => {});
     } catch {
-        preview.innerHTML = '<div class="vt-error"><i class="fa-solid fa-xmark"></i> Error loading snapshot</div>';
+        preview.innerHTML = "<div data-cl-i18n-text=\"ui.error-loading-snapshot-ce8c38da\" class=\"vt-error\"><i class=\"fa-solid fa-xmark\"></i> Error loading snapshot</div>";
     }
 }
 
@@ -1008,30 +1011,30 @@ function summarizeProviderLink(data) {
 function renderDiffPreview(previewEl, localData, compareData) {
     // During shallow recovery localData.extensions is transiently empty; skip the render so namespaces dont all look deleted.
     if (CoreAPI.isExtensionsRecoveryInProgress?.()) {
-        previewEl.innerHTML = `<div class="vt-preview-header"><i class="fa-solid fa-spinner fa-spin"></i> Character data still loading. Open the version diff again in a moment.</div>`;
+        previewEl.innerHTML = `<div data-cl-i18n-text="ui.character-data-still-loading-open-the-b7a2023e" class="vt-preview-header"><i class="fa-solid fa-spinner fa-spin"></i> Character data still loading. Open the version diff again in a moment.</div>`;
         return;
     }
 
     const fields = [
         { key: 'name', label: 'Name', icon: 'fa-signature' },
-        { key: 'description', label: 'Description', long: true, icon: 'fa-align-left' },
-        { key: 'personality', label: 'Personality', long: true, icon: 'fa-brain' },
-        { key: 'scenario', label: 'Scenario', long: true, icon: 'fa-map' },
-        { key: 'first_mes', label: 'First Message', long: true, icon: 'fa-comment' },
-        { key: 'mes_example', label: 'Example Messages', long: true, icon: 'fa-comment-dots' },
-        { key: 'system_prompt', label: 'System Prompt', long: true, icon: 'fa-terminal' },
-        { key: 'post_history_instructions', label: 'Post-History Instructions', long: true, icon: 'fa-clipboard-list' },
-        { key: 'creator_notes', label: 'Creator Notes', long: true, icon: 'fa-note-sticky' },
-        { key: 'creator', label: 'Creator', icon: 'fa-user-pen' },
-        { key: 'tags', label: 'Tags', isArray: true, icon: 'fa-tags' },
-        { key: 'alternate_greetings', label: 'Alternate Greetings', long: true, isArray: true, icon: 'fa-comments' },
-        { key: 'nickname', label: 'Nickname', icon: 'fa-id-badge', optional: true },
-        { key: 'character_book', label: 'Embedded Lorebook', icon: 'fa-book' },
+        { key: 'description', label: clLocaleText("smart.field.description"), long: true, icon: 'fa-align-left' },
+        { key: 'personality', label: clLocaleText("smart.field.personality"), long: true, icon: 'fa-brain' },
+        { key: 'scenario', label: clLocaleText("smart.field.scenario"), long: true, icon: 'fa-map' },
+        { key: 'first_mes', label: clLocaleText("ui.first-message-df2b7721"), long: true, icon: 'fa-comment' },
+        { key: 'mes_example', label: clLocaleText("ui.example-messages"), long: true, icon: 'fa-comment-dots' },
+        { key: 'system_prompt', label: clLocaleText("ui.system-prompt"), long: true, icon: 'fa-terminal' },
+        { key: 'post_history_instructions', label: clLocaleText("ui.post-history-instructions"), long: true, icon: 'fa-clipboard-list' },
+        { key: 'creator_notes', label: clLocaleText("ui.creator-notes"), long: true, icon: 'fa-note-sticky' },
+        { key: 'creator', label: clLocaleText("ui.creator"), icon: 'fa-user-pen' },
+        { key: 'tags', label: clLocaleText("ui.tags"), isArray: true, icon: 'fa-tags' },
+        { key: 'alternate_greetings', label: clLocaleText("ui.alternate-greetings"), long: true, isArray: true, icon: 'fa-comments' },
+        { key: 'nickname', label: clLocaleText("smart.field.nickname"), icon: 'fa-id-badge', optional: true },
+        { key: 'character_book', label: clLocaleText("ui.embedded-lorebook"), icon: 'fa-book' },
     ];
 
     // CL-owned display fallbacks (no provider); gate hides each when neither side carries one.
-    fields.push({ key: 'extensions.cl.tagline', label: 'Tagline', icon: 'fa-quote-left', optional: true });
-    fields.push({ key: 'extensions.cl.pageName', label: 'Listing Name', icon: 'fa-tag', optional: true });
+    fields.push({ key: 'extensions.cl.tagline', label: clLocaleText("ui.tagline"), icon: 'fa-quote-left', optional: true });
+    fields.push({ key: 'extensions.cl.pageName', label: clLocaleText("ui.listing-name-b4251c9e"), icon: 'fa-tag', optional: true });
 
     // De-dup tracker so currentProvider.getComparableFields() and the all-providers loop dont push the same path twice.
     const seenPaths = new Set();
@@ -1075,7 +1078,7 @@ function renderDiffPreview(previewEl, localData, compareData) {
     const localLink = summarizeProviderLink(localData);
     const remoteLink = summarizeProviderLink(compareData);
     if (localLink !== remoteLink) {
-        const linkRendered = renderShortDiff({ label: 'Provider Link', icon: 'fa-link' }, localLink, remoteLink);
+        const linkRendered = renderShortDiff({ label: clLocaleText("ui.provider-link"), icon: 'fa-link' }, localLink, remoteLink);
         if (linkRendered) { diffCount++; html += linkRendered; }
     }
 
@@ -1110,14 +1113,14 @@ function renderDiffPreview(previewEl, localData, compareData) {
     }
 
     if (diffCount === 0 && !html) {
-        previewEl.innerHTML = `<div class="vt-preview-header"><i class="fa-solid fa-check" style="color:var(--cl-success);"></i> Identical to your current local card.</div>`;
+        previewEl.innerHTML = `<div data-cl-i18n-text="ui.identical-to-your-current-local-card-74a01d07" class="vt-preview-header"><i class="fa-solid fa-check" style="color:var(--cl-success);"></i> Identical to your current local card.</div>`;
         return;
     }
 
     previewEl.innerHTML = `
         <div class="vt-preview-header">
             <i class="fa-solid fa-arrow-right-arrow-left"></i>
-            ${diffCount} field${diffCount !== 1 ? 's' : ''} differ from local
+            ${clLocaleMarkup("ui.fields-different-from-local-bf77a6d6", [(diffCount)])}
         </div>
         <div class="vt-diff-list">${html}</div>
     `;
@@ -1127,10 +1130,10 @@ function renderAvatarPreview(avatarUrl) {
     if (!avatarUrl) return '';
     return `
         <div class="vt-avatar-preview">
-            <span class="vt-diff-label">Avatar</span>
-            <img class="vt-avatar-thumb" src="${esc(avatarUrl)}" alt="Version avatar"
+            <span data-cl-i18n-text="ui.avatar-5acd6a94" class="vt-diff-label">Avatar</span>
+            <img data-cl-i18n-alt="ui.version-avatar-23440eeb" class="vt-avatar-thumb" src="${esc(avatarUrl)}" alt="Version avatar"
                  onerror="this.style.display='none'" loading="lazy" />
-            <button class="vt-btn vt-apply-avatar" data-avatar-url="${esc(avatarUrl)}"
+            <button data-cl-i18n-title="ui.apply-this-avatar-to-the-character-0cd56955" class="vt-btn vt-apply-avatar" data-avatar-url="${esc(avatarUrl)}"
                     title="Apply this avatar to the character">
                 <i class="fa-solid fa-file-import"></i>
             </button>
@@ -1183,7 +1186,7 @@ function renderLongDiff(field, lv, rv) {
                 <div class="vt-diff-stats">${stats.join(' ')}</div>
                 <i class="fa-solid fa-chevron-down vt-expand-icon"></i>
             </div>
-            <div class="vt-diff-content">${lines || '<div class="vt-diff-line ctx">(empty)</div>'}</div>
+            <div class="vt-diff-content">${lines || "<div data-cl-i18n-text=\"ui.empty-aca12bc3\" class=\"vt-diff-line ctx\">(empty)</div>"}</div>
         </div>`;
 }
 
@@ -1204,8 +1207,8 @@ function renderTagsDiff(field, localTags, remoteTags) {
     if (removed.length) stats.push(`<span class="vt-stat removed">-${removed.length}</span>`);
 
     const pills = [
-        ...removed.map(t => `<span class="vt-tag-pill removed" title="Removed">${esc(t)}</span>`),
-        ...added.map(t => `<span class="vt-tag-pill added" title="Added">${esc(t)}</span>`),
+        ...removed.map(t => `<span data-cl-i18n-title="ui.removed-76505a8e" class="vt-tag-pill removed" title="Removed">${esc(t)}</span>`),
+        ...added.map(t => `<span data-cl-i18n-title="ui.added-a0928a0b" class="vt-tag-pill added" title="Added">${esc(t)}</span>`),
         ...kept.map(t => `<span class="vt-tag-pill">${esc(t)}</span>`),
     ].join('');
 
@@ -1217,7 +1220,7 @@ function renderTagsDiff(field, localTags, remoteTags) {
                 <i class="fa-solid fa-chevron-down vt-expand-icon"></i>
             </div>
             <div class="vt-diff-content vt-tag-content">
-                <div class="vt-tag-pills">${pills || '<span class="vt-empty">(no tags)</span>'}</div>
+                <div class="vt-tag-pills">${pills || "<span data-cl-i18n-text=\"ui.no-tags-cee14838\" class=\"vt-empty\">(no tags)</span>"}</div>
             </div>
         </div>`;
 }
@@ -1240,9 +1243,9 @@ function renderGreetingsDiff(field, localGreets, remoteGreets) {
         const isNew = i >= local.length;
         const isRemoved = i >= remote.length;
         let badge = '';
-        if (isNew) badge = '<span class="vt-greeting-badge added">new</span>';
-        else if (isRemoved) badge = '<span class="vt-greeting-badge removed">removed</span>';
-        else badge = '<span class="vt-greeting-badge changed">changed</span>';
+        if (isNew) badge = "<span data-cl-i18n-text=\"ui.new-2d83fec3\" class=\"vt-greeting-badge added\">new</span>";
+        else if (isRemoved) badge = "<span data-cl-i18n-text=\"ui.removed-376d2457\" class=\"vt-greeting-badge removed\">removed</span>";
+        else badge = "<span data-cl-i18n-text=\"ui.changed-c38a9dca\" class=\"vt-greeting-badge changed\">changed</span>";
 
         // Line diff for changed greetings
         let content;
@@ -1298,17 +1301,17 @@ async function restoreVersion() {
         label = `${currentProvider.name} metadata API state`;
     } else if (activeTab === 'remote' && selectedVersionRef && currentProvider) {
         const raw = await currentProvider.fetchVersionData(currentLinkInfo, selectedVersionRef);
-        if (!raw) { CoreAPI.showToast('Could not fetch version data', 'error'); return; }
+        if (!raw) { CoreAPI.showToast(clLocaleText("ui.could-not-fetch-version-data-4f608bc0"), 'error'); return; }
         cardData = raw; // provider returns flat card fields
         label = `${currentProvider.name} version ${selectedVersionRef}`;
     } else if (activeTab === 'local' && selectedSnapshotId) {
         const lookupUid = getVersionUid(currentChar) || await lookupUidByAvatar(currentChar.avatar);
         const snap = lookupUid ? await storageGetSnapshot(lookupUid, selectedSnapshotId) : null;
-        if (!snap) { CoreAPI.showToast('Snapshot not found', 'error'); return; }
+        if (!snap) { CoreAPI.showToast(clLocaleText("ui.snapshot-not-found-cfdd465a"), 'error'); return; }
         cardData = snap.data;
         label = `snapshot "${snap.label}"`;
     } else {
-        CoreAPI.showToast('Nothing selected', 'warning');
+        CoreAPI.showToast(clLocaleText("ui.nothing-selected-48fc5164"), 'warning');
         return;
     }
 
@@ -1319,16 +1322,16 @@ async function restoreVersion() {
 
     const name = currentChar.data?.name || currentChar.name || 'Unknown';
     const ok = await CoreAPI.showConfirm({
-        title: 'Restore Version',
-        message: `Overwrite "${name}" with ${label}?`,
-        confirmLabel: 'Restore',
+        title: clLocaleText("ui.restore-version-05604684"),
+        message: clLocaleText("ui.overwrite-with-e696568c", { p0: (name), p1: (label) }),
+        confirmLabel: clLocaleText("ui.restore-051d2f4d"),
         danger: true,
         content: [{ type: 'note', text: 'The current state is backed up first.' }],
     });
     if (!ok) return;
 
     const status = el('.vt-status');
-    status.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Restoring...';
+    status.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.restoring-7edba30a", []) + "");
 
     try {
         const curData = await extractCardData(currentChar);
@@ -1390,17 +1393,17 @@ async function restoreVersion() {
                     [`${extKey}.restored_at`]: new Date().toISOString()
                 });
             }
-            CoreAPI.showToast(`Restored ${label}`, 'success');
-            status.innerHTML = '<i class="fa-solid fa-check" style="color:var(--cl-success);"></i> Restored';
+            CoreAPI.showToast(clLocaleText("ui.restored-c5abde80", { p0: (label) }), 'success');
+            status.innerHTML = ("<i class=\"fa-solid fa-check\" style=\"color:var(--cl-success);\"></i>" + " " + clLocaleMarkup("ui.restored-9f721169", []) + "");
             await CoreAPI.refreshCharacters(true);
         } else {
-            CoreAPI.showToast('Restore failed', 'error');
-            status.innerHTML = '<i class="fa-solid fa-xmark"></i> Restore failed';
+            CoreAPI.showToast(clText("ui.restore-failed"), 'error');
+            status.innerHTML = ("<i class=\"fa-solid fa-xmark\"></i>" + " " + clLocaleMarkup("ui.restore-failed", []) + "");
         }
     } catch (e) {
         console.error('[CharVersions] restore:', e);
-        CoreAPI.showToast('Error: ' + e.message, 'error');
-        status.innerHTML = '<i class="fa-solid fa-xmark"></i> Restore failed';
+        CoreAPI.showToast((clLocaleText("ui.error-8fd3a900") + " ") + e.message, 'error');
+        status.innerHTML = ("<i class=\"fa-solid fa-xmark\"></i>" + " " + clLocaleMarkup("ui.restore-failed", []) + "");
     }
 }
 
@@ -1408,20 +1411,20 @@ async function undoRestore() {
     if (!currentChar) return;
     const uid = getVersionUid(currentChar) || await lookupUidByAvatar(currentChar.avatar);
     const backup = uid ? await storageGetBackup(uid) : null;
-    if (!backup) { CoreAPI.showToast('No backup found', 'warning'); return; }
+    if (!backup) { CoreAPI.showToast(clLocaleText("ui.no-backup-found-2b19b633"), 'warning'); return; }
 
     const name = currentChar.data?.name || currentChar.name || 'Unknown';
     const ok = await CoreAPI.showConfirm({
-        title: 'Undo Restore',
-        message: `Revert "${name}" to its pre-restore state?`,
-        confirmLabel: 'Revert',
+        title: clLocaleText("ui.undo-restore-66ddc5a2"),
+        message: clLocaleText("ui.revert-to-its-pre-restore-state-b464c8d8", { p0: (name) }),
+        confirmLabel: clLocaleText("ui.revert-acb3cb65"),
         danger: true,
         content: [{ type: 'stats', items: [{ icon: 'fa-solid fa-calendar', label: 'backup from', value: new Date(backup.timestamp).toLocaleString() }] }],
     });
     if (!ok) return;
 
     const status = el('.vt-status');
-    status.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Undoing...';
+    status.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.undoing-96ad57d0", []) + "");
 
     try {
         // Cherry-pick CARD_FIELDS so we never write the synthetic _avatarUrl, then diff backup vs current namespaces so restore-introduced namespaces get sentinel-deleted.
@@ -1444,16 +1447,16 @@ async function undoRestore() {
                     [`${extKey}.restored_at`]: null
                 });
             }
-            CoreAPI.showToast('Backup restored', 'success');
-            status.innerHTML = '<i class="fa-solid fa-check" style="color:var(--cl-success);"></i> Restored';
+            CoreAPI.showToast(clLocaleText("ui.backup-restored-23ffbc23"), 'success');
+            status.innerHTML = ("<i class=\"fa-solid fa-check\" style=\"color:var(--cl-success);\"></i>" + " " + clLocaleMarkup("ui.restored-9f721169", []) + "");
             await CoreAPI.refreshCharacters(true);
         } else {
-            CoreAPI.showToast('Undo failed', 'error');
-            status.innerHTML = '<i class="fa-solid fa-xmark"></i> Failed';
+            CoreAPI.showToast(clLocaleText("ui.undo-failed-b3ae2831"), 'error');
+            status.innerHTML = ("<i class=\"fa-solid fa-xmark\"></i>" + " " + clLocaleMarkup("ui.failed-0e750759", []) + "");
         }
     } catch (e) {
         console.error('[CharVersions] undo:', e);
-        CoreAPI.showToast('Error undoing restore', 'error');
+        CoreAPI.showToast(clLocaleText("ui.error-undoing-restore-73999ad6"), 'error');
     }
 }
 
@@ -1462,14 +1465,14 @@ async function handleApplyAvatar(avatarUrl) {
 
     const name = currentChar.data?.name || currentChar.name || 'Unknown';
     const ok = await CoreAPI.showConfirm({
-        title: 'Apply Avatar',
-        message: `Replace "${name}"'s avatar with this version's image?`,
-        confirmLabel: 'Replace avatar',
+        title: clLocaleText("ui.apply-avatar-60c75c36"),
+        message: clLocaleText("ui.replace-s-avatar-with-this-version-f0c231d9", { p0: (name) }),
+        confirmLabel: clLocaleText("ui.replace-avatar-d2ce1c8d"),
     });
     if (!ok) return;
 
     const status = el('.vt-status');
-    status.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Applying avatar...';
+    status.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.applying-avatar-7c75caf5", []) + "");
 
     try {
         // Back up the current avatar before it's overwritten so the outgoing image stays restorable via Apply Avatar.
@@ -1494,22 +1497,22 @@ async function handleApplyAvatar(avatarUrl) {
 
         if (resp.ok) {
             CoreAPI.bumpAvatarCacheBust(currentChar.avatar);
-            CoreAPI.showToast('Avatar updated', 'success');
-            status.innerHTML = '<i class="fa-solid fa-check" style="color:var(--cl-success);"></i> Avatar applied';
+            CoreAPI.showToast(clLocaleText("ui.avatar-updated-d20572a1"), 'success');
+            status.innerHTML = ("<i class=\"fa-solid fa-check\" style=\"color:var(--cl-success);\"></i>" + " " + clLocaleMarkup("ui.avatar-applied-3dd5c0a1", []) + "");
             await CoreAPI.refreshCharacters(true);
         } else {
             throw new Error(`Server returned ${resp.status}`);
         }
     } catch (e) {
         console.error('[CharVersions] apply avatar:', e);
-        CoreAPI.showToast('Error applying avatar: ' + e.message, 'error');
-        status.innerHTML = '<i class="fa-solid fa-xmark"></i> Avatar update failed';
+        CoreAPI.showToast((clLocaleText("ui.error-applying-avatar-9dbce477") + " ") + e.message, 'error');
+        status.innerHTML = ("<i class=\"fa-solid fa-xmark\"></i>" + " " + clLocaleMarkup("ui.avatar-update-failed-e6ccc057", []) + "");
     }
 }
 
 async function handleSaveSnapshot() {
     if (!currentChar) return;
-    const label = await inputDialog('Save Snapshot', 'Label for this snapshot:',
+    const label = await inputDialog(clLocaleText("ui.save-snapshot-9762b02f"), clLocaleText("ui.label-for-this-snapshot-e9764089"),
         `Snapshot ${new Date().toLocaleString()}`);
     if (label === null) return;
 
@@ -1518,11 +1521,11 @@ async function handleSaveSnapshot() {
         const data = await extractCardData(currentChar);
         const name = currentChar.data?.name || currentChar.name || 'Unknown';
         await storageSaveSnapshot(currentChar.avatar, name, label, 'local', data, uid);
-        CoreAPI.showToast(`Snapshot saved: "${label}"`, 'success');
+        CoreAPI.showToast(clLocaleText("ui.snapshot-saved-a57d8164", { p0: (label) }), 'success');
         if (activeTab === 'local') await loadLocalSnapshots();
     } catch (e) {
         console.error('[CharVersions] save snapshot:', e);
-        CoreAPI.showToast('Error saving snapshot', 'error');
+        CoreAPI.showToast(clLocaleText("ui.error-saving-snapshot-a75ab999"), 'error');
     }
 }
 
@@ -1532,9 +1535,9 @@ async function handleDeleteSnapshot() {
     if (!s) return;
 
     const ok = await CoreAPI.showConfirm({
-        title: 'Delete Snapshot',
-        message: `Delete "${s.label}"?`,
-        confirmLabel: 'Delete',
+        title: clLocaleText("ui.delete-snapshot-7bc389c6"),
+        message: clLocaleText("ui.delete-ff26402c", { p0: (s.label) }),
+        confirmLabel: clLocaleText("ui.delete"),
         danger: true,
         content: [{ type: 'note', tone: 'danger', text: 'This cannot be undone.' }],
     });
@@ -1543,14 +1546,14 @@ async function handleDeleteSnapshot() {
     try {
         const delUid = getVersionUid(currentChar) || await lookupUidByAvatar(currentChar.avatar);
         if (delUid) await storageDeleteSnapshot(delUid, selectedSnapshotId);
-        CoreAPI.showToast('Snapshot deleted', 'success');
+        CoreAPI.showToast(clLocaleText("ui.snapshot-deleted-5aa7268d"), 'success');
         selectedSnapshotId = null;
         const preview = el('.vt-preview');
         if (preview) { preview.innerHTML = ''; preview.classList.add('vt-hidden'); }
         el('.vt-actions')?.classList.add('vt-hidden');
         await loadLocalSnapshots();
     } catch (e) {
-        CoreAPI.showToast('Error deleting snapshot', 'error');
+        CoreAPI.showToast(clLocaleText("ui.error-deleting-snapshot-57b13f38"), 'error');
     }
 }
 
@@ -1559,16 +1562,16 @@ async function handleRenameSnapshot() {
     const s = currentLocalSnapshots.find(s => s.id === selectedSnapshotId);
     if (!s) return;
 
-    const newLabel = await inputDialog('Rename Snapshot', 'New label:', s.label);
+    const newLabel = await inputDialog(clLocaleText("ui.rename-snapshot-fc491175"), clLocaleText("ui.new-label-04aac5c4"), s.label);
     if (newLabel === null || newLabel === s.label) return;
 
     try {
         const renameUid = getVersionUid(currentChar) || await lookupUidByAvatar(currentChar.avatar);
         if (renameUid) await storageRenameSnapshot(renameUid, selectedSnapshotId, newLabel);
-        CoreAPI.showToast('Snapshot renamed', 'success');
+        CoreAPI.showToast(clLocaleText("ui.snapshot-renamed-8f1b2558"), 'success');
         await loadLocalSnapshots();
     } catch (e) {
-        CoreAPI.showToast('Error renaming', 'error');
+        CoreAPI.showToast(clLocaleText("ui.error-renaming-07a26157"), 'error');
     }
 }
 
@@ -1594,10 +1597,10 @@ function renderLorebookDiff(field, localBook, remoteBook) {
     if (added.length === 0 && localOnly.length === 0 && modified.length === 0 && metaDiffs.length === 0) return '';
 
     const statParts = [];
-    if (added.length > 0) statParts.push(`<span class="vt-stat added">+${added.length} new</span>`);
-    if (localOnly.length > 0) statParts.push(`<span class="vt-stat local-only">${localOnly.length} local only</span>`);
-    if (modified.length > 0) statParts.push(`<span class="vt-stat changed">${modified.length} modified</span>`);
-    if (metaDiffs.length > 0) statParts.push(`<span class="vt-stat changed">${metaDiffs.length} setting${metaDiffs.length > 1 ? 's' : ''}</span>`);
+    if (added.length > 0) statParts.push(`<span class="vt-stat added">${clLocaleMarkup("ui.new-77603dcc", [(added.length)])}</span>`);
+    if (localOnly.length > 0) statParts.push(`<span class="vt-stat local-only">${clLocaleMarkup("ui.local-only-53120cd7", [(localOnly.length)])}</span>`);
+    if (modified.length > 0) statParts.push(`<span class="vt-stat changed">${clLocaleMarkup("ui.modified-fd33932a", [(modified.length)])}</span>`);
+    if (metaDiffs.length > 0) statParts.push(`<span class="vt-stat changed">${clLocaleMarkup("ui.settings-59e19c3c", [(metaDiffs.length)])}</span>`);
     const stats = statParts.join(' ');
 
     let sectionsHtml = '';
@@ -1605,9 +1608,9 @@ function renderLorebookDiff(field, localBook, remoteBook) {
     // --- Settings section ---
     if (metaDiffs.length > 0) {
         sectionsHtml += `<div class="vt-lb-section">
-            <div class="vt-lb-section-header" title="Click to expand">
+            <div data-cl-i18n-title="ui.click-to-expand" class="vt-lb-section-header" title="Click to expand">
                 <i class="fa-solid fa-gear vt-lb-section-icon"></i>
-                <span class="vt-lb-section-title">${metaDiffs.length} setting${metaDiffs.length > 1 ? 's' : ''} changed</span>
+                <span class="vt-lb-section-title">${clLocaleMarkup("ui.settings-changed-d4e3f3f2", [(metaDiffs.length)])}</span>
                 <i class="fa-solid fa-chevron-down vt-lb-section-chevron"></i>
             </div>
             <div class="vt-lb-section-body">
@@ -1625,9 +1628,9 @@ function renderLorebookDiff(field, localBook, remoteBook) {
     if (added.length > 0) {
         const autoExpand = added.length <= 5;
         sectionsHtml += `<div class="vt-lb-section${autoExpand ? ' expanded' : ''}">
-            <div class="vt-lb-section-header" title="Click to expand">
+            <div data-cl-i18n-title="ui.click-to-expand" class="vt-lb-section-header" title="Click to expand">
                 <span class="vt-lb-badge added" style="width:16px;height:16px;font-size:10px;">+</span>
-                <span class="vt-lb-section-title">${added.length} new from remote</span>
+                <span class="vt-lb-section-title">${clLocaleMarkup("ui.new-from-remote-697f6eb1", [(added.length)])}</span>
                 <i class="fa-solid fa-chevron-down vt-lb-section-chevron"></i>
             </div>
             <div class="vt-lb-section-body">
@@ -1647,9 +1650,9 @@ function renderLorebookDiff(field, localBook, remoteBook) {
     if (localOnly.length > 0) {
         const autoExpand = localOnly.length <= 5;
         sectionsHtml += `<div class="vt-lb-section${autoExpand ? ' expanded' : ''}">
-            <div class="vt-lb-section-header" title="Click to expand">
+            <div data-cl-i18n-title="ui.click-to-expand" class="vt-lb-section-header" title="Click to expand">
                 <span class="vt-lb-badge local-only" style="width:16px;height:16px;font-size:10px;">&#9733;</span>
-                <span class="vt-lb-section-title">${localOnly.length} local-only (not in this version)</span>
+                <span class="vt-lb-section-title">${clLocaleMarkup("ui.local-only-not-in-this-version-edb90946", [(localOnly.length)])}</span>
                 <i class="fa-solid fa-chevron-down vt-lb-section-chevron"></i>
             </div>
             <div class="vt-lb-section-body">
@@ -1672,9 +1675,9 @@ function renderLorebookDiff(field, localBook, remoteBook) {
     if (modified.length > 0) {
         const autoExpand = modified.length <= 5;
         sectionsHtml += `<div class="vt-lb-section${autoExpand ? ' expanded' : ''}">
-            <div class="vt-lb-section-header" title="Click to expand">
+            <div data-cl-i18n-title="ui.click-to-expand" class="vt-lb-section-header" title="Click to expand">
                 <span class="vt-lb-badge modified" style="width:16px;height:16px;font-size:10px;">~</span>
-                <span class="vt-lb-section-title">${modified.length} modified</span>
+                <span class="vt-lb-section-title">${clLocaleMarkup("ui.modified-fd33932a", [(modified.length)])}</span>
                 <i class="fa-solid fa-chevron-down vt-lb-section-chevron"></i>
             </div>
             <div class="vt-lb-section-body">
@@ -1694,7 +1697,7 @@ function renderLorebookDiff(field, localBook, remoteBook) {
     const unchangedCount = matched.length - modified.length;
     if (unchangedCount > 0) {
         sectionsHtml += `<div class="vt-lb-unchanged-row">
-            <span class="vt-lb-unchanged">${unchangedCount} unchanged entr${unchangedCount === 1 ? 'y' : 'ies'}</span>
+            <span class="vt-lb-unchanged">${clLocaleMarkup("ui.unchanged-entries-e4ff886f", [(unchangedCount)])}</span>
         </div>`;
     }
 
@@ -1801,12 +1804,12 @@ async function resolveVersionWorldFileStatus(containerEl, avatar) {
             if (found) {
                 if (check) {
                     check.innerHTML = '<i class="fa-solid fa-shield-halved" style="color:var(--cl-success-pale);font-size:11px;"></i>';
-                    check.title = `Also in World Info file "${worldName}"`;
+                    check.title = clLocaleText("ui.also-in-world-info-file-cd036bdd", { p0: (worldName) });
                 }
             } else {
                 if (check) {
                     check.innerHTML = '<i class="fa-solid fa-triangle-exclamation" style="color:#ffb74d;font-size:11px;"></i>';
-                    check.title = `Not found in World Info file "${worldName}"`;
+                    check.title = clLocaleText("ui.not-found-in-world-info-file-11e69f4b", { p0: (worldName) });
                 }
             }
         }
@@ -2035,8 +2038,8 @@ function inputDialog(title, msg, defaultVal = '') {
                 <div class="vt-dialog-msg">${esc(msg)}</div>
                 <input type="text" class="vt-input" value="${esc(defaultVal)}" autocomplete="one-time-code" />
                 <div class="vt-dialog-btns">
-                    <button class="vt-dialog-btn" data-a="cancel">Cancel</button>
-                    <button class="vt-dialog-btn primary" data-a="ok">OK</button>
+                    <button data-cl-i18n-text="ui.cancel" class="vt-dialog-btn" data-a="cancel">Cancel</button>
+                    <button data-cl-i18n-text="ui.ok-84c92a87" class="vt-dialog-btn primary" data-a="ok">OK</button>
                 </div>
             </div>`;
         const inp = ov.querySelector('.vt-input');

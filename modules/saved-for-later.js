@@ -1,3 +1,4 @@
+import { t as clLocaleText } from './i18n.js';
 import CoreAPI from './core-api.js';
 import { createSafeProfileFile } from './profile-cas-store.js';
 
@@ -68,7 +69,7 @@ function paint(button, item) {
     const saved = cache.some(value => key(value) === key(item));
     const icon = saved ? '★' : '☆';
     if (button.textContent !== icon) button.textContent = icon;
-    button.title = saved ? 'Remove from Saved for Later' : 'Save for Later';
+    button.title = saved ? clLocaleText("ui.remove-from-saved-for-later") : clLocaleText("ui.save-for-later");
     button.setAttribute('aria-label', button.title);
     button.setAttribute('aria-pressed', String(saved));
 }

@@ -1,3 +1,6 @@
+import { t as clLocaleLabel } from '../../i18n.js';
+import { markupText as clLocaleMarkup } from '../../i18n.js';
+import { t as clLocaleText } from '../../i18n.js';
 import { attachLocalComparison, onlineCard, reviewOnlineImport, publicCardFields } from '../smart-import.js';
 // WyvernBrowseView - Wyvern browse/search UI for the Online tab
 
@@ -139,7 +142,7 @@ function markWyvernCardAsImported(charId) {
     if (badgesEl) {
         badgesEl.querySelector('.possible-library')?.remove();
         if (!badgesEl.querySelector('.in-library')) {
-            badgesEl.insertAdjacentHTML('afterbegin', '<span class="browse-feature-badge in-library" title="In Your Library"><i class="fa-solid fa-check"></i></span>');
+            badgesEl.insertAdjacentHTML('afterbegin', '<span data-cl-i18n-title="ui.in-your-library" class="browse-feature-badge in-library" title="In Your Library"><i class="fa-solid fa-check"></i></span>');
         }
     }
 }
@@ -260,16 +263,16 @@ class WyvernBrowseView extends BrowseView {
     getSettingsConfig() {
         return {
             browseSortOptions: [
-                { value: 'popular', label: 'Popular' },
-                { value: 'nsfw-popular', label: 'Popular NSFW' },
-                { value: 'recommended', label: 'Recommended' },
-                { value: 'created_at', label: 'New' },
-                { value: 'votes', label: 'Most Likes' },
-                { value: 'messages', label: 'Most Messages' },
+                { value: 'popular', get label() { return clLocaleLabel("ui.popular-2a7deddb"); } },
+                { value: 'nsfw-popular', get label() { return clLocaleLabel("ui.popular-nsfw-425ca04b"); } },
+                { value: 'recommended', get label() { return clLocaleLabel("ui.recommended-a41e6761"); } },
+                { value: 'created_at', get label() { return clLocaleLabel("ui.new-05466283"); } },
+                { value: 'votes', get label() { return clLocaleLabel("ui.most-likes-41457a7c"); } },
+                { value: 'messages', get label() { return clLocaleLabel("ui.most-messages-59d6fce9"); } },
             ],
             viewModes: [
-                { value: 'browse', label: 'Browse' },
-                { value: 'following', label: 'Following' },
+                { value: 'browse', get label() { return clLocaleLabel("ui.browse-d64fe04c"); } },
+                { value: 'following', get label() { return clLocaleLabel("ui.following"); } },
             ],
         };
     }
@@ -300,7 +303,7 @@ class WyvernBrowseView extends BrowseView {
                     <i class="fa-solid fa-compass"></i> <span>Browse</span>
                 </button>
                 <button class="wyvern-view-btn" data-wyvern-view="following" title="New from followed authors (requires login)">
-                    <i class="fa-solid fa-users"></i> <span>Following</span>
+                    <i class="fa-solid fa-users"></i> <span data-cl-i18n-text="ui.following">Following</span>
                 </button>
             </div>
 
@@ -319,7 +322,7 @@ class WyvernBrowseView extends BrowseView {
             <!-- Tag Filter -->
             <div class="browse-tags-dropdown-container" style="position: relative;">
                 <button id="wyvernTagsBtn" class="glass-btn" title="Filter by tag">
-                    <i class="fa-solid fa-tags"></i> <span id="wyvernTagsBtnLabel">Tags</span>
+                    <i class="fa-solid fa-tags"></i> <span data-cl-i18n-text="ui.tags" id="wyvernTagsBtnLabel">Tags</span>
                 </button>
                 <div id="wyvernTagsDropdown" class="dropdown-menu browse-tags-dropdown hidden">
                     <div class="browse-tags-search-row">
@@ -335,12 +338,12 @@ class WyvernBrowseView extends BrowseView {
             <!-- Feature Filters -->
             <div class="browse-more-filters" style="position: relative;">
                 <button id="wyvernFiltersBtn" class="glass-btn" title="Filter options">
-                    <i class="fa-solid fa-sliders"></i> <span>Features</span>
+                    <i class="fa-solid fa-sliders"></i> <span data-cl-i18n-text="ui.features">Features</span>
                 </button>
                 <div id="wyvernFiltersDropdown" class="dropdown-menu browse-features-dropdown hidden" style="width: 240px;">
                     <div class="dropdown-section-title">Character must have:</div>
-                    <label class="filter-checkbox"><input type="checkbox" id="wyvernFilterLorebook"> <i class="fa-solid fa-book"></i> Lorebook</label>
-                    <label class="filter-checkbox"><input type="checkbox" id="wyvernFilterGreetings"> <i class="fa-solid fa-comments"></i> Alt Greetings</label>
+                    <label data-cl-i18n-text="ui.lorebook" class="filter-checkbox"><input type="checkbox" id="wyvernFilterLorebook"> <i class="fa-solid fa-book"></i> Lorebook</label>
+                    <label data-cl-i18n-text="ui.alt-greetings" class="filter-checkbox"><input type="checkbox" id="wyvernFilterGreetings"> <i class="fa-solid fa-comments"></i> Alt Greetings</label>
                     <hr style="margin: 8px 0; border-color: var(--glass-border);">
                     <div class="dropdown-section-title">Library:</div>
                     <label class="filter-checkbox"><input type="checkbox" id="wyvernFilterHideOwned"> <i class="fa-solid fa-check"></i> Hide Owned Characters</label>
@@ -350,11 +353,11 @@ class WyvernBrowseView extends BrowseView {
 
             <!-- NSFW Toggle -->
             <button id="wyvernNsfwToggle" class="glass-btn nsfw-toggle" style="opacity: 0.5;">
-                <i class="fa-solid fa-shield-halved"></i> <span>SFW Only</span>
+                <i class="fa-solid fa-shield-halved"></i> <span data-cl-i18n-text="ui.sfw-only">SFW Only</span>
             </button>
 
             <!-- Refresh -->
-            <button id="refreshWyvernBtn" class="glass-btn icon-only" title="Refresh">
+            <button data-cl-i18n-title="ui.refresh" id="refreshWyvernBtn" class="glass-btn icon-only" title="Refresh">
                 <i class="fa-solid fa-sync"></i>
             </button>
         `;
@@ -368,8 +371,8 @@ class WyvernBrowseView extends BrowseView {
                 <div class="browse-search-bar">
                     <div class="browse-search-input-wrapper">
                         <i class="fa-solid fa-search"></i>
-                        <input type="search" id="wyvernSearchInput" placeholder="Search Wyvern characters..." autocomplete="one-time-code">
-                        <button id="wyvernClearSearchBtn" class="browse-search-clear hidden" title="Clear search">
+                        <input data-cl-i18n-placeholder="ui.search-wyvern-characters-07670870" type="search" id="wyvernSearchInput" placeholder="Search Wyvern characters..." autocomplete="one-time-code">
+                        <button data-cl-i18n-title="ui.clear-search" id="wyvernClearSearchBtn" class="browse-search-clear hidden" title="Clear search">
                             <i class="fa-solid fa-xmark"></i>
                         </button>
                         <button id="wyvernSearchBtn" class="browse-search-submit">
@@ -379,8 +382,8 @@ class WyvernBrowseView extends BrowseView {
                     <div class="browse-creator-search">
                         <div class="browse-creator-search-wrapper">
                             <i class="fa-solid fa-user"></i>
-                            <input type="search" id="wyvernCreatorSearchInput" placeholder="Search by creator..." autocomplete="one-time-code">
-                            <button id="wyvernCreatorSearchBtn" class="browse-search-submit" title="Search by creator">
+                            <input data-cl-i18n-placeholder="ui.search-by-creator-c471684b" type="search" id="wyvernCreatorSearchInput" placeholder="Search by creator..." autocomplete="one-time-code">
+                            <button data-cl-i18n-title="ui.search-by-creator-9c923379" id="wyvernCreatorSearchBtn" class="browse-search-submit" title="Search by creator">
                                 <i class="fa-solid fa-arrow-right"></i>
                             </button>
                         </div>
@@ -391,18 +394,18 @@ class WyvernBrowseView extends BrowseView {
                 <div id="wyvernCreatorBanner" class="chub-author-banner hidden">
                     <div class="chub-author-banner-content">
                         <i class="fa-solid fa-user"></i>
-                        <span>Showing characters by <strong id="wyvernCreatorName"></strong></span>
+                        <span data-cl-i18n-text="ui.showing-characters-by-3fd1e033">Showing characters by <strong id="wyvernCreatorName"></strong></span>
                     </div>
                     <div class="chub-author-banner-actions">
-                        <select id="wyvernCreatorSortSelect" class="glass-select" title="Sort creator's characters">
-                            <option value="created_at" selected>🆕 Newest Created</option>
-                            <option value="votes">❤️ Most Likes</option>
-                            <option value="messages">💬 Most Messages</option>
+                        <select data-cl-i18n-title="ui.sort-creator-s-characters" id="wyvernCreatorSortSelect" class="glass-select" title="Sort creator's characters">
+                            <option data-cl-i18n-text="ui.newest-created-e685009a" value="created_at" selected>🆕 Newest Created</option>
+                            <option data-cl-i18n-text="ui.most-likes-3826442b" value="votes">❤️ Most Likes</option>
+                            <option data-cl-i18n-text="ui.most-messages-14f38601" value="messages">💬 Most Messages</option>
                         </select>
-                        <button id="wyvernFollowCreatorBtn" class="glass-btn browse-author-follow-btn" title="Follow this creator on Wyvern">
-                            <i class="fa-solid fa-heart"></i> <span>Follow</span>
+                        <button data-cl-i18n-title="ui.follow-this-creator-on-wyvern-353b2021" id="wyvernFollowCreatorBtn" class="glass-btn browse-author-follow-btn" title="Follow this creator on Wyvern">
+                            <i class="fa-solid fa-heart"></i> <span data-cl-i18n-text="ui.follow">Follow</span>
                         </button>
-                        <button id="wyvernClearCreatorBtn" class="glass-btn icon-only" title="Clear creator filter">
+                        <button data-cl-i18n-title="ui.clear-creator-filter" id="wyvernClearCreatorBtn" class="glass-btn icon-only" title="Clear creator filter">
                             <i class="fa-solid fa-times"></i>
                         </button>
                     </div>
@@ -413,7 +416,7 @@ class WyvernBrowseView extends BrowseView {
 
                 <!-- Load More -->
                 <div class="browse-load-more" id="wyvernLoadMore" style="display: none;">
-                    <button id="wyvernLoadMoreBtn" class="glass-btn">
+                    <button data-cl-i18n-text="ui.load-more" id="wyvernLoadMoreBtn" class="glass-btn">
                         <i class="fa-solid fa-plus"></i> Load More
                     </button>
                 </div>
@@ -423,11 +426,11 @@ class WyvernBrowseView extends BrowseView {
             <div id="wyvernFollowingSection" class="browse-section hidden">
                 <div class="chub-timeline-header">
                     <div class="chub-timeline-header-left">
-                        <h3><i class="fa-solid fa-clock"></i> Timeline</h3>
-                        <p>New characters from authors you follow</p>
+                        <h3 data-cl-i18n-text="ui.timeline"><i class="fa-solid fa-clock"></i> Timeline</h3>
+                        <p data-cl-i18n-text="ui.new-characters-from-authors-you-follow-abfc4af5">New characters from authors you follow</p>
                     </div>
                     <div class="chub-timeline-header-right">
-                        <button class="follow-mgr-toggle-btn glass-btn" id="wyvernFollowMgrToggle"
+                        <button data-cl-i18n-title="ui.manage-followed-creators" data-cl-i18n-text="ui.manage" class="follow-mgr-toggle-btn glass-btn" id="wyvernFollowMgrToggle"
                                 title="Manage followed creators">
                             <i class="fa-solid fa-users-gear"></i> Manage
                         </button>
@@ -450,29 +453,29 @@ class WyvernBrowseView extends BrowseView {
     <div id="wyvernLoginModal" class="modal-overlay hidden">
         <div class="modal-glass browse-login-modal">
             <div class="modal-header">
-                <h2><i class="fa-solid fa-dragon"></i> Wyvern Login</h2>
+                <h2 data-cl-i18n-text="ui.wyvern-login-4bf3dd37"><i class="fa-solid fa-dragon"></i> Wyvern Login</h2>
                 <button class="close-btn" id="wyvernLoginClose">&times;</button>
             </div>
             <div class="browse-login-body">
                 <p class="browse-login-info">
                     <i class="fa-solid fa-check-circle" style="color: var(--cl-success-bright);"></i>
-                    <strong>Browsing, search, and NSFW Popular sort work without an account!</strong>
+                    <strong data-cl-i18n-text="ui.browsing-search-and-nsfw-popular-sort-49e4e6ca">Browsing, search, and NSFW Popular sort work without an account!</strong>
                 </p>
-                <p class="browse-login-info">
+                <p data-cl-i18n-text="ui.to-see-nsfw-content-in-all-f124d345" class="browse-login-info">
                     <i class="fa-solid fa-fire" style="color: var(--accent);"></i>
-                    <strong>Log in</strong> to see NSFW content in all sort modes.
+                    <strong data-cl-i18n-text="ui.log-in-068efc94">Log in</strong> to see NSFW content in all sort modes.
                 </p>
 
                 <div class="browse-login-form">
                     <div class="form-group">
-                        <label for="wyvernLoginEmail">Email</label>
+                        <label data-cl-i18n-text="ui.email-2" for="wyvernLoginEmail">Email</label>
                         <input type="email" id="wyvernLoginEmail" class="glass-input" placeholder="your@email.com" autocomplete="email">
                     </div>
                     <div class="form-group">
-                        <label for="wyvernLoginPassword">Password</label>
-                        <input type="password" id="wyvernLoginPassword" class="glass-input" placeholder="Password" autocomplete="current-password">
+                        <label data-cl-i18n-text="ui.password-2" for="wyvernLoginPassword">Password</label>
+                        <input data-cl-i18n-placeholder="ui.password-2" type="password" id="wyvernLoginPassword" class="glass-input" placeholder="Password" autocomplete="current-password">
                     </div>
-                    <label class="checkbox-label" style="margin-top: 10px;">
+                    <label data-cl-i18n-text="ui.remember-credentials-40d6ef2a" class="checkbox-label" style="margin-top: 10px;">
                         <input type="checkbox" id="wyvernRememberKey" checked> Remember credentials
                     </label>
                     <div id="wyvernLoginStatus" class="browse-login-status" style="display:none;"></div>
@@ -480,13 +483,13 @@ class WyvernBrowseView extends BrowseView {
                 </div>
 
                 <div class="browse-login-actions">
-                    <button id="wyvernLoginBtn" class="action-btn primary">
+                    <button data-cl-i18n-text="ui.log-in" id="wyvernLoginBtn" class="action-btn primary">
                         <i class="fa-solid fa-sign-in-alt"></i> Log In
                     </button>
-                    <button id="wyvernLogoutBtn" class="action-btn secondary" style="display:none;">
+                    <button data-cl-i18n-text="ui.log-out" id="wyvernLogoutBtn" class="action-btn secondary" style="display:none;">
                         <i class="fa-solid fa-sign-out-alt"></i> Log Out
                     </button>
-                    <a href="${WYVERN_SITE_BASE}" target="_blank" class="action-btn secondary">
+                    <a data-cl-i18n-text="ui.wyvern-website-a3bc6012" href="${WYVERN_SITE_BASE}" target="_blank" class="action-btn secondary">
                         <i class="fa-solid fa-external-link"></i> Wyvern Website
                     </a>
                 </div>
@@ -503,19 +506,19 @@ class WyvernBrowseView extends BrowseView {
                 <div class="browse-char-header-info">
                     <img id="wyvernCharAvatar" src="" alt="" class="browse-char-avatar">
                     <div>
-                        <h2 id="wyvernCharName">Character Name</h2>
-                        <p class="browse-char-meta">
-                            by <a id="wyvernCharCreator" class="browse-meta-identity" href="#" title="Click to see all characters by this author">Creator</a> •
-                            <span id="wyvernCharMessages" title="Messages"><i class="fa-solid fa-message"></i> 0</span> •
-                            <span id="wyvernCharLikes" title="Likes"><i class="fa-solid fa-heart"></i> 0</span>
+                        <h2 data-cl-i18n-text="ui.character-name" id="wyvernCharName">Character Name</h2>
+                        <p data-cl-i18n-text="ui.by-0d5228c8" class="browse-char-meta">
+                            by <a data-cl-i18n-title="ui.click-to-see-all-characters-by-this" data-cl-i18n-text="ui.creator" id="wyvernCharCreator" class="browse-meta-identity" href="#" title="Click to see all characters by this author">Creator</a> •
+                            <span data-cl-i18n-title="ui.messages" id="wyvernCharMessages" title="Messages"><i class="fa-solid fa-message"></i> 0</span> •
+                            <span data-cl-i18n-title="ui.likes" id="wyvernCharLikes" title="Likes"><i class="fa-solid fa-heart"></i> 0</span>
                         </p>
                     </div>
                 </div>
                 <div class="modal-controls">
-                    <a id="wyvernOpenInBrowserBtn" href="#" target="_blank" class="action-btn secondary" title="Open on Wyvern">
+                    <a data-cl-i18n-title="ui.open-on-wyvern" data-cl-i18n-text="ui.open" id="wyvernOpenInBrowserBtn" href="#" target="_blank" class="action-btn secondary" title="Open on Wyvern">
                         <i class="fa-solid fa-external-link"></i> Open
                     </a>
-                    <button id="wyvernDownloadBtn" class="action-btn primary" title="Download to SillyTavern">
+                    <button data-cl-i18n-title="ui.download-to-sillytavern" data-cl-i18n-text="ui.import" id="wyvernDownloadBtn" class="action-btn primary" title="Download to SillyTavern">
                         <i class="fa-solid fa-download"></i> Import
                     </button>
                     <button class="close-btn" id="wyvernCharClose">&times;</button>
@@ -529,19 +532,19 @@ class WyvernBrowseView extends BrowseView {
 
                 <div class="browse-char-meta-grid">
                     <div class="browse-char-stats">
-                        <div class="browse-stat">
+                        <div data-cl-i18n-text="ui.views-d4b1d6d7" class="browse-stat">
                             <i class="fa-solid fa-eye"></i>
                             <span id="wyvernCharViews">0</span> views
                         </div>
                         <div class="browse-stat">
                             <i class="fa-solid fa-calendar"></i>
-                            <span id="wyvernCharDate">Unknown</span>
+                            <span data-cl-i18n-text="ui.unknown" id="wyvernCharDate">Unknown</span>
                         </div>
-                        <div class="browse-stat" id="wyvernCharGreetingsStat" style="display: none;">
+                        <div data-cl-i18n-text="ui.greetings-a3661db7" class="browse-stat" id="wyvernCharGreetingsStat" style="display: none;">
                             <i class="fa-solid fa-comment-dots"></i>
                             <span id="wyvernCharGreetingsCount">0</span> greetings
                         </div>
-                        <div class="browse-stat" id="wyvernCharGalleryStat" style="display: none;">
+                        <div data-cl-i18n-text="ui.gallery-2" class="browse-stat" id="wyvernCharGalleryStat" style="display: none;">
                             <i class="fa-solid fa-images"></i>
                             <span id="wyvernCharGalleryCount">0</span> gallery
                         </div>
@@ -551,7 +554,7 @@ class WyvernBrowseView extends BrowseView {
 
                 <!-- Creator's Notes -->
                 <div class="browse-char-section" id="wyvernCharCreatorNotesSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="wyvernCharCreatorNotes" data-label="Creator's Notes" data-icon="fa-solid fa-feather-pointed" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="ui.creator-s-notes" class="browse-section-title" data-section="wyvernCharCreatorNotes" data-label="Creator's Notes" data-icon="fa-solid fa-feather-pointed" title="Click to expand">
                         <i class="fa-solid fa-feather-pointed"></i> Creator's Notes
                     </h3>
                     <div id="wyvernCharCreatorNotes" class="scrolling-text"></div>
@@ -559,12 +562,12 @@ class WyvernBrowseView extends BrowseView {
 
                 <!-- Definition loading indicator -->
                 <div id="wyvernCharDefinitionLoading" class="browse-char-section" style="display: none;">
-                    <div style="color: var(--text-secondary, #888); padding: 8px 0;"><i class="fa-solid fa-spinner fa-spin"></i> Loading character definition...</div>
+                    <div data-cl-i18n-text="ui.loading-character-definition" style="color: var(--text-secondary, #888); padding: 8px 0;"><i class="fa-solid fa-spinner fa-spin"></i> Loading character definition...</div>
                 </div>
 
                 <!-- Description -->
                 <div class="browse-char-section" id="wyvernCharDescriptionSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="wyvernCharDescription" data-label="Description" data-icon="fa-solid fa-scroll" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="smart.field.description" class="browse-section-title" data-section="wyvernCharDescription" data-label="Description" data-icon="fa-solid fa-scroll" title="Click to expand">
                         <i class="fa-solid fa-scroll"></i> Description
                     </h3>
                     <div id="wyvernCharDescription" class="scrolling-text"></div>
@@ -572,7 +575,7 @@ class WyvernBrowseView extends BrowseView {
 
                 <!-- Personality -->
                 <div class="browse-char-section" id="wyvernCharPersonalitySection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="wyvernCharPersonality" data-label="Personality" data-icon="fa-solid fa-brain" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="smart.field.personality" class="browse-section-title" data-section="wyvernCharPersonality" data-label="Personality" data-icon="fa-solid fa-brain" title="Click to expand">
                         <i class="fa-solid fa-brain"></i> Personality
                     </h3>
                     <div id="wyvernCharPersonality" class="scrolling-text"></div>
@@ -580,7 +583,7 @@ class WyvernBrowseView extends BrowseView {
 
                 <!-- Scenario -->
                 <div class="browse-char-section" id="wyvernCharScenarioSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="wyvernCharScenario" data-label="Scenario" data-icon="fa-solid fa-theater-masks" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="smart.field.scenario" class="browse-section-title" data-section="wyvernCharScenario" data-label="Scenario" data-icon="fa-solid fa-theater-masks" title="Click to expand">
                         <i class="fa-solid fa-theater-masks"></i> Scenario
                     </h3>
                     <div id="wyvernCharScenario" class="scrolling-text"></div>
@@ -588,16 +591,16 @@ class WyvernBrowseView extends BrowseView {
 
                 <!-- Example Dialogs -->
                 <div class="browse-char-section browse-section-collapsed" id="wyvernCharExamplesSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="wyvernCharExamples" data-label="Example Dialogs" data-icon="fa-solid fa-comments" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="ui.example-dialogs" class="browse-section-title" data-section="wyvernCharExamples" data-label="Example Dialogs" data-icon="fa-solid fa-comments" title="Click to expand">
                         <i class="fa-solid fa-comments"></i> Example Dialogs
-                        <span class="browse-section-inline-toggle" title="Toggle inline"><i class="fa-solid fa-chevron-down"></i></span>
+                        <span data-cl-i18n-title="ui.toggle-inline" class="browse-section-inline-toggle" title="Toggle inline"><i class="fa-solid fa-chevron-down"></i></span>
                     </h3>
                     <div id="wyvernCharExamples" class="scrolling-text"></div>
                 </div>
 
                 <!-- First Message -->
                 <div class="browse-char-section" id="wyvernCharFirstMsgSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="wyvernCharFirstMsg" data-label="First Message" data-icon="fa-solid fa-message" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="ui.first-message" class="browse-section-title" data-section="wyvernCharFirstMsg" data-label="First Message" data-icon="fa-solid fa-message" title="Click to expand">
                         <i class="fa-solid fa-message"></i> First Message
                     </h3>
                     <div id="wyvernCharFirstMsg" class="scrolling-text first-message-preview"></div>
@@ -605,7 +608,7 @@ class WyvernBrowseView extends BrowseView {
 
                 <!-- Alternate Greetings -->
                 <div class="browse-char-section" id="wyvernCharAltGreetingsSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="browseAltGreetings" data-label="Alternate Greetings" data-icon="fa-solid fa-comments" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="ui.alternate-greetings" class="browse-section-title" data-section="browseAltGreetings" data-label="Alternate Greetings" data-icon="fa-solid fa-comments" title="Click to expand">
                         <i class="fa-solid fa-comments"></i> Alternate Greetings <span class="browse-section-count" id="wyvernCharAltGreetingsCount"></span>
                     </h3>
                     <div id="wyvernCharAltGreetings" class="browse-alt-greetings-list"></div>
@@ -613,7 +616,7 @@ class WyvernBrowseView extends BrowseView {
 
                 <!-- Gallery -->
                 <div class="browse-char-section" id="wyvernCharGallerySection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="wyvernCharGalleryGrid" data-label="Gallery" data-icon="fa-solid fa-images" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="ui.gallery" class="browse-section-title" data-section="wyvernCharGalleryGrid" data-label="Gallery" data-icon="fa-solid fa-images" title="Click to expand">
                         <i class="fa-solid fa-images"></i> Gallery <span class="browse-section-count" id="wyvernCharGalleryLabel"></span>
                     </h3>
                     <div id="wyvernCharGalleryGrid" class="browse-gallery-grid"></div>
@@ -745,7 +748,7 @@ class WyvernBrowseView extends BrowseView {
 
     async followCreator(query) {
         if (!wyvernToken) {
-            showToast('Login required to follow creators on Wyvern', 'warning');
+            showToast(clLocaleText("ui.login-required-to-follow-creators-on-0c1ac62a"), 'warning');
             return null;
         }
         const trimmed = query.trim();
@@ -761,7 +764,7 @@ class WyvernBrowseView extends BrowseView {
             const data = await resp.json();
             const results = data.results || [];
             if (results.length === 0) {
-                showToast(`No creators found matching "${trimmed}"`, 'warning');
+                showToast(clLocaleText("ui.no-creators-found-matching-0289620f", { p0: (trimmed) }), 'warning');
                 return null;
             }
             const exact = results.find(u =>
@@ -777,13 +780,13 @@ class WyvernBrowseView extends BrowseView {
             );
             const followData = await followResp.json();
             if (followData.message === 'Followed') {
-                showToast(`Now following ${user.displayName}!`, 'success');
+                showToast(clLocaleText("ui.now-following-4485e2c3", { p0: (user.displayName) }), 'success');
                 return { id: user.uid, name: user.displayName, username: user.vanityUrl || '' };
             }
-            showToast(followData.message || 'Already following this creator', 'info');
+            showToast(followData.message || clLocaleText("ui.already-following-this-creator-8a28b2c8"), 'info');
             return null;
         } catch (e) {
-            showToast(`Failed to follow: ${e.message}`, 'error');
+            showToast(clLocaleText("ui.failed-to-follow-aad19acd", { p0: (e.message) }), 'error');
             return null;
         }
     }
@@ -798,12 +801,12 @@ class WyvernBrowseView extends BrowseView {
             );
             const data = await resp.json();
             if (data.message === 'Unfollowed') {
-                showToast('Unfollowed creator', 'info');
+                showToast(clLocaleText("ui.unfollowed-creator-62079db4"), 'info');
                 return true;
             }
             return false;
         } catch (e) {
-            showToast(`Failed to unfollow: ${e.message}`, 'error');
+            showToast(clLocaleText("ui.failed-to-unfollow-30eb0302", { p0: (e.message) }), 'error');
             return false;
         }
     }
@@ -816,9 +819,9 @@ class WyvernBrowseView extends BrowseView {
 
     getFollowingManagerSortOptions() {
         return [
-            { value: 'name_asc', label: 'Name A-Z' },
-            { value: 'name_desc', label: 'Name Z-A' },
-            { value: 'chars', label: 'Most Characters' },
+            { value: 'name_asc', get label() { return clLocaleLabel("ui.name-a-z-aa3c75d2"); } },
+            { value: 'name_desc', get label() { return clLocaleLabel("ui.name-z-a-058e9db5"); } },
+            { value: 'chars', get label() { return clLocaleLabel("ui.most-characters-73d1fa3a"); } },
         ];
     }
 
@@ -869,7 +872,7 @@ function initWyvernView() {
             const mode = btn.dataset.wyvernView;
             if (!mode || mode === wyvernViewMode) return;
             if (mode === 'following' && !wyvernToken) {
-                showToast('Login required for Following. Click Log In to authenticate.', 'warning');
+                showToast(clLocaleText("ui.login-required-for-following-click-log-d717273e"), 'warning');
                 openWyvernLoginModal();
                 return;
             }
@@ -1065,14 +1068,14 @@ async function wyvernLoginWithCredentials() {
     const email = emailInput?.value.trim();
     const password = passwordInput?.value;
     if (!email || !password) {
-        showToast('Please enter your email and password', 'warning');
+        showToast(clLocaleText("ui.please-enter-your-email-and-password-7b80e888"), 'warning');
         return;
     }
 
     wyvernLoginInProgress = true;
     if (loginBtn) {
         loginBtn.disabled = true;
-        loginBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Logging in...';
+        loginBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.logging-in-fdc871a3", []) + "");
     }
     if (statusEl) { statusEl.style.display = 'none'; }
 
@@ -1101,7 +1104,7 @@ async function wyvernLoginWithCredentials() {
         updateWyvernLoginUI();
 
         hideModal('wyvernLoginModal');
-        showToast('Logged in to Wyvern!', 'success');
+        showToast(clLocaleText("ui.logged-in-to-wyvern-88ab2a2e"), 'success');
 
         wyvernCharacters = [];
         wyvernCurrentPage = 1;
@@ -1112,12 +1115,12 @@ async function wyvernLoginWithCredentials() {
             statusEl.style.display = 'block';
             statusEl.innerHTML = `<i class="fa-solid fa-exclamation-circle" style="color:var(--cl-error-bright);"></i> ${escapeHtml(e.message)}`;
         }
-        showToast('Login failed: ' + e.message, 'error');
+        showToast((clLocaleText("ui.login-failed-ec5c757d") + " ") + e.message, 'error');
     } finally {
         wyvernLoginInProgress = false;
         if (loginBtn) {
             loginBtn.disabled = false;
-            loginBtn.innerHTML = '<i class="fa-solid fa-sign-in-alt"></i> Log In';
+            loginBtn.innerHTML = ("<i class=\"fa-solid fa-sign-in-alt\"></i>" + " " + clLocaleMarkup("ui.log-in", []) + "");
         }
     }
 }
@@ -1145,7 +1148,7 @@ function wyvernLogout() {
 
     updateWyvernNsfwToggle();
     updateWyvernLoginUI();
-    showToast('Logged out of Wyvern', 'info');
+    showToast(clLocaleText("ui.logged-out-of-wyvern-809386db"), 'info');
 
     // Drop following state so logged-out users dont see stale data.
     wyvernFollowingCharacters = [];
@@ -1271,15 +1274,15 @@ function updateWyvernNsfwToggle() {
     if (wyvernNsfwEnabled) {
         btn.classList.add('active');
         btn.style.opacity = '1';
-        btn.innerHTML = '<i class="fa-solid fa-fire"></i> <span>NSFW On</span>';
+        btn.innerHTML = '<i class="fa-solid fa-fire"></i> <span data-cl-i18n-text="ui.nsfw-on">NSFW On</span>';
         btn.title = wyvernToken
-            ? 'NSFW content enabled — click to disable'
-            : 'NSFW content enabled (limited without login) — click to disable';
+            ? clLocaleText("ui.nsfw-content-enabled-click-to-disable-e6069807")
+            : clLocaleText("ui.nsfw-content-enabled-limited-without-login-e9d380e9");
     } else {
         btn.classList.remove('active');
         btn.style.opacity = '0.7';
-        btn.innerHTML = '<i class="fa-solid fa-shield-halved"></i> <span>SFW Only</span>';
-        btn.title = 'Click to enable NSFW content';
+        btn.innerHTML = '<i class="fa-solid fa-shield-halved"></i> <span data-cl-i18n-text="ui.sfw-only">SFW Only</span>';
+        btn.title = clLocaleText("ui.click-to-enable-nsfw-content-bcfccc85");
     }
 }
 
@@ -1300,7 +1303,7 @@ function updateWyvernLoginUI() {
         const mins = Math.floor(ttl / 60);
         if (tokenStatus) {
             tokenStatus.style.display = 'block';
-            tokenStatus.innerHTML = `<i class="fa-solid fa-check-circle" style="color:var(--cl-success-bright);"></i> Authenticated (token expires in ${mins}m)`;
+            tokenStatus.innerHTML = `<i class="fa-solid fa-check-circle" style="color:var(--cl-success-bright);"></i> ${clLocaleMarkup("ui.authenticated-token-expires-in-m-812edc98", [(mins)])}`;
         }
 
         // Populate email if stored
@@ -1397,7 +1400,7 @@ function renderWyvernTagsList(filter = '') {
     if (!container) return;
 
     if (wyvernPopularTags.length === 0) {
-        container.innerHTML = '<div class="browse-tags-empty">Type a tag name and press Enter to filter</div>';
+        container.innerHTML = "<div data-cl-i18n-text=\"ui.type-a-tag-name-and-press-77904f04\" class=\"browse-tags-empty\">Type a tag name and press Enter to filter</div>";
         return;
     }
 
@@ -1410,7 +1413,7 @@ function renderWyvernTagsList(filter = '') {
     const showCustomAdd = filter && filterLower.length >= 2 && !hasExactMatch;
 
     if (filteredTags.length === 0 && !showCustomAdd) {
-        container.innerHTML = '<div class="browse-tags-empty">No matching tags — press Enter to add as filter</div>';
+        container.innerHTML = '<div data-cl-i18n-text="ui.no-matching-tags-press-enter-to-add" class="browse-tags-empty">No matching tags — press Enter to add as filter</div>';
         return;
     }
 
@@ -1425,7 +1428,7 @@ function renderWyvernTagsList(filter = '') {
     const customAddHtml = showCustomAdd ? `
         <div class="browse-tag-filter-item browse-tag-custom-add" data-custom-tag="${escapeHtml(filterLower)}">
             <button class="browse-tag-state-btn state-include"><i class="fa-solid fa-plus"></i></button>
-            <span class="tag-label">Add <strong>${escapeHtml(filterLower)}</strong> as filter</span>
+            <span data-cl-i18n-text="ui.add ui.as-filter-113f74d7" class="tag-label">Add <strong>${escapeHtml(filterLower)}</strong> as filter</span>
         </div>
     ` : '';
 
@@ -1495,15 +1498,15 @@ function updateWyvernTagStateButton(btn, state) {
     if (state === 'include') {
         btn.classList.add('state-include');
         btn.innerHTML = '<i class="fa-solid fa-check"></i>';
-        btn.title = 'Included - click to exclude';
+        btn.title = clLocaleText("ui.included-click-to-exclude-7f1c0417");
     } else if (state === 'exclude') {
         btn.classList.add('state-exclude');
         btn.innerHTML = '<i class="fa-solid fa-minus"></i>';
-        btn.title = 'Excluded - click to clear';
+        btn.title = clLocaleText("ui.excluded-click-to-clear-9af2a15c");
     } else {
         btn.classList.add('state-neutral');
         btn.innerHTML = '';
-        btn.title = 'Neutral - click to include';
+        btn.title = clLocaleText("ui.neutral-click-to-include-4a481dc2");
     }
 }
 
@@ -1531,8 +1534,8 @@ function updateWyvernFiltersButtonState() {
     const count = (wyvernFilterHideOwned ? 1 : 0) + (wyvernFilterHidePossible ? 1 : 0) + (wyvernFilterHasLorebook ? 1 : 0) + (wyvernFilterHasAltGreetings ? 1 : 0);
     btn.classList.toggle('has-filters', count > 0);
     btn.innerHTML = count > 0
-        ? `<i class="fa-solid fa-sliders"></i> Features (${count})`
-        : '<i class="fa-solid fa-sliders"></i> Features';
+        ? `<i class="fa-solid fa-sliders"></i> ${clLocaleMarkup("ui.features-a644e97c", [(count)])}`
+        : ("<i class=\"fa-solid fa-sliders\"></i>" + " " + clLocaleMarkup("ui.features", []) + "");
 }
 
 function extractWyvernTagsFromResults(characters) {
@@ -1579,7 +1582,7 @@ async function performWyvernCreatorSearch() {
     const input = document.getElementById('wyvernCreatorSearchInput');
     const query = input?.value.trim();
     if (!query) {
-        showToast('Please enter a creator name', 'warning');
+        showToast(clLocaleText("ui.please-enter-a-creator-name-a356b2af"), 'warning');
         return;
     }
 
@@ -1595,7 +1598,7 @@ async function performWyvernCreatorSearch() {
         const results = data.results || [];
 
         if (results.length === 0) {
-            showToast(`No creators found matching "${query}"`, 'warning');
+            showToast(clLocaleText("ui.no-creators-found-matching-0289620f", { p0: (query) }), 'warning');
             return;
         }
 
@@ -1607,7 +1610,7 @@ async function performWyvernCreatorSearch() {
         loadWyvernCreatorCharacters(user.uid, user.displayName, user.vanityUrl || '');
     } catch (e) {
         console.error('[Wyvern] Creator search error:', e);
-        showToast('Creator search failed: ' + e.message, 'error');
+        showToast((clLocaleText("ui.creator-search-failed-b22281c3") + " ") + e.message, 'error');
     }
 }
 
@@ -1632,14 +1635,14 @@ async function loadWyvernCharacters(forceRefresh = false) {
 
     if (loadMoreBtn) {
         loadMoreBtn.disabled = true;
-        loadMoreBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Loading...';
+        loadMoreBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.loading", []) + "");
     }
 
     try {
         // Recommended: separate endpoint, single batch, requires auth
         if (wyvernCurrentSort === 'recommended') {
             if (!wyvernToken) {
-                showToast('Login required for recommendations', 'warning');
+                showToast(clLocaleText("ui.login-required-for-recommendations-cd2c5a23"), 'warning');
                 wyvernIsLoading = false;
                 return;
             }
@@ -1782,18 +1785,18 @@ async function loadWyvernCharacters(forceRefresh = false) {
             renderBrowseError(grid, {
                 provider: 'wyvern',
                 error: e,
-                title: 'Failed to load Wyvern',
+                title: clLocaleText("ui.failed-to-load-wyvern-bb16e680"),
                 flags: { token: !!wyvernToken, nsfw: wyvernNsfwEnabled },
                 retry: () => { wyvernCharacters = []; wyvernCurrentPage = 1; wyvernIsLoading = false; loadWyvernCharacters(true); },
             });
         } else {
-            showToast('Failed to load more: ' + e.message, 'error');
+            showToast((clLocaleText("ui.failed-to-load-more-cceef44a") + " ") + e.message, 'error');
         }
     } finally {
         wyvernIsLoading = false;
         if (loadMoreBtn) {
             loadMoreBtn.disabled = false;
-            loadMoreBtn.innerHTML = '<i class="fa-solid fa-plus"></i> Load More';
+            loadMoreBtn.innerHTML = ("<i class=\"fa-solid fa-plus\"></i>" + " " + clLocaleMarkup("ui.load-more", []) + "");
         }
     }
 }
@@ -1925,7 +1928,7 @@ async function loadWyvernFollowing(forceRefresh = false) {
             renderBrowseError(grid, {
                 provider: 'wyvern',
                 error: err,
-                title: 'Error loading timeline',
+                title: clLocaleText("ui.error-loading-timeline-4161029a"),
                 view: 'timeline',
                 flags: { token: !!wyvernToken, nsfw: wyvernNsfwEnabled },
                 retry: () => loadWyvernFollowing(true),
@@ -1944,9 +1947,9 @@ function renderWyvernFollowingEmpty(reason) {
         grid.innerHTML = `
             <div class="chub-timeline-empty">
                 <i class="fa-solid fa-key"></i>
-                <h3>Login Required</h3>
-                <p>Log in to your Wyvern account to see new characters from authors you follow.</p>
-                <button class="action-btn primary" id="wyvernFollowingLoginBtn">
+                <h3 data-cl-i18n-text="ui.login-required">Login Required</h3>
+                <p data-cl-i18n-text="ui.log-in-to-your-wyvern-account-5484fedb">Log in to your Wyvern account to see new characters from authors you follow.</p>
+                <button data-cl-i18n-text="ui.log-in" class="action-btn primary" id="wyvernFollowingLoginBtn">
                     <i class="fa-solid fa-sign-in-alt"></i> Log In
                 </button>
             </div>
@@ -1959,9 +1962,9 @@ function renderWyvernFollowingEmpty(reason) {
         grid.innerHTML = `
             <div class="chub-timeline-empty">
                 <i class="fa-solid fa-inbox"></i>
-                <h3>No Characters Yet</h3>
-                <p>Follow some character creators on Wyvern to see their new characters here!</p>
-                <a href="${WYVERN_SITE_BASE}" target="_blank" class="action-btn primary">
+                <h3 data-cl-i18n-text="ui.no-characters-yet">No Characters Yet</h3>
+                <p data-cl-i18n-text="ui.follow-some-character-creators-on-wyvern-166a4e28">Follow some character creators on Wyvern to see their new characters here!</p>
+                <a data-cl-i18n-text="ui.browse-wyvern-41e18e38" href="${WYVERN_SITE_BASE}" target="_blank" class="action-btn primary">
                     <i class="fa-solid fa-external-link"></i> Browse Wyvern
                 </a>
             </div>
@@ -2025,8 +2028,8 @@ function renderWyvernFollowing() {
         grid.innerHTML = `
             <div class="chub-timeline-empty">
                 <i class="fa-solid fa-filter"></i>
-                <h3>No Matching Characters</h3>
-                <p>No characters match your current filters. Try adjusting them.</p>
+                <h3 data-cl-i18n-text="ui.no-matching-characters">No Matching Characters</h3>
+                <p data-cl-i18n-text="ui.no-characters-match-your-current-filters-try">No characters match your current filters. Try adjusting them.</p>
             </div>
         `;
         return;
@@ -2085,7 +2088,7 @@ async function loadWyvernCreatorCharacters(uid, displayName, vanityUrl) {
         renderBrowseError(grid, {
             provider: 'wyvern',
             error: e,
-            title: 'Failed to load creator\'s characters',
+            title: clLocaleText("ui.failed-to-load-creator-s-characters-339d9dfb"),
             view: 'creator',
             flags: { token: !!wyvernToken },
         });
@@ -2128,19 +2131,19 @@ async function updateWyvernFollowCreatorButton(uid) {
 
     followBtn.disabled = false;
     if (wyvernIsFollowingCurrentCreator) {
-        followBtn.innerHTML = '<i class="fa-solid fa-heart"></i> <span>Following</span>';
+        followBtn.innerHTML = '<i class="fa-solid fa-heart"></i> <span data-cl-i18n-text="ui.following">Following</span>';
         followBtn.classList.add('following');
-        followBtn.title = `Unfollow on Wyvern`;
+        followBtn.title = clLocaleText("ui.unfollow-on-wyvern-c27d2ad2");
     } else {
-        followBtn.innerHTML = '<i class="fa-solid fa-heart"></i> <span>Follow</span>';
+        followBtn.innerHTML = '<i class="fa-solid fa-heart"></i> <span data-cl-i18n-text="ui.follow">Follow</span>';
         followBtn.classList.remove('following');
-        followBtn.title = `Follow on Wyvern`;
+        followBtn.title = clLocaleText("ui.follow-on-wyvern-42a1b280");
     }
 }
 
 async function toggleWyvernFollowCreator() {
     if (!wyvernCreatorFilter?.uid || !wyvernToken) {
-        showToast('Login required to follow creators', 'warning');
+        showToast(clLocaleText("ui.login-required-to-follow-creators-3117dbb5"), 'warning');
         return;
     }
 
@@ -2161,23 +2164,23 @@ async function toggleWyvernFollowCreator() {
 
         if (data.message === 'Followed') {
             wyvernIsFollowingCurrentCreator = true;
-            showToast(`Now following ${wyvernCreatorFilter.displayName}!`, 'success');
+            showToast(clLocaleText("ui.now-following-4485e2c3", { p0: (wyvernCreatorFilter.displayName) }), 'success');
         } else if (data.message === 'Unfollowed') {
             wyvernIsFollowingCurrentCreator = false;
-            showToast(`Unfollowed ${wyvernCreatorFilter.displayName}`, 'info');
+            showToast(clLocaleText("ui.unfollowed-c5acf82c", { p0: (wyvernCreatorFilter.displayName) }), 'info');
         }
     } catch (e) {
         console.error('[Wyvern] Follow toggle error:', e);
-        showToast('Follow action failed: ' + e.message, 'error');
+        showToast((clLocaleText("ui.follow-action-failed-7d9a8d01") + " ") + e.message, 'error');
     }
 
     if (followBtn) {
         followBtn.disabled = false;
         if (wyvernIsFollowingCurrentCreator) {
-            followBtn.innerHTML = '<i class="fa-solid fa-heart"></i> <span>Following</span>';
+            followBtn.innerHTML = '<i class="fa-solid fa-heart"></i> <span data-cl-i18n-text="ui.following">Following</span>';
             followBtn.classList.add('following');
         } else {
-            followBtn.innerHTML = '<i class="fa-solid fa-heart"></i> <span>Follow</span>';
+            followBtn.innerHTML = '<i class="fa-solid fa-heart"></i> <span data-cl-i18n-text="ui.follow">Follow</span>';
             followBtn.classList.remove('following');
         }
     }
@@ -2262,7 +2265,7 @@ function renderWyvernGrid(appendOnly = false) {
         grid.innerHTML = `
             <div class="browse-empty">
                 <i class="fa-solid fa-search"></i>
-                <h3>No Characters Found</h3>
+                <h3 data-cl-i18n-text="ui.no-characters-found">No Characters Found</h3>
                 <p>${message}</p>
             </div>
         `;
@@ -2341,15 +2344,15 @@ function createWyvernCard(char) {
 
     const badges = [];
     if (inLibrary) {
-        badges.push('<span class="browse-feature-badge in-library" title="In Your Library"><i class="fa-solid fa-check"></i></span>');
+        badges.push('<span data-cl-i18n-title="ui.in-your-library" class="browse-feature-badge in-library" title="In Your Library"><i class="fa-solid fa-check"></i></span>');
     } else if (possibleMatch) {
         badges.push(`<span class="browse-feature-badge possible-library pl-${possibleTier.tier}" title="${possibleTier.tooltip}"><i class="fa-solid fa-check"></i></span>`);
     }
     if (char.lorebooks?.length > 0) {
-        badges.push('<span class="browse-feature-badge" title="Has Lorebook"><i class="fa-solid fa-book"></i></span>');
+        badges.push('<span data-cl-i18n-title="ui.has-lorebook" class="browse-feature-badge" title="Has Lorebook"><i class="fa-solid fa-book"></i></span>');
     }
     if (getWyvernAltGreetings(char).length > 0) {
-        badges.push('<span class="browse-feature-badge" title="Alt Greetings"><i class="fa-solid fa-comment-dots"></i></span>');
+        badges.push('<span data-cl-i18n-title="ui.alt-greetings" class="browse-feature-badge" title="Alt Greetings"><i class="fa-solid fa-comment-dots"></i></span>');
     }
 
     const ratingLabel = char.rating && char.rating !== 'none' ? char.rating : '';
@@ -2368,14 +2371,14 @@ function createWyvernCard(char) {
             </div>
             <div class="browse-card-body">
                 <div class="browse-card-name">${escapeHtml(name)}</div>
-                <span class="browse-card-creator-link" data-creator-uid="${escapeHtml(creatorUid)}" data-creator-name="${escapeHtml(creatorName)}" data-creator-vanity="${escapeHtml(char.creator?.vanityUrl || '')}" title="Click to see all characters by ${escapeHtml(creatorName)}">${escapeHtml(creatorName)}</span>
+                <span class="browse-card-creator-link" data-creator-uid="${escapeHtml(creatorUid)}" data-creator-name="${escapeHtml(creatorName)}" data-creator-vanity="${escapeHtml(char.creator?.vanityUrl || '')}" title="${clLocaleMarkup("ui.click-to-see-all-characters-by-adeb0408", [(escapeHtml(creatorName))])}">${escapeHtml(creatorName)}</span>
                 <div class="browse-card-tags">
                     ${tags.map(t => `<span class="browse-card-tag" title="${escapeHtml(t)}">${escapeHtml(t)}</span>`).join('')}
                 </div>
             </div>
             <div class="browse-card-footer">
-                <span class="browse-card-stat" title="Messages"><i class="fa-solid fa-message"></i> ${messages}</span>
-                <span class="browse-card-stat" title="Likes"><i class="fa-solid fa-heart"></i> ${likes}</span>
+                <span data-cl-i18n-title="ui.messages" class="browse-card-stat" title="Messages"><i class="fa-solid fa-message"></i> ${messages}</span>
+                <span data-cl-i18n-title="ui.likes" class="browse-card-stat" title="Likes"><i class="fa-solid fa-heart"></i> ${likes}</span>
                 ${dateInfo}
             </div>
         </div>
@@ -2470,11 +2473,11 @@ async function openWyvernCharPreview(char) {
     avatarImg.src = avatarUrl;
     avatarImg.onerror = () => { avatarImg.src = '/img/ai4.png'; };
     BrowseView.adjustPortraitPosition(avatarImg);
-    nameEl.textContent = char.name || 'Unknown';
+    nameEl.textContent = char.name || clLocaleText("ui.unknown");
     creatorEl.textContent = creatorName;
     creatorEl.href = '#';
     if (char.creator?.uid) {
-        creatorEl.title = `Click to see all characters by ${creatorName}`;
+        creatorEl.title = clLocaleText("ui.click-to-see-all-characters-by-adeb0408", { p0: (creatorName) });
         creatorEl.onclick = (e) => {
             e.preventDefault();
             closeWyvernCharPreview();
@@ -2487,9 +2490,9 @@ async function openWyvernCharPreview(char) {
     openInBrowserBtn.href = getCharacterPageUrl(charId);
     const stats = getCharStats(char);
     messagesEl.innerHTML = `<i class="fa-solid fa-message"></i> ${formatNumber(stats.messages)}`;
-    messagesEl.title = 'Messages';
+    messagesEl.title = clLocaleText("ui.messages");
     likesEl.innerHTML = `<i class="fa-solid fa-heart"></i> ${formatNumber(stats.likes)}`;
-    likesEl.title = 'Likes';
+    likesEl.title = clLocaleText("ui.likes");
 
     // Tags
     const tags = char.tags || [];
@@ -2498,7 +2501,7 @@ async function openWyvernCharPreview(char) {
 
     // Stats
     viewsEl.textContent = formatNumber(stats.views);
-    dateEl.textContent = char.created_at ? new Date(char.created_at).toLocaleDateString() : 'Unknown';
+    dateEl.textContent = char.created_at ? new Date(char.created_at).toLocaleDateString() : clLocaleText("ui.unknown");
 
     // Assess from the slim data already present: skeleton only when notes are likely (creator_notes/
     // tagline non-empty), else start hidden so empty cards dont flash a skeleton then collapse.
@@ -2549,15 +2552,15 @@ async function openWyvernCharPreview(char) {
     const downloadBtn = document.getElementById('wyvernDownloadBtn');
     if (downloadBtn) {
         if (inLibrary) {
-            downloadBtn.innerHTML = '<i class="fa-solid fa-check"></i> In Library';
+            downloadBtn.innerHTML = ("<i class=\"fa-solid fa-check\"></i>" + " " + clLocaleMarkup("ui.in-library-c6672811", []) + "");
             downloadBtn.classList.add('secondary');
             downloadBtn.classList.remove('primary', 'warning');
         } else if (possibleMatch) {
-            downloadBtn.innerHTML = '<i class="fa-solid fa-download"></i> Import (Possible Match)';
+            downloadBtn.innerHTML = ("<i class=\"fa-solid fa-download\"></i>" + " " + clLocaleMarkup("ui.import-possible-match-6c8c9a87", []) + "");
             downloadBtn.classList.add('warning');
             downloadBtn.classList.remove('primary', 'secondary');
         } else {
-            downloadBtn.innerHTML = '<i class="fa-solid fa-download"></i> Import';
+            downloadBtn.innerHTML = ("<i class=\"fa-solid fa-download\"></i>" + " " + clLocaleMarkup("ui.import", []) + "");
             downloadBtn.classList.add('primary');
             downloadBtn.classList.remove('secondary', 'warning');
         }
@@ -2687,7 +2690,7 @@ async function openWyvernCharPreview(char) {
                 gallerySection.style.display = 'block';
                 if (galleryLabel) galleryLabel.textContent = `(${count})`;
                 galleryGrid.innerHTML = node.galleryImages.map(img =>
-                    `<div class="browse-gallery-cell"><img class="browse-gallery-thumb" src="${escapeHtml(img.url)}" alt="${escapeHtml(img.title || '')}" title="${escapeHtml(img.title || 'Gallery image')}" loading="lazy" onload="this.parentElement.classList.add('loaded')" onerror="this.parentElement.classList.add('load-failed')"></div>`
+                    `<div class="browse-gallery-cell"><img class="browse-gallery-thumb" src="${escapeHtml(img.url)}" alt="${escapeHtml(img.title || '')}" title="${escapeHtml(img.title || clLocaleText("ui.gallery-image-ad79a321"))}" loading="lazy" onload="this.parentElement.classList.add('loaded')" onerror="this.parentElement.classList.add('load-failed')"></div>`
                 ).join('');
             }
         } else if (node.galleryImages !== undefined) {
@@ -2772,7 +2775,7 @@ async function openWyvernCharPreview(char) {
                     examplesSection.style.display = 'none';
                     firstMsgSection.style.display = 'none';
                     if (defLoading) {
-                        defLoading.innerHTML = '<em style="color: var(--text-secondary, #888)">Could not load character definition. The character can still be imported with basic info.</em>';
+                        defLoading.innerHTML = '<em data-cl-i18n-text="ui.could-not-load-character-definition-the-character" style="color: var(--text-secondary, #888)">Could not load character definition. The character can still be imported with basic info.</em>';
                         defLoading.style.display = 'block';
                     }
                     const gs = document.getElementById('wyvernCharGallerySection');
@@ -2791,7 +2794,7 @@ function cleanupWyvernCharModal() {
     CoreAPI.setBrowseAltGreetings(null);
 
     const defLoading = document.getElementById('wyvernCharDefinitionLoading');
-    if (defLoading) { defLoading.style.display = 'none'; defLoading.innerHTML = '<div style="color: var(--text-secondary, #888); padding: 8px 0;"><i class="fa-solid fa-spinner fa-spin"></i> Loading character definition...</div>'; }
+    if (defLoading) { defLoading.style.display = 'none'; defLoading.innerHTML = '<div data-cl-i18n-text="ui.loading-character-definition" style="color: var(--text-secondary, #888); padding: 8px 0;"><i class="fa-solid fa-spinner fa-spin"></i> Loading character definition...</div>'; }
 
     const modal = document.getElementById('wyvernCharModal');
     if (modal) {
@@ -2830,14 +2833,14 @@ async function downloadWyvernCharacter() {
 
     const downloadBtn = document.getElementById('wyvernDownloadBtn');
     const originalHtml = downloadBtn.innerHTML;
-    downloadBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Checking...';
+    downloadBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.checking", []) + "");
     downloadBtn.disabled = true;
 
     try {
         const charId = wyvernSelectedChar.id;
         if (!await reviewOnlineImport(smartCard(wyvernSelectedChar))) return;
 
-        downloadBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Downloading...';
+        downloadBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.downloading-a1dc6a6c", []) + "");
 
         const provider = CoreAPI.getProvider('wyvern');
         if (!provider?.importCharacter) throw new Error('Wyvern provider not available');
@@ -2886,7 +2889,7 @@ async function downloadWyvernCharacter() {
 
     } catch (e) {
         console.error('[Wyvern] Download error:', e);
-        showToast(`Import failed: ${e.message}`, 'error');
+        showToast(clLocaleText("ui.import-failed-6b6cfa63", { p0: (e.message) }), 'error');
     } finally {
         if (downloadBtn) {
             downloadBtn.innerHTML = originalHtml;

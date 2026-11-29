@@ -1,3 +1,5 @@
+import { t as clLocaleText } from './i18n.js';
+import { markupText as clLocaleMarkup } from './i18n.js';
 import CoreAPI from './core-api.js';
 
 // ========================================
@@ -356,10 +358,10 @@ async function resumePersistedJobs() {
 // ========================================
 
 const PHASE_LABELS = {
-    embedded: 'Embedded media',
-    lorebook: 'Lorebook media',
-    providerGallery: 'Provider gallery',
-    extGallery: 'External galleries',
+    get embedded() { return clLocaleText("ui.embedded-media-1ef298b9"); },
+    get lorebook() { return clLocaleText("ui.lorebook-media-dd0f94c9"); },
+    get providerGallery() { return clLocaleText("ui.provider-gallery-9494aab4"); },
+    get extGallery() { return clLocaleText("ui.external-galleries-06a5fdfe"); },
 };
 
 function sectionStatus() {
@@ -370,7 +372,7 @@ function sectionStatus() {
             visible: true,
             level: 'activity',
             icon: 'fa-solid fa-download',
-            title: `Downloading media in background (${activeCount} job${activeCount === 1 ? '' : 's'})`,
+            title: clLocaleText("ui.downloading-media-in-background-jobs-ca7199e2", { p0: activeCount }),
         };
     }
     if (s.failed.length > 0) {
@@ -378,11 +380,11 @@ function sectionStatus() {
             visible: true,
             level: 'warning',
             badge: s.failed.length,
-            title: `${s.failed.length} background media download${s.failed.length === 1 ? '' : 's'} failed`,
+            title: clLocaleText("ui.failed-background-media-downloads-92c2d3d3", { p0: s.failed.length }),
         };
     }
     // Recently finished jobs stay reviewable until cleared
-    return { visible: s.done.length > 0, level: 'none', title: 'Background media downloads' };
+    return { visible: s.done.length > 0, level: 'none', title: clLocaleText("ui.background-media-downloads-bca3663a") };
 }
 
 function renderSection(el) {
@@ -394,7 +396,7 @@ function renderSection(el) {
         return;
     }
     const parts = ['<div class="mdq-section">'];
-    parts.push('<div class="mdq-header"><i class="fa-solid fa-download"></i><span>Media Downloads</span></div>');
+    parts.push("<div class=\"mdq-header\"><i class=\"fa-solid fa-download\"></i><span data-cl-i18n-text=\"ui.media-downloads-1ebc9ceb\">Media Downloads</span></div>");
 
     if (s.active) {
         const p = s.active.progress;
@@ -407,7 +409,7 @@ function renderSection(el) {
                 <div class="mdq-job-body">
                     <div class="mdq-job-line">
                         <span class="mdq-job-name">${esc(s.active.name)}</span>
-                        <button class="mdq-job-btn" data-mdq-abort title="Cancel this download"><i class="fa-solid fa-xmark"></i></button>
+                        <button data-cl-i18n-title="ui.cancel-this-download-7c663599" class="mdq-job-btn" data-mdq-abort title="Cancel this download"><i class="fa-solid fa-xmark"></i></button>
                     </div>
                     <div class="mdq-job-sub">${sub}</div>
                     <div class="mdq-progress"><div class="mdq-progress-fill" style="width:${pct}%"></div></div>
@@ -415,7 +417,7 @@ function renderSection(el) {
             </div>`);
     }
     if (s.pending.length > 0) {
-        parts.push(`<div class="mdq-pending"><i class="fa-solid fa-hourglass-half"></i> ${s.pending.length} more queued</div>`);
+        parts.push(`<div class="mdq-pending"><i class="fa-solid fa-hourglass-half"></i> ${clLocaleMarkup("ui.more-queued-8544bfc5", [(s.pending.length)])}</div>`);
     }
     for (const job of s.failed) {
         parts.push(`
@@ -425,19 +427,19 @@ function renderSection(el) {
                     <div class="mdq-job-line">
                         <span class="mdq-job-name">${esc(job.name)}</span>
                         <span class="mdq-job-actions">
-                            <button class="mdq-job-btn" data-mdq-retry="${esc(job.avatar)}" title="Retry"><i class="fa-solid fa-rotate-right"></i></button>
-                            <button class="mdq-job-btn" data-mdq-remove="${esc(job.avatar)}" title="Dismiss"><i class="fa-solid fa-xmark"></i></button>
+                            <button data-cl-i18n-title="ui.retry" class="mdq-job-btn" data-mdq-retry="${esc(job.avatar)}" title="Retry"><i class="fa-solid fa-rotate-right"></i></button>
+                            <button data-cl-i18n-title="ui.dismiss" class="mdq-job-btn" data-mdq-remove="${esc(job.avatar)}" title="Dismiss"><i class="fa-solid fa-xmark"></i></button>
                         </span>
                     </div>
-                    <div class="mdq-job-sub mdq-error">${esc(job.error || 'Failed')}</div>
+                    <div class="mdq-job-sub mdq-error">${esc(job.error || clLocaleText("ui.failed-0e750759"))}</div>
                 </div>
             </div>`);
     }
     if (s.done.length > 0) {
         parts.push(`
             <div class="mdq-done-row">
-                <span><i class="fa-solid fa-circle-check"></i> ${s.done.length} completed</span>
-                <button class="mdq-job-btn" data-mdq-clear title="Clear finished"><i class="fa-solid fa-broom"></i></button>
+                <span><i class="fa-solid fa-circle-check"></i> ${clLocaleMarkup("ui.completed-9f1c57d4", [(s.done.length)])}</span>
+                <button data-cl-i18n-title="ui.clear-finished-4d1493ea" class="mdq-job-btn" data-mdq-clear title="Clear finished"><i class="fa-solid fa-broom"></i></button>
             </div>`);
     }
     parts.push('</div>');

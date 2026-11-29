@@ -1,3 +1,6 @@
+import { markupText as clLocaleMarkup } from './i18n.js';
+import { t as clLocaleText } from './i18n.js';
+import { t as clText } from './i18n.js';
 import * as CoreAPI from './core-api.js';
 
 let isInitialized = false;
@@ -150,7 +153,7 @@ export async function checkSingleCharacter(char) {
     
     const linkInfo = getProviderLinkInfo(char);
     if (!linkInfo?.fullPath) {
-        CoreAPI.showToast('Character is not linked to an online provider', 'warning');
+        CoreAPI.showToast(clLocaleText("ui.character-is-not-linked-to-an-2b1df79d"), 'warning');
         return;
     }
     
@@ -159,18 +162,18 @@ export async function checkSingleCharacter(char) {
     if (CoreAPI.isUpdateLocked(char)) {
         const statusEl = document.getElementById('cardUpdateSingleStatus');
         if (statusEl) {
-            statusEl.innerHTML = `<i class="fa-solid fa-lock"></i> Updates are locked for this character
-                <button id="cardUpdateSingleUnlockBtn" class="card-update-unlock-check-btn">
+            statusEl.innerHTML = `<i class="fa-solid fa-lock"></i> ${clLocaleMarkup("ui.updates-are-locked-for-this-character-ca8fe7fd", [])}
+                <button data-cl-i18n-text="ui.unlock-check-d1702dbc" id="cardUpdateSingleUnlockBtn" class="card-update-unlock-check-btn">
                     <i class="fa-solid fa-lock-open"></i> Unlock & Check
                 </button>`;
             document.getElementById('cardUpdateSingleUnlockBtn')?.addEventListener('click', async () => {
                 try {
                     await CoreAPI.setUpdateLocked(char.avatar, false);
-                    statusEl.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Checking for updates...';
+                    statusEl.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.checking-for-updates-a37074e5", []) + "");
                     await performSingleCheck(char);
                 } catch (err) {
                     console.error('[CardUpdates] Failed to unlock:', err);
-                    statusEl.innerHTML = '<i class="fa-solid fa-exclamation-triangle"></i> Failed to unlock character';
+                    statusEl.innerHTML = ("<i class=\"fa-solid fa-exclamation-triangle\"></i>" + " " + clLocaleMarkup("ui.failed-to-unlock-character-02ced4a2", []) + "");
                 }
             });
         }
@@ -188,7 +191,7 @@ export async function checkAllLinkedCharacters() {
     
     const linkedChars = getLinkedCharacters();
     if (linkedChars.length === 0) {
-        CoreAPI.showToast('No characters are linked to an online provider', 'info');
+        CoreAPI.showToast(clLocaleText("ui.no-characters-are-linked-to-an-b72afdbb"), 'info');
         return;
     }
     
@@ -203,14 +206,14 @@ export async function checkSelectedCharacters() {
     
     const selected = CoreAPI.getSelectedCharacters();
     if (!selected || selected.length === 0) {
-        CoreAPI.showToast('No characters selected', 'warning');
+        CoreAPI.showToast(clText("ui.no-characters-selected"), 'warning');
         return;
     }
     
     // Filter to only provider-linked characters
     const linkedSelected = selected.filter(c => getProviderLinkInfo(c)?.fullPath);
     if (linkedSelected.length === 0) {
-        CoreAPI.showToast('None of the selected characters are linked to an online provider', 'warning');
+        CoreAPI.showToast(clLocaleText("ui.none-of-the-selected-characters-are-a7acdfb4"), 'warning');
         return;
     }
     
@@ -569,7 +572,7 @@ function showSingleCheckModal(char) {
     nameEl.classList.add('card-update-char-link');
     nameEl.onclick = () => openCharModalAbove(char);
     
-    document.getElementById('cardUpdateSingleStatus').innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Checking for updates...';
+    document.getElementById('cardUpdateSingleStatus').innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.checking-for-updates-a37074e5", []) + "");
     document.getElementById('cardUpdateSingleContent').innerHTML = '';
     document.getElementById('cardUpdateSingleApplyBtn').disabled = true;
     updateSourceBadge(modal, char);
@@ -588,7 +591,7 @@ async function performSingleCheck(char) {
     
     const match = CoreAPI.getCharacterProvider(char);
     if (!match) {
-        statusEl.innerHTML = '<i class="fa-solid fa-exclamation-triangle"></i> Character has no provider link';
+        statusEl.innerHTML = ("<i class=\"fa-solid fa-exclamation-triangle\"></i>" + " " + clLocaleMarkup("ui.character-has-no-provider-link-8cb7d621", []) + "");
         return;
     }
     const { provider, linkInfo } = match;
@@ -603,11 +606,11 @@ async function performSingleCheck(char) {
             },
         });
         
-        statusEl.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Fetching remote card...';
+        statusEl.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.fetching-remote-card-be139ab0", []) + "");
         const remoteCard = aliasRemoteCardTags(await provider.fetchRemoteCard(linkInfo));
         
         if (!remoteCard) {
-            statusEl.innerHTML = '<i class="fa-solid fa-exclamation-triangle"></i> Could not fetch remote card data';
+            statusEl.innerHTML = ("<i class=\"fa-solid fa-exclamation-triangle\"></i>" + " " + clLocaleMarkup("ui.could-not-fetch-remote-card-data-7675ace1", []) + "");
             return;
         }
 
@@ -616,11 +619,11 @@ async function performSingleCheck(char) {
         const diffs = compareCards(localData, remoteCard);
         
         if (diffs.length === 0) {
-            statusEl.innerHTML = '<i class="fa-solid fa-check"></i> Character is up to date!';
+            statusEl.innerHTML = ("<i class=\"fa-solid fa-check\"></i>" + " " + clLocaleMarkup("ui.character-is-up-to-date-e290051d", []) + "");
             return;
         }
         
-        statusEl.innerHTML = `<i class="fa-solid fa-arrow-right-arrow-left"></i> Found ${diffs.length} difference${diffs.length > 1 ? 's' : ''}`;
+        statusEl.innerHTML = `<i class="fa-solid fa-arrow-right-arrow-left"></i> ${clLocaleMarkup("ui.differences-found-35ce0eeb", [(diffs.length)])}`;
         
         currentUpdateChecks.set(char.avatar, { char, localData, remoteCard, diffs });
         
@@ -631,7 +634,7 @@ async function performSingleCheck(char) {
         
     } catch (error) {
         console.error('[CardUpdates] Check failed:', error);
-        statusEl.innerHTML = '<i class="fa-solid fa-xmark"></i> Error checking for updates';
+        statusEl.innerHTML = ("<i class=\"fa-solid fa-xmark\"></i>" + " " + clLocaleMarkup("ui.error-checking-for-updates-e4157e99", []) + "");
     }
 }
 
@@ -645,7 +648,7 @@ function renderDiffList(diffs) {
         <div class="card-update-diff-list">
             <label class="card-update-select-all">
                 <input type="checkbox" checked class="card-update-select-all-cb">
-                <span>Select All</span>
+                <span data-cl-i18n-text="ui.select-all">Select All</span>
             </label>
             ${diffs.map((diff, idx) => renderDiffItem(diff, idx)).join('')}
         </div>
@@ -679,14 +682,14 @@ function renderDiffItem(diff, idx) {
                 <div class="card-update-array-diff">
                     <div class="card-update-array-column local">
                         <div class="card-update-array-header">
-                            <span>Local</span>
+                            <span data-cl-i18n-text="smart.local">Local</span>
                             <span class="card-update-array-count">${localValues.length}</span>
                         </div>
                         ${renderArrayList(localValues, diff.field, remoteValues)}
                     </div>
                     <div class="card-update-array-column remote">
                         <div class="card-update-array-header">
-                            <span>Remote</span>
+                            <span data-cl-i18n-text="ui.remote-d495ab6c">Remote</span>
                             <span class="card-update-array-count">${remoteValues.length}</span>
                         </div>
                         ${renderArrayList(remoteValues, diff.field, localValues)}
@@ -713,7 +716,7 @@ function renderDiffItem(diff, idx) {
                 <div class="card-update-diff-content collapsed">
                     <div class="card-update-diff-sidebyside">
                         <div class="card-update-diff-panel local">
-                            <div class="card-update-diff-panel-header">
+                            <div data-cl-i18n-text="ui.your-version-fc8a7d6a" class="card-update-diff-panel-header">
                                 <i class="fa-solid fa-house"></i> Your Version
                             </div>
                             <div class="card-update-diff-panel-content">
@@ -721,7 +724,7 @@ function renderDiffItem(diff, idx) {
                             </div>
                         </div>
                         <div class="card-update-diff-panel remote">
-                            <div class="card-update-diff-panel-header">
+                            <div data-cl-i18n-text="ui.remote-version-a1fb860a" class="card-update-diff-panel-header">
                                 <i class="fa-solid fa-cloud"></i> Remote Version
                             </div>
                             <div class="card-update-diff-panel-content">
@@ -784,8 +787,8 @@ function renderLorebookDiff(diff, idx) {
         entriesHtml += `<div class="lorebook-diff-info-box" style="border-color:rgba(255,152,0,0.3); background:rgba(255,152,0,0.06);">
             <i class="fa-solid fa-triangle-exclamation" style="color:#ffb74d;"></i>
             <div>
-                <strong>Lorebook removed on remote</strong>
-                <p style="margin:4px 0 0;">The remote card no longer includes an embedded lorebook. Applying this change will clear the ${localEntries.length} embedded entr${localEntries.length === 1 ? 'y' : 'ies'} from your card. Your World Info file (if any) is never modified.</p>
+                <strong data-cl-i18n-text="ui.lorebook-removed-on-remote-ee735f17">Lorebook removed on remote</strong>
+                <p style="margin:4px 0 0;">${clLocaleMarkup("ui.the-catalog-card-has-no-embedded-c376e75f", [(localEntries.length)])}</p>
             </div>
         </div>`;
     }
@@ -794,26 +797,26 @@ function renderLorebookDiff(diff, idx) {
     entriesHtml += `<div class="lorebook-diff-info-box">
         <i class="fa-solid fa-circle-info"></i>
         <div>
-            <strong>Embedded lorebook ↔ Remote version</strong>
+            <strong data-cl-i18n-text="ui.embedded-lorebook-remote-version-bed35fd1">Embedded lorebook ↔ Remote version</strong>
             <details class="lorebook-diff-help-details">
-                <summary>How lorebook updates work</summary>
+                <summary data-cl-i18n-text="ui.how-lorebook-updates-work-7bdd9179">How lorebook updates work</summary>
                 <div class="lorebook-diff-help-body">
-                    <p>SillyTavern keeps lorebook data in <em>two</em> separate places:</p>
+                    <p data-cl-i18n-text="ui.sillytavern-keeps-lorebook-data-in-5175a2d2 ui.separate-places-5706675a">SillyTavern keeps lorebook data in <em data-cl-i18n-text="ui.two-cd576ea8">two</em> separate places:</p>
                     <ul>
-                        <li><strong>Embedded lorebook</strong> (inside the card) — this is the copy that Character Library compares and updates. It was created when you first imported the card and is not changed by SillyTavern's World Info editor.</li>
-                        <li><strong>World Info file</strong> (in <code>/worlds/</code>) — the live working copy that SillyTavern actually uses in chats. All edits you make in the World Info panel go here. The update checker <em>never</em> modifies this file.</li>
+                        <li data-cl-i18n-text="ui.inside-the-card-this-is-the-d580bffd"><strong data-cl-i18n-text="duplicate.rule.lorebook">Embedded lorebook</strong> (inside the card) — this is the copy that Character Library compares and updates. It was created when you first imported the card and is not changed by SillyTavern's World Info editor.</li>
+                        <li data-cl-i18n-text="ui.in-cd17b1b8 ui.the-live-working-copy-that-sillytavern-0cc38cab ui.modifies-this-file-6e53dfbd"><strong data-cl-i18n-text="ui.world-info-file">World Info file</strong> (in <code>/worlds/</code>) — the live working copy that SillyTavern actually uses in chats. All edits you make in the World Info panel go here. The update checker <em data-cl-i18n-text="ui.never-cba9c381">never</em> modifies this file.</li>
                     </ul>
-                    <p>The diff below compares your card's embedded lorebook against the creator's latest remote version. Applying will replace the embedded lorebook with the remote version.</p>
-                    <p><strong>What the badges mean:</strong></p>
+                    <p data-cl-i18n-text="ui.the-diff-below-compares-your-card-3ef53a05">The diff below compares your card's embedded lorebook against the creator's latest remote version. Applying will replace the embedded lorebook with the remote version.</p>
+                    <p><strong data-cl-i18n-text="ui.what-the-badges-mean-e6ab7697">What the badges mean:</strong></p>
                     <ul>
-                        <li><span style="color:var(--cl-success-pale);">+</span> <strong>New from remote</strong>: entry exists on the remote provider but not in your card. Will be added.</li>
-                        <li><span style="color:#ffcc80;">~</span> <strong>Modified</strong> — entry exists in both but some fields differ. Will be updated to match the remote.</li>
-                        <li><span style="color:#bdbdbd;">★</span> <strong>Local-only</strong> — entry is in your card but not on the remote. Since applying replaces the full embedded lorebook, this entry will be removed from the card.</li>
+                        <li data-cl-i18n-text="ui.entry-exists-on-the-remote-provider-ce6eabed"><span style="color:var(--cl-success-pale);">+</span> <strong data-cl-i18n-text="ui.new-from-remote-e0652f65">New from remote</strong>: entry exists on the remote provider but not in your card. Will be added.</li>
+                        <li data-cl-i18n-text="ui.entry-exists-in-both-but-some-252a2163"><span style="color:#ffcc80;">~</span> <strong data-cl-i18n-text="ui.modified-99d8c087">Modified</strong> — entry exists in both but some fields differ. Will be updated to match the remote.</li>
+                        <li data-cl-i18n-text="ui.entry-is-in-your-card-but-496af436"><span style="color:#bdbdbd;">★</span> <strong data-cl-i18n-text="ui.local-only-51998f08">Local-only</strong> — entry is in your card but not on the remote. Since applying replaces the full embedded lorebook, this entry will be removed from the card.</li>
                     </ul>
-                    <p>For local-only entries that would be removed, Character Library reads your World Info file to check whether each entry also exists there:</p>
+                    <p data-cl-i18n-text="ui.for-local-only-entries-that-would-5d0c306b">For local-only entries that would be removed, Character Library reads your World Info file to check whether each entry also exists there:</p>
                     <ul>
-                        <li><i class="fa-solid fa-shield-halved" style="color:var(--cl-success-pale);"></i> <strong>Safe in World Info</strong>: a matching entry exists in your World Info file. Removing it from the card won't affect your chats since the live copy is untouched.</li>
-                        <li><i class="fa-solid fa-triangle-exclamation" style="color:#ffb74d;"></i> <strong>Not in World Info</strong> — no match found. This entry only exists in the card's embedded data and will be permanently lost after applying.</li>
+                        <li data-cl-i18n-text="ui.a-matching-entry-exists-in-your-3462c541"><i class="fa-solid fa-shield-halved" style="color:var(--cl-success-pale);"></i> <strong data-cl-i18n-text="ui.safe-in-world-info-a25430f0">Safe in World Info</strong>: a matching entry exists in your World Info file. Removing it from the card won't affect your chats since the live copy is untouched.</li>
+                        <li data-cl-i18n-text="ui.no-match-found-this-entry-only-ed4c12e0"><i class="fa-solid fa-triangle-exclamation" style="color:#ffb74d;"></i> <strong data-cl-i18n-text="ui.not-in-world-info-a18e8736">Not in World Info</strong> — no match found. This entry only exists in the card's embedded data and will be permanently lost after applying.</li>
                     </ul>
                 </div>
             </details>
@@ -822,7 +825,7 @@ function renderLorebookDiff(diff, idx) {
 
     if (metaDiffs.length > 0) {
         entriesHtml += `<div class="lorebook-diff-meta-section">
-            <div class="lorebook-diff-meta-title">Lorebook Settings</div>
+            <div data-cl-i18n-text="ui.lorebook-settings-54359704" class="lorebook-diff-meta-title">Lorebook Settings</div>
             ${metaDiffs.map(m => `<div class="lorebook-diff-meta-row">
                 <span class="lorebook-diff-meta-key">${CoreAPI.escapeHtml(m.label)}</span>
                 <span class="lorebook-diff-meta-old">${CoreAPI.escapeHtml(m.localStr)}</span>
@@ -836,11 +839,11 @@ function renderLorebookDiff(diff, idx) {
     for (const entry of added) {
         const name = lorebookEntryName(entry);
         const keys = (entry.keys || []).slice(0, 4).join(', ');
-        entriesHtml += `<div class="lorebook-diff-entry added" title="New entry from the remote card — will be added on apply">
+        entriesHtml += `<div data-cl-i18n-title="ui.new-entry-from-the-remote-card-ea464373" class="lorebook-diff-entry added" title="New entry from the remote card — will be added on apply">
             <span class="lorebook-diff-badge added">+</span>
             <span class="lorebook-diff-entry-name">${CoreAPI.escapeHtml(name)}</span>
             ${keys ? `<span class="lorebook-diff-entry-keys">${CoreAPI.escapeHtml(keys)}</span>` : ''}
-            <span class="lorebook-diff-entry-tag added">new from remote</span>
+            <span data-cl-i18n-text="ui.new-from-remote-2c74b8a5" class="lorebook-diff-entry-tag added">new from remote</span>
         </div>`;
     }
 
@@ -850,12 +853,12 @@ function renderLorebookDiff(diff, idx) {
         const keys = (entry.keys || []).slice(0, 4).join(', ');
         const keysData = CoreAPI.escapeHtml(JSON.stringify(entry.keys || []));
         const nameData = CoreAPI.escapeHtml(entry.comment || entry.name || '');
-        entriesHtml += `<div class="lorebook-diff-entry local-only" data-lb-keys="${keysData}" data-lb-name="${nameData}" title="This entry is in your embedded lorebook but not on the remote card. Applying will replace the embedded lorebook with the remote version, so this entry will be removed from the card.">
+        entriesHtml += `<div data-cl-i18n-title="ui.this-entry-is-in-your-embedded-0fed270b" class="lorebook-diff-entry local-only" data-lb-keys="${keysData}" data-lb-name="${nameData}" title="This entry is in your embedded lorebook but not on the remote card. Applying will replace the embedded lorebook with the remote version, so this entry will be removed from the card.">
             <span class="lorebook-diff-badge local-only">&#9733;</span>
             <span class="lorebook-diff-entry-name">${CoreAPI.escapeHtml(name)}</span>
             ${keys ? `<span class="lorebook-diff-entry-keys">${CoreAPI.escapeHtml(keys)}</span>` : ''}
-            <span class="lorebook-diff-entry-tag local-only">local-only</span>
-            <span class="lorebook-world-check" title="Checking World Info file…"><i class="fa-solid fa-spinner fa-spin" style="font-size:10px; opacity:0.5;"></i></span>
+            <span data-cl-i18n-text="ui.local-only-c7f367ce" class="lorebook-diff-entry-tag local-only">local-only</span>
+            <span data-cl-i18n-title="ui.checking-world-info-file-0ee0b6fd" class="lorebook-world-check" title="Checking World Info file…"><i class="fa-solid fa-spinner fa-spin" style="font-size:10px; opacity:0.5;"></i></span>
         </div>`;
     }
 
@@ -863,7 +866,7 @@ function renderLorebookDiff(diff, idx) {
     for (const m of modified) {
         const name = lorebookEntryName(m.remote);
         const changes = m.changedFields.join(', ');
-        entriesHtml += `<div class="lorebook-diff-entry modified" title="Entry matched by key overlap — the following fields differ: ${CoreAPI.escapeHtml(changes)}">
+        entriesHtml += `<div class="lorebook-diff-entry modified" title="${clLocaleMarkup("ui.entry-matched-by-key-overlap-the-439ca7ae", [(CoreAPI.escapeHtml(changes))])}">
             <span class="lorebook-diff-badge modified">~</span>
             <span class="lorebook-diff-entry-name">${CoreAPI.escapeHtml(name)}</span>
             <span class="lorebook-diff-entry-changes">${CoreAPI.escapeHtml(changes)}</span>
@@ -873,7 +876,7 @@ function renderLorebookDiff(diff, idx) {
     const unchangedCount = matched.length - modified.length;
     if (unchangedCount > 0) {
         entriesHtml += `<div class="lorebook-diff-entry unchanged">
-            <span class="lorebook-diff-unchanged-count">${unchangedCount} unchanged entr${unchangedCount === 1 ? 'y' : 'ies'}</span>
+            <span class="lorebook-diff-unchanged-count">${clLocaleMarkup("ui.unchanged-entries-e4ff886f", [(unchangedCount)])}</span>
         </div>`;
     }
 
@@ -920,8 +923,8 @@ async function resolveWorldFileStatus(containerEl, avatar) {
             const check = row.querySelector('.lorebook-world-check');
             if (check) { check.innerHTML = ''; check.title = ''; }
             const tag = row.querySelector('.lorebook-diff-entry-tag');
-            if (tag) tag.textContent = 'local-only · no World Info file';
-            row.title = `This entry is in your embedded lorebook but not on the remote card. Applying will remove it from the card. ${reason}`;
+            if (tag) tag.textContent = clLocaleText("ui.local-only-no-world-info-file-71df5540");
+            row.title = clLocaleText("ui.this-entry-is-in-your-embedded-a351d7c1", { p0: (reason) });
         }
     };
 
@@ -1000,21 +1003,21 @@ async function resolveWorldFileStatus(containerEl, avatar) {
             if (found) {
                 if (check) {
                     check.innerHTML = '<i class="fa-solid fa-shield-halved" style="color: var(--cl-success-pale); font-size: 11px;"></i>';
-                    check.title = `Also exists in World Info file "${worldName}" — safe, won't be affected by applying`;
+                    check.title = clLocaleText("ui.also-exists-in-world-info-file-a7ff625c", { p0: (worldName) });
                 }
-                if (tag) tag.textContent = 'local-only · safe in World Info';
-                row.title = `This entry is in your embedded lorebook but not on the remote. Applying removes it from the card, but it also exists in your World Info file "${worldName}" which is not affected.`;
+                if (tag) tag.textContent = clLocaleText("ui.local-only-safe-in-world-info-8f7f4a81");
+                row.title = clLocaleText("ui.this-entry-is-in-your-embedded-da760103", { p0: (worldName) });
             } else {
                 if (check) {
                     check.innerHTML = '<i class="fa-solid fa-triangle-exclamation" style="color: #ffb74d; font-size: 11px;"></i>';
-                    check.title = `Not found in World Info file "${worldName}" — this entry only exists in the embedded lorebook and will be lost if you apply`;
+                    check.title = clLocaleText("ui.not-found-in-world-info-file-77b20398", { p0: (worldName) });
                 }
                 if (tag) {
-                    tag.textContent = 'local-only · not in World Info';
+                    tag.textContent = clLocaleText("ui.local-only-not-in-world-info-75cc609f");
                     tag.classList.remove('local-only');
                     tag.classList.add('warning');
                 }
-                row.title = `This entry exists only in the embedded lorebook (not found in World Info file "${worldName}"). Applying will remove it from the card with no backup elsewhere.`;
+                row.title = clLocaleText("ui.this-entry-exists-only-in-the-401e3fcd", { p0: (worldName) });
             }
         }
     } catch (err) {
@@ -1232,7 +1235,7 @@ function compareLorebookMeta(localBook, remoteBook) {
 
 function renderArrayList(values, field, otherSide = null) {
     if (!values || values.length === 0) {
-        return '<div class="card-update-array-list"><span class="card-update-empty">(empty)</span></div>';
+        return "<div class=\"card-update-array-list\"><span data-cl-i18n-text=\"ui.empty-aca12bc3\" class=\"card-update-empty\">(empty)</span></div>";
     }
     // Build a Set of normalized values from the other side for highlighting
     const otherSet = otherSide ? new Set(otherSide.map(v =>
@@ -1401,13 +1404,13 @@ async function performBatchCheck(characters, allowedFields, startFrom = 0) {
         }
         
         if (statusEl) {
-            statusEl.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Checking...';
+            statusEl.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.checking", []) + "");
         }
         
         try {
             const match = CoreAPI.getCharacterProvider(char);
             if (!match) {
-                if (statusEl) statusEl.innerHTML = '<i class="fa-solid fa-exclamation-triangle"></i> No provider';
+                if (statusEl) statusEl.innerHTML = ("<i class=\"fa-solid fa-exclamation-triangle\"></i>" + " " + clLocaleMarkup("ui.no-provider-3cf3c39e", []) + "");
                 if (itemEl) itemEl.dataset.status = 'errors';
                 errors++;
                 continue;
@@ -1428,7 +1431,7 @@ async function performBatchCheck(characters, allowedFields, startFrom = 0) {
             if (abortController.signal.aborted || batchCheckPaused) break;
             
             if (!remoteCard) {
-                if (statusEl) statusEl.innerHTML = '<i class="fa-solid fa-ghost"></i> Removed / Private';
+                if (statusEl) statusEl.innerHTML = ("<i class=\"fa-solid fa-ghost\"></i>" + " " + clLocaleMarkup("ui.removed-private-6b744e95", []) + "");
                 if (itemEl) itemEl.dataset.status = 'unavailable';
                 // Auto-uncheck -- nothing to apply
                 batchSelectedAvatars.delete(char.avatar);
@@ -1443,15 +1446,15 @@ async function performBatchCheck(characters, allowedFields, startFrom = 0) {
                 const diffs = compareCards(localData, remoteCard, allowedFields);
                 
                 if (diffs.length === 0) {
-                    if (statusEl) statusEl.innerHTML = '<i class="fa-solid fa-check" style="color: var(--cl-success);"></i> Up to date';
+                    if (statusEl) statusEl.innerHTML = ("<i class=\"fa-solid fa-check\" style=\"color: var(--cl-success);\"></i>" + " " + clLocaleMarkup("ui.up-to-date-d4f04f3a", []) + "");
                     if (itemEl) itemEl.dataset.status = 'up-to-date';
                 } else {
                     if (statusEl) {
                         const fieldIcons = diffs.map(d => fieldIcon(d.field)).join('');
                         statusEl.innerHTML = `
-                            <span class="has-updates">${diffs.length} update${diffs.length > 1 ? 's' : ''}</span>
+                            <span class="has-updates">${clLocaleMarkup("ui.updates-4bb05c82", [(diffs.length)])}</span>
                             <span class="card-update-batch-item-fields">${fieldIcons}</span>
-                            <button class="card-update-batch-view-btn" data-view-avatar="${CoreAPI.escapeHtml(char.avatar)}">
+                            <button data-cl-i18n-text="ui.view-3bb42fe0" class="card-update-batch-view-btn" data-view-avatar="${CoreAPI.escapeHtml(char.avatar)}">
                                 View
                             </button>
                         `;
@@ -1464,7 +1467,7 @@ async function performBatchCheck(characters, allowedFields, startFrom = 0) {
         } catch (error) {
             if (abortController.signal.aborted || batchCheckPaused) break;
             console.error('[CardUpdates] Batch check error for:', char.avatar, error);
-            if (statusEl) statusEl.innerHTML = '<i class="fa-solid fa-xmark"></i> Error';
+            if (statusEl) statusEl.innerHTML = ("<i class=\"fa-solid fa-xmark\"></i>" + " " + clLocaleMarkup("ui.error-80445d9a", []) + "");
             if (itemEl) itemEl.dataset.status = 'error';
             errors++;
         }
@@ -1508,7 +1511,7 @@ function viewBatchItemDiffs(avatar) {
     const contentEl = document.getElementById('cardUpdateSingleContent');
     const applyBtn = document.getElementById('cardUpdateSingleApplyBtn');
     
-    statusEl.innerHTML = `<i class="fa-solid fa-arrow-right-arrow-left"></i> Found ${diffs.length} difference${diffs.length > 1 ? 's' : ''}`;
+    statusEl.innerHTML = `<i class="fa-solid fa-arrow-right-arrow-left"></i> ${clLocaleMarkup("ui.differences-found-35ce0eeb", [(diffs.length)])}`;
     contentEl.innerHTML = renderDiffList(diffs);
     resolveWorldFileStatus(contentEl, checkData.char?.avatar).catch(e => console.error('[CardUpdates] World status check failed:', e));
     applyBtn.disabled = false;
@@ -1543,7 +1546,7 @@ async function applySingleUpdates() {
     const checkboxes = modal.querySelectorAll('.card-update-diff-item input[type="checkbox"]:checked');
     
     if (checkboxes.length === 0) {
-        CoreAPI.showToast('No updates selected', 'warning');
+        CoreAPI.showToast(clLocaleText("ui.no-updates-selected-9078faa1"), 'warning');
         return;
     }
     
@@ -1580,7 +1583,7 @@ async function applySingleUpdates() {
         if (success) {
             // tagline is a namespace-derived search key; refresh it after the write
             char._lowerTagline = CoreAPI.getDisplayTagline(char).toLowerCase();
-            CoreAPI.showToast(`Updated ${checkboxes.length} field${checkboxes.length > 1 ? 's' : ''}`, 'success');
+            CoreAPI.showToast(clLocaleText("ui.fields-updated-3d30206c", { p0: (checkboxes.length) }), 'success');
             closeSingleModal();
             
             // Update batch list if visible
@@ -1588,7 +1591,7 @@ async function applySingleUpdates() {
             if (batchItem) {
                 const statusEl = batchItem.querySelector('.card-update-batch-item-status');
                 if (statusEl) {
-                    statusEl.innerHTML = '<i class="fa-solid fa-check" style="color: var(--cl-success);"></i> Updated';
+                    statusEl.innerHTML = ("<i class=\"fa-solid fa-check\" style=\"color: var(--cl-success);\"></i>" + " " + clLocaleMarkup("ui.updated-55e0f789", []) + "");
                 }
                 batchItem.dataset.status = 'applied';
                 updateBatchFilterCounts();
@@ -1596,11 +1599,11 @@ async function applySingleUpdates() {
             
             currentUpdateChecks.delete(avatar);
         } else {
-            CoreAPI.showToast('Failed to apply updates', 'error');
+            CoreAPI.showToast(clLocaleText("ui.failed-to-apply-updates-5d812df7"), 'error');
         }
     } catch (error) {
         console.error('[CardUpdates] Apply failed:', error);
-        CoreAPI.showToast('Error applying updates', 'error');
+        CoreAPI.showToast(clLocaleText("ui.error-applying-updates-869acb86"), 'error');
     }
 }
 
@@ -1614,7 +1617,7 @@ function showPreApplySummary() {
         .filter(([avatar]) => batchSelectedAvatars.has(avatar));
     
     if (entries.length === 0) {
-        CoreAPI.showToast('No characters selected for update', 'info');
+        CoreAPI.showToast(clLocaleText("ui.no-characters-selected-for-update-a523aabb"), 'info');
         return;
     }
     
@@ -1634,9 +1637,9 @@ function showPreApplySummary() {
     let summaryHtml = `
         <div class="batch-summary-header">
             <i class="fa-solid fa-clipboard-check"></i>
-            <div>
-                <strong>${entries.length} character${entries.length !== 1 ? 's' : ''}</strong> with
-                <strong>${totalFieldChanges} field change${totalFieldChanges !== 1 ? 's' : ''}</strong>
+            <div data-cl-i18n-text="ui.with-36437122">
+                <strong>${clLocaleMarkup("ui.characters-27d474b0", [(entries.length)])}</strong> with
+                <strong>${clLocaleMarkup("ui.field-changes-0703914b", [(totalFieldChanges)])}</strong>
             </div>
         </div>
         <div class="batch-summary-fields">
@@ -1649,7 +1652,7 @@ function showPreApplySummary() {
                 <div class="batch-summary-field-name">
                     ${fieldIcon(field)}
                     <span>${CoreAPI.escapeHtml(label)}</span>
-                    <span class="batch-summary-field-count">${items.length} character${items.length !== 1 ? 's' : ''}</span>
+                    <span class="batch-summary-field-count">${clLocaleMarkup("ui.characters-27d474b0", [(items.length)])}</span>
                 </div>
             </div>
         `;
@@ -1660,10 +1663,10 @@ function showPreApplySummary() {
     // Per-character deselection (last-chance)
     summaryHtml += `
         <div class="batch-summary-chars-header">
-            <span>Characters to update</span>
+            <span data-cl-i18n-text="ui.characters-to-update-be51c50f">Characters to update</span>
             <label class="batch-summary-toggle-all">
                 <input type="checkbox" id="batchSummaryToggleAll" checked>
-                <span>Select All</span>
+                <span data-cl-i18n-text="ui.select-all">Select All</span>
             </label>
         </div>
         <div class="batch-summary-char-list">
@@ -1746,7 +1749,7 @@ async function applyAllBatchUpdates() {
         .filter(([avatar]) => selectedAvatars.has(avatar));
     
     if (entries.length === 0) {
-        CoreAPI.showToast('No updates to apply', 'info');
+        CoreAPI.showToast(clLocaleText("ui.no-updates-to-apply-b0289a89"), 'info');
         return;
     }
     const progressWrap = document.getElementById('cardUpdateBatchApplyProgress');
@@ -1794,7 +1797,7 @@ async function applyAllBatchUpdates() {
                 if (batchItem) {
                     const statusEl = batchItem.querySelector('.card-update-batch-item-status');
                     if (statusEl) {
-                        statusEl.innerHTML = '<i class="fa-solid fa-check" style="color: var(--cl-success);"></i> Updated';
+                        statusEl.innerHTML = ("<i class=\"fa-solid fa-check\" style=\"color: var(--cl-success);\"></i>" + " " + clLocaleMarkup("ui.updated-55e0f789", []) + "");
                     }
                     batchItem.dataset.status = 'applied';
                 }
@@ -1809,7 +1812,7 @@ async function applyAllBatchUpdates() {
         processed++;
         const percent = Math.round((processed / total) * 100);
         if (progressText) {
-            progressText.textContent = `Applying updates... ${processed}/${total}`;
+            progressText.textContent = clLocaleText("ui.applying-updates-1b96b171", { p0: (processed), p1: (total) });
         }
         if (progressFill) {
             progressFill.style.width = `${percent}%`;
@@ -1818,7 +1821,7 @@ async function applyAllBatchUpdates() {
     
     currentUpdateChecks.clear();
     
-    CoreAPI.showToast(`Updated ${successCount} character${successCount !== 1 ? 's' : ''}${errorCount > 0 ? `, ${errorCount} failed` : ''}`, 
+    CoreAPI.showToast(clLocaleText("ui.characters-updated-4b96400b", { p0: (successCount), p1: (errorCount > 0 ? `, ${errorCount} failed` : '') }),
         errorCount > 0 ? 'warning' : 'success');
     
     if (progressWrap) progressWrap.style.display = 'none';
@@ -1866,7 +1869,7 @@ function updateSourceBadge(modal, char) {
             const provider = CoreAPI.getProvider?.(linkInfo.providerId);
             const providerName = provider?.name || linkInfo.providerId;
             badge.textContent = providerName;
-            badge.title = `Linked to ${providerName}`;
+            badge.title = clLocaleText("ui.linked-to-758806d1", { p0: (providerName) });
             badge.style.display = '';
             return;
         }
@@ -1924,7 +1927,7 @@ function updateBatchFooter(state) {
         .filter(avatar => batchSelectedAvatars.has(avatar)).length;
     
     if (applyBtn) {
-        applyBtn.innerHTML = `<i class="fa-solid fa-clipboard-check"></i> Apply All Selected (${selectedUpdateCount})`;
+        applyBtn.innerHTML = `<i class="fa-solid fa-clipboard-check"></i> ${clLocaleMarkup("ui.apply-all-selected-7b8ec642", [(selectedUpdateCount)])}`;
         applyBtn.disabled = selectedUpdateCount === 0;
     }
     
@@ -1943,7 +1946,7 @@ function updateBatchFooter(state) {
             if (startBtn) startBtn.style.display = 'none';
             if (pauseBtn) {
                 pauseBtn.style.display = '';
-                pauseBtn.innerHTML = '<i class="fa-solid fa-pause"></i> Pause';
+                pauseBtn.innerHTML = ("<i class=\"fa-solid fa-pause\"></i>" + " " + clLocaleMarkup("ui.pause-2541bca6", []) + "");
                 pauseBtn.classList.remove('resume');
                 pauseBtn.classList.add('pause');
             }
@@ -1954,7 +1957,7 @@ function updateBatchFooter(state) {
             if (startBtn) startBtn.style.display = 'none';
             if (pauseBtn) {
                 pauseBtn.style.display = '';
-                pauseBtn.innerHTML = '<i class="fa-solid fa-play"></i> Resume';
+                pauseBtn.innerHTML = ("<i class=\"fa-solid fa-play\"></i>" + " " + clLocaleMarkup("ui.resume-d9e55cee", []) + "");
                 pauseBtn.classList.remove('pause');
                 pauseBtn.classList.add('resume');
             }
@@ -2045,7 +2048,7 @@ function setBatchFieldsChecked(checked) {
 function startBatchCheck() {
     if (!pendingBatchCharacters || pendingBatchCharacters.length === 0) return;
     if (batchFieldSelection.size === 0) {
-        CoreAPI.showToast('Select at least one field to compare', 'warning');
+        CoreAPI.showToast(clLocaleText("ui.select-at-least-one-field-to-57fd006d"), 'warning');
         return;
     }
 
@@ -2075,10 +2078,10 @@ function startBatchCheck() {
                 </div>
                 <div class="card-update-batch-item-status">
                     ${locked
-                        ? '<i class="fa-solid fa-lock"></i> Locked'
-                        : '<i class="fa-solid fa-clock"></i> Pending'}
+                        ? ("<i class=\"fa-solid fa-lock\"></i>" + " " + clLocaleMarkup("ui.locked", []) + "")
+                        : ("<i class=\"fa-solid fa-clock\"></i>" + " " + clLocaleMarkup("ui.pending", []) + "")}
                 </div>
-                <button class="card-update-lock-toggle" data-avatar="${CoreAPI.escapeHtml(char.avatar)}" title="${locked ? 'Unlock and check' : 'Lock updates'}">
+                <button class="card-update-lock-toggle" data-avatar="${CoreAPI.escapeHtml(char.avatar)}" title="${locked ? clLocaleMarkup("ui.unlock-and-check-2f94ce98", []) : clLocaleMarkup("ui.lock-updates-d0f034ce", [])}">
                     <i class="fa-solid ${locked ? 'fa-lock' : 'fa-unlock'}"></i>
                 </button>
             </div>
@@ -2117,19 +2120,19 @@ async function toggleBatchItemLock(avatar) {
         await CoreAPI.setUpdateLocked(avatar, !wasLocked);
     } catch (err) {
         console.error('[CardUpdates] Failed to toggle lock:', err);
-        CoreAPI.showToast('Failed to toggle update lock', 'error');
+        CoreAPI.showToast(clLocaleText("ui.failed-to-toggle-update-lock-28cfd8e1"), 'error');
         return;
     }
 
     if (wasLocked) {
         // Unlock: reset to pending and re-check
         itemEl.dataset.status = 'pending';
-        if (statusEl) statusEl.innerHTML = '<i class="fa-solid fa-clock"></i> Pending';
+        if (statusEl) statusEl.innerHTML = ("<i class=\"fa-solid fa-clock\"></i>" + " " + clLocaleMarkup("ui.pending", []) + "");
         const cb = itemEl.querySelector('.card-update-batch-checkbox');
         if (cb) { cb.disabled = false; cb.checked = true; }
         batchSelectedAvatars.add(avatar);
         if (toggleBtn) {
-            toggleBtn.title = 'Lock updates';
+            toggleBtn.title = clLocaleText("ui.lock-updates-d0f034ce");
             toggleBtn.innerHTML = '<i class="fa-solid fa-unlock"></i>';
         }
         updateBatchFilterCounts();
@@ -2142,13 +2145,13 @@ async function toggleBatchItemLock(avatar) {
     } else {
         // Lock: set to locked status
         itemEl.dataset.status = 'locked';
-        if (statusEl) statusEl.innerHTML = '<i class="fa-solid fa-lock"></i> Locked';
+        if (statusEl) statusEl.innerHTML = ("<i class=\"fa-solid fa-lock\"></i>" + " " + clLocaleMarkup("ui.locked", []) + "");
         const cb = itemEl.querySelector('.card-update-batch-checkbox');
         if (cb) { cb.checked = false; cb.disabled = true; }
         batchSelectedAvatars.delete(avatar);
         currentUpdateChecks.delete(avatar);
         if (toggleBtn) {
-            toggleBtn.title = 'Unlock and check';
+            toggleBtn.title = clLocaleText("ui.unlock-and-check-2f94ce98");
             toggleBtn.innerHTML = '<i class="fa-solid fa-lock"></i>';
         }
         updateBatchFilterCounts();

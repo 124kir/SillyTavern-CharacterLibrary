@@ -1,3 +1,5 @@
+import { t as clLocaleText, markupText as clLocaleMarkup } from './i18n.js';
+import { t as clText } from './i18n.js';
 import * as CoreAPI from './core-api.js';
 
 // ========================================
@@ -263,7 +265,7 @@ function injectModal() {
     <div id="batchTransferModal" class="cl-modal cl-modal-drawer cl-drawer-partial">
         <div class="cl-modal-content btx-content" style="max-width: calc(560px * var(--modal-scale, 1));">
             <div class="cl-modal-header">
-                <h3><i class="fa-solid fa-box-archive"></i> <span id="batchTransferTitle">Export</span></h3>
+                <h3><i class="fa-solid fa-box-archive"></i> <span data-cl-i18n-text="ui.export" id="batchTransferTitle">Export</span></h3>
                 <button id="batchTransferCloseBtn" class="cl-modal-close"><i class="fa-solid fa-xmark"></i></button>
             </div>
             <div class="cl-modal-body btx-body" id="batchTransferBody"></div>
@@ -290,12 +292,12 @@ function showModal() {
 async function closeModal() {
     if (state.running) {
         const confirmed = await CoreAPI.showConfirm({
-            title: state.view === 'import-progress' ? 'Cancel import?' : 'Cancel export?',
-            message: 'The operation is still running. Cancel and close?',
+            title: state.view === 'import-progress' ? clLocaleText("ui.cancel-import-0279ac51") : clLocaleText("ui.cancel-export-a3ad00b3"),
+            message: clLocaleText("ui.the-operation-is-still-running-cancel-ff59aa9d"),
             icon: 'fa-solid fa-triangle-exclamation',
             iconColor: 'var(--cl-warning-bright)',
-            confirmLabel: 'Cancel It',
-            cancelLabel: 'Keep Running',
+            confirmLabel: clLocaleText("ui.cancel-it-5f4c808d"),
+            cancelLabel: clLocaleText("ui.keep-running-50f5ec5b"),
             danger: true,
         });
         if (!confirmed) return;
@@ -316,11 +318,11 @@ function renderProgressView() {
     const footer = document.getElementById('batchTransferFooter');
     if (!body || !footer) return;
     body.innerHTML = `
-        <div class="btx-progress-label" id="btxProgressLabel">Starting...</div>
+        <div data-cl-i18n-text="ui.starting-f7bf4c1c" class="btx-progress-label" id="btxProgressLabel">Starting...</div>
         <div class="btx-bar"><div class="btx-bar-fill" id="btxBarFill"></div></div>
         <div class="btx-log" id="btxLog"></div>`;
     footer.innerHTML = `
-        <button id="btxCancelBtn" class="cl-btn cl-btn-secondary"><i class="fa-solid fa-ban"></i> Cancel</button>`;
+        <button data-cl-i18n-text="ui.cancel" id="btxCancelBtn" class="cl-btn cl-btn-secondary"><i class="fa-solid fa-ban"></i> Cancel</button>`;
     document.getElementById('btxCancelBtn')?.addEventListener('click', () => {
         state.abort = true;
         state.controller?.abort();
@@ -347,7 +349,7 @@ function logLine(text, level = 'info') {
 function renderDoneFooter() {
     const footer = document.getElementById('batchTransferFooter');
     if (!footer) return;
-    footer.innerHTML = `<button id="btxDoneBtn" class="cl-btn cl-btn-primary"><i class="fa-solid fa-check"></i> Done</button>`;
+    footer.innerHTML = `<button data-cl-i18n-text="ui.done" id="btxDoneBtn" class="cl-btn cl-btn-primary"><i class="fa-solid fa-check"></i> Done</button>`;
     document.getElementById('btxDoneBtn')?.addEventListener('click', () => closeModal());
 }
 
@@ -359,11 +361,11 @@ function openExportChooser() {
     if (!isInitialized) return;
     const selected = CoreAPI.getSelectedCharacters();
     if (!selected || selected.length === 0) {
-        CoreAPI.showToast('No characters selected', 'warning');
+        CoreAPI.showToast(clText("ui.no-characters-selected"), 'warning');
         return;
     }
     if (CoreAPI.isExtensionsRecoveryInProgress()) {
-        CoreAPI.showToast('Character data is still being recovered; try again in a moment', 'warning');
+        CoreAPI.showToast(clText("ui.character-data-is-still-being-recovered-try"), 'warning');
         return;
     }
 
@@ -371,7 +373,7 @@ function openExportChooser() {
     setTitle(`Export ${selected.length} Character${selected.length !== 1 ? 's' : ''}`);
 
     const linksDefault = !!CoreAPI.getSetting('exportAsLinks');
-    const defaultBadge = '<span class="btx-default-badge">Default</span>';
+    const defaultBadge = "<span data-cl-i18n-text=\"ui.default-ba567463\" class=\"btx-default-badge\">Default</span>";
     const body = document.getElementById('batchTransferBody');
     const footer = document.getElementById('batchTransferFooter');
     if (!body || !footer) return;
@@ -381,28 +383,28 @@ function openExportChooser() {
             <button class="btx-option" data-mode="bundle">
                 <i class="fa-solid fa-box-archive"></i>
                 <div class="btx-option-text">
-                    <div class="btx-option-title">Full bundle (.zip)</div>
-                    <div class="btx-option-desc">Cards, all chats, and gallery folders in one archive for moving to another SillyTavern instance</div>
+                    <div data-cl-i18n-text="ui.full-bundle-zip-db282c16" class="btx-option-title">Full bundle (.zip)</div>
+                    <div data-cl-i18n-text="ui.cards-all-chats-and-gallery-folders-c6adbcd2" class="btx-option-desc">Cards, all chats, and gallery folders in one archive for moving to another SillyTavern instance</div>
                 </div>
             </button>
             <button class="btx-option" data-mode="pngs">
                 <i class="fa-solid fa-file-image"></i>
                 <div class="btx-option-text">
-                    <div class="btx-option-title">Character cards (.png) ${linksDefault ? '' : defaultBadge}</div>
-                    <div class="btx-option-desc">Download each card as a separate PNG file</div>
+                    <div class="btx-option-title">${clLocaleMarkup("ui.character-cards-png-57adf6e4", [(linksDefault ? '' : defaultBadge)])}</div>
+                    <div data-cl-i18n-text="ui.download-each-card-as-a-separate-4ca0f7a8" class="btx-option-desc">Download each card as a separate PNG file</div>
                 </div>
             </button>
             <button class="btx-option" data-mode="links">
                 <i class="fa-solid fa-link"></i>
                 <div class="btx-option-text">
-                    <div class="btx-option-title">Provider links ${linksDefault ? defaultBadge : ''}</div>
-                    <div class="btx-option-desc">Copy the source URLs of linked characters to the clipboard</div>
+                    <div class="btx-option-title">${clLocaleMarkup("ui.provider-links-88d22760", [(linksDefault ? defaultBadge : '')])}</div>
+                    <div data-cl-i18n-text="ui.copy-the-source-urls-of-linked-22c418a7" class="btx-option-desc">Copy the source URLs of linked characters to the clipboard</div>
                 </div>
             </button>
         </div>
         <label class="btx-worlds-check">
             <input type="checkbox" id="btxIncludeWorlds" checked>
-            <span>Include linked lorebooks in the full bundle</span>
+            <span data-cl-i18n-text="ui.include-linked-lorebooks-in-the-full-f3730c8a">Include linked lorebooks in the full bundle</span>
         </label>`;
     footer.innerHTML = '';
 
@@ -659,7 +661,7 @@ async function runBundleExport(selected, includeWorlds) {
 async function openImportReview(file) {
     if (!isInitialized || !file) return;
     if (CoreAPI.isExtensionsRecoveryInProgress()) {
-        CoreAPI.showToast('Character data is still being recovered; try again in a moment', 'warning');
+        CoreAPI.showToast(clText("ui.character-data-is-still-being-recovered-try"), 'warning');
         return;
     }
 
@@ -670,7 +672,7 @@ async function openImportReview(file) {
     const body = document.getElementById('batchTransferBody');
     const footer = document.getElementById('batchTransferFooter');
     if (!body || !footer) return;
-    body.innerHTML = '<div class="btx-progress-label">Reading bundle...</div>';
+    body.innerHTML = "<div data-cl-i18n-text=\"ui.reading-bundle-4733c7be\" class=\"btx-progress-label\">Reading bundle...</div>";
     footer.innerHTML = '';
     showModal();
 
@@ -711,32 +713,32 @@ function renderImportReview() {
         <label class="btx-review-row">
             <input type="checkbox" class="btx-review-check" data-index="${idx}" checked>
             <div class="btx-review-info">
-                <div class="btx-review-name">${CoreAPI.escapeHtml(entry.name || entry.avatar)}${exists ? '<span class="btx-exists-badge">In library</span>' : ''}</div>
-                <div class="btx-review-meta">${chats} chat${chats !== 1 ? 's' : ''} · ${files} gallery file${files !== 1 ? 's' : ''}</div>
+                <div class="btx-review-name">${CoreAPI.escapeHtml(entry.name || entry.avatar)}${exists ? "<span data-cl-i18n-text=\"ui.in-library\" class=\"btx-exists-badge\">In library</span>" : ''}</div>
+                <div class="btx-review-meta">${clLocaleMarkup("ui.chats-gallery-files-41c718ab", [(chats), (files)])}</div>
             </div>
         </label>`;
     }).join('');
 
     body.innerHTML = `
-        <div class="btx-review-header">${manifest.characters.length} character${manifest.characters.length !== 1 ? 's' : ''} in "${CoreAPI.escapeHtml(state.importSourceName)}"</div>
+        <div class="btx-review-header">${clLocaleMarkup("ui.characters-in-6a252335", [(manifest.characters.length), (CoreAPI.escapeHtml(state.importSourceName))])}</div>
         <div class="btx-review-list">${rows}</div>
         <div class="btx-policy">
-            <div class="btx-policy-title">If a character already exists here</div>
-            <label class="btx-policy-row"><input type="radio" name="btxPolicy" value="skip" checked><span><strong>Skip</strong> - leave the existing character untouched</span></label>
-            <label class="btx-policy-row"><input type="radio" name="btxPolicy" value="overwrite"><span><strong>Overwrite</strong> - replace the card in place, add the bundled chats and gallery</span></label>
-            <label class="btx-policy-row"><input type="radio" name="btxPolicy" value="copy"><span><strong>Import as copy</strong> - keep both (the copy shares the gallery folder)</span></label>
+            <div data-cl-i18n-text="ui.if-a-character-already-exists-here-3a074bef" class="btx-policy-title">If a character already exists here</div>
+            <label class="btx-policy-row"><input type="radio" name="btxPolicy" value="skip" checked><span data-cl-i18n-text="ui.leave-the-existing-character-untouched-d300828b"><strong data-cl-i18n-text="ui.skip">Skip</strong> - leave the existing character untouched</span></label>
+            <label class="btx-policy-row"><input type="radio" name="btxPolicy" value="overwrite"><span data-cl-i18n-text="ui.replace-the-card-in-place-add-bbe56aaf"><strong data-cl-i18n-text="ui.overwrite-62c5a13c">Overwrite</strong> - replace the card in place, add the bundled chats and gallery</span></label>
+            <label class="btx-policy-row"><input type="radio" name="btxPolicy" value="copy"><span data-cl-i18n-text="ui.keep-both-the-copy-shares-the-65c69d76"><strong data-cl-i18n-text="ui.import-as-copy-ab7af99d">Import as copy</strong> - keep both (the copy shares the gallery folder)</span></label>
         </div>
         ${(worldCount || auxRefCount) ? `
         <label class="btx-worlds-check">
             <input type="checkbox" id="btxImportWorlds" checked>
             <span>${worldCount
-                ? `Import ${worldCount} bundled lorebook${worldCount !== 1 ? 's' : ''} (identical books are reused; a different book with the same name imports as "Name (2)")`
-                : `Restore ${auxRefCount} additional-lorebook link${auxRefCount !== 1 ? 's' : ''} (no book files in this bundle; links only apply to books already on this instance)`}</span>
+                ? CoreAPI.escapeHtml(clLocaleText('ui.import-bundled-lorebooks', { count: worldCount }))
+                : CoreAPI.escapeHtml(clLocaleText('ui.restore-aux-lorebook-links', { count: auxRefCount }))}</span>
         </label>` : ''}`;
 
     footer.innerHTML = `
-        <button id="btxReviewCancelBtn" class="cl-btn cl-btn-secondary">Cancel</button>
-        <button id="btxReviewImportBtn" class="cl-btn cl-btn-primary"><i class="fa-solid fa-download"></i> Import</button>`;
+        <button data-cl-i18n-text="ui.cancel" id="btxReviewCancelBtn" class="cl-btn cl-btn-secondary">Cancel</button>
+        <button data-cl-i18n-text="ui.import" id="btxReviewImportBtn" class="cl-btn cl-btn-primary"><i class="fa-solid fa-download"></i> Import</button>`;
 
     document.getElementById('btxReviewCancelBtn')?.addEventListener('click', () => closeModal());
     document.getElementById('btxReviewImportBtn')?.addEventListener('click', () => {
@@ -821,7 +823,7 @@ async function runBundleImport() {
     const checked = [...document.querySelectorAll('.btx-review-check:checked')].map(cb => Number(cb.dataset.index));
     const entries = checked.map(i => manifest.characters[i]).filter(e => e && e.avatar);
     if (entries.length === 0) {
-        CoreAPI.showToast('No characters selected for import', 'warning');
+        CoreAPI.showToast(clLocaleText("ui.no-characters-selected-for-import-ebc2f93d"), 'warning');
         return;
     }
     const policy = document.querySelector('input[name="btxPolicy"]:checked')?.value || 'skip';

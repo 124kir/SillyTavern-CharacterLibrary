@@ -318,7 +318,7 @@
 }
 
 .browse-card-creator-link::before {
-    content: 'by ';
+    content: var(--cl-label-author-prefix, 'by ');
 }
 
 /* Clickable Author in Local Modal */
@@ -1309,7 +1309,7 @@ h2.browse-title-scroll-end {
 }
 
 .browse-section-title:hover::after {
-    content: 'expand';
+    content: var(--cl-label-expand, 'expand');
     font-size: var(--font-2xs);
     margin-left: auto;
     opacity: 0.5;
@@ -1333,7 +1333,7 @@ h2.browse-title-scroll-end {
 }
 
 .expandable-section-title:hover::after {
-    content: 'expand';
+    content: var(--cl-label-expand, 'expand');
     font-size: var(--font-2xs);
     margin-left: auto;
     opacity: 0.5;

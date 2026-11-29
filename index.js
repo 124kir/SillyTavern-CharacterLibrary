@@ -2,6 +2,33 @@ const EXTENSION_NAME = "Character Library";
 const EXTENSION_DIR = "SillyTavern-CharacterLibrary";
 const CL_SETTINGS_KEY = 'SillyTavernCharacterGallery';
 
+let hostLocalization;
+
+async function initHostLocalization() {
+    hostLocalization = await import('./modules/i18n.js');
+    globalThis.clTranslateUi = hostLocalization.t;
+    globalThis.clTranslateMarkup = hostLocalization.markupText;
+    const getLanguage = () => {
+        try { return hostLocalization.hostLanguage(window.localStorage, navigator.language); }
+        catch { return navigator.language; }
+    };
+    const roots = () => document.querySelectorAll('#charlib-launcher-dropdown, #st-gallery-btn, #charlib-settings-injected');
+    let preference;
+    try {
+        const response = await fetch('/api/users/me', { cache:'no-store', redirect:'error' });
+        if (response.ok) preference = hostLocalization.createLanguagePreference(await response.json(), window.localStorage);
+    } catch { /* Use the host language when the profile cannot be read. */ }
+    const apply = () => {
+        let choice = 'auto';
+        try { choice = preference?.read() || 'auto'; } catch { /* Storage is unavailable. */ }
+        hostLocalization.setHostLocale(choice, getLanguage(), roots());
+    };
+    window.addEventListener('storage', event => {
+        if (event.key === preference?.key || event.key === 'language' || event.key === null) apply();
+    });
+    apply();
+}
+
 // Helper to get the correct path for this extension
 function getExtensionUrl() {
     // Try to find the script tag that loaded this extension to get the base path
@@ -431,7 +458,7 @@ function setupPostMessageBridge() {
 // STscript chains cant open tabs directly).
 function showOpenBlockedToast(url) {
     if (typeof toastr !== 'undefined' && toastr?.info) {
-        toastr.info('Popup blocked. Click here to open the Character Library.', EXTENSION_NAME, {
+        toastr.info((globalThis.clTranslateUi?.("ui.popup-blocked-click-here-to-open-d947d3cb") ?? 'Popup blocked. Click here to open the Character Library.'), EXTENSION_NAME, {
             timeOut: 10000,
             onclick: () => window.open(url, '_blank'),
         });
@@ -461,7 +488,7 @@ function openGallery() {
         try {
             tab.document.open();
             tab.document.write(
-                '<html><head><title>Character Library</title>' +
+                '<html><head><title>' + (hostLocalization?.markupText('app.name', []) ?? 'Character Library') + '</title>' +
                 '<style>body{margin:0;background:#1a1a2e;display:flex;align-items:center;' +
                 'justify-content:center;height:100vh;font-family:system-ui,sans-serif}' +
                 '.s{color:rgba(255,255,255,.45);font-size:14px;display:flex;align-items:center;gap:10px}' +
@@ -469,7 +496,7 @@ function openGallery() {
                 'border-top-color:rgba(255,255,255,.5);border-radius:50%;' +
                 'animation:r .7s linear infinite}' +
                 '@keyframes r{to{transform:rotate(360deg)}}</style></head>' +
-                '<body><div class="s">Loading…</div></body></html>'
+                '<body><div class="s">' + (hostLocalization?.markupText('ui.popup-loading', []) ?? 'Loading…') + '</div></body></html>'
             );
             tab.document.close();
         } catch { /* cross-origin write blocked */ }
@@ -604,12 +631,12 @@ function setupLauncherDropdown() {
     dropdown.innerHTML = `
         <div class="charlib-launcher-item" data-action="native">
             <i id="charlib-launcher-native-icon" class="fa-solid fa-address-card"></i>
-            <span>Character Management</span>
+            <span data-cl-i18n-text="ui.character-management-c4700abb">Character Management</span>
         </div>
         <div class="charlib-launcher-divider"></div>
         <div class="charlib-launcher-item" data-action="library">
             <i id="charlib-launcher-library-icon" class="fa-solid fa-photo-film"></i>
-            <span>Character Library</span>
+            <span data-cl-i18n-text="app.name">Character Library</span>
         </div>
     `;
 
@@ -618,6 +645,7 @@ function setupLauncherDropdown() {
 
     document.body.appendChild(scrim);
     document.body.appendChild(dropdown);
+    hostLocalization?.localizeExtensionRoot(dropdown);
 
     // ---- Add chevron indicator to the icon (tab mode only) ----
     if (getComputedStyle(drawerIcon).position === 'static') {
@@ -743,7 +771,7 @@ function ensureStandaloneGalleryButton(shouldExist) {
     const galleryBtn = $(`
     <div id="st-gallery-btn" class="drawer">
         <div class="drawer-toggle drawer-header">
-            <div id="charlib-launcher-icon" class="drawer-icon fa-solid fa-layer-group fa-fw closedIcon" title="Open Character Library" data-i18n="[title]Open Character Library"></div>
+            <div data-cl-i18n-title="ui.open-character-library-e052a5b8" id="charlib-launcher-icon" class="drawer-icon fa-solid fa-layer-group fa-fw closedIcon" title="Open Character Library"></div>
         </div>
     </div>
     `);
@@ -793,6 +821,7 @@ function ensureStandaloneGalleryButton(shouldExist) {
         $('body').append(galleryBtn);
     }
 
+    hostLocalization?.localizeExtensionRoot(galleryBtn[0]);
     if (isEmbeddedActive()) setActivePaneHighlight(true);
 }
 
@@ -818,40 +847,40 @@ function injectExtensionSettings() {
         panel.innerHTML = `
             <div class="inline-drawer">
                 <div class="inline-drawer-toggle inline-drawer-header">
-                    <b>${EXTENSION_NAME}</b>
+                    <b data-cl-i18n="app.name">${EXTENSION_NAME}</b>
                     <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
                 </div>
                 <div class="inline-drawer-content" style="font-size: 13px;">
                     <div style="display: flex; align-items: center; gap: 10px; padding: 4px 0;">
-                        <label for="charlib-display-mode" style="white-space: nowrap;">Display Mode</label>
+                        <label data-cl-i18n-text="ui.display-mode-19703d16" for="charlib-display-mode" style="white-space: nowrap;">Display Mode</label>
                         <select id="charlib-display-mode" class="text_pole" style="flex: 1;">
-                            <option value="tab"${currentMode === 'tab' ? ' selected' : ''}>New Tab</option>
-                            <option value="embedded"${currentMode === 'embedded' ? ' selected' : ''}>Embedded Panel</option>
+                            <option data-cl-i18n-text="ui.new-tab" value="tab"${currentMode === 'tab' ? ' selected' : ''}>New Tab</option>
+                            <option data-cl-i18n-text="ui.embedded-panel" value="embedded"${currentMode === 'embedded' ? ' selected' : ''}>Embedded Panel</option>
                         </select>
                     </div>
-                    <label style="display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer;" title="When on, clicking SillyTavern's Characters icon opens a dropdown to pick between Character Management and Character Library. When off, the Characters icon behaves normally and a separate Character Library button is added to the top bar.">
+                    <label data-cl-i18n-title="ui.when-on-clicking-sillytavern-s-characters-eb864192" style="display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer;" title="When on, clicking SillyTavern's Characters icon opens a dropdown to pick between Character Management and Character Library. When off, the Characters icon behaves normally and a separate Character Library button is added to the top bar.">
                         <input type="checkbox" id="charlib-show-dropdown"${getShowDropdownInEmbedded() ? ' checked' : ''} />
-                        <span>Show launcher dropdown on Characters button</span>
+                        <span data-cl-i18n-text="ui.show-launcher-dropdown-on-characters-button-d027ead1">Show launcher dropdown on Characters button</span>
                     </label>
                     <div id="charlib-embedded-options" style="${currentMode === 'embedded' ? '' : 'display: none;'}">
-                    <label style="display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer;" title="Automatically open the embedded panel when SillyTavern loads">
+                    <label data-cl-i18n-title="ui.automatically-open-the-embedded-panel-when-cb90d391" style="display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer;" title="Automatically open the embedded panel when SillyTavern loads">
                         <input type="checkbox" id="charlib-launch-on-boot"${getLaunchOnBoot() ? ' checked' : ''} />
-                        <span>Launch on startup</span>
+                        <span data-cl-i18n-text="ui.launch-on-startup">Launch on startup</span>
                     </label>
-                    <label style="display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer;" title="Keep SillyTavern's top navigation bar visible above the panel. When off, the panel takes the full viewport height and a Back button inside the panel returns you to your chat.">
+                    <label data-cl-i18n-title="ui.keep-sillytavern-s-top-navigation-bar-7f0fdef6" style="display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer;" title="Keep SillyTavern's top navigation bar visible above the panel. When off, the panel takes the full viewport height and a Back button inside the panel returns you to your chat.">
                         <input type="checkbox" id="charlib-show-topbar"${getShowTopBar() ? ' checked' : ''} />
-                        <span>Show SillyTavern top bar</span>
+                        <span data-cl-i18n-text="ui.show-sillytavern-top-bar">Show SillyTavern top bar</span>
                     </label>
-                    <label style="display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer;" title="Opening the embedded panel closes any open SillyTavern drawers, and opening an ST drawer closes the panel. Prevents panels from overlapping.">
+                    <label data-cl-i18n-title="ui.opening-the-embedded-panel-closes-any-aa5f87ac" style="display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer;" title="Opening the embedded panel closes any open SillyTavern drawers, and opening an ST drawer closes the panel. Prevents panels from overlapping.">
                         <input type="checkbox" id="charlib-exclusive-panes"${getExclusivePanes() ? ' checked' : ''} />
-                        <span>Exclusive panels</span>
+                        <span data-cl-i18n-text="ui.exclusive-panels">Exclusive panels</span>
                     </label>
                     </div>
                     <div style="margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.1);">
-                        <button id="charlib-clear-css" class="menu_button" style="width: 100%; background: rgba(231, 76, 60, 0.12); border-color: rgba(231, 76, 60, 0.4); color: #e74c3c;" title="Failsafe for when custom CSS has broken the Character Library UI">
+                        <button data-cl-i18n-title="ui.failsafe-for-when-custom-css-has-693d9580" data-cl-i18n-text="ui.clear-custom-css-e3de0396" id="charlib-clear-css" class="menu_button" style="width: 100%; background: rgba(231, 76, 60, 0.12); border-color: rgba(231, 76, 60, 0.4); color: #e74c3c;" title="Failsafe for when custom CSS has broken the Character Library UI">
                             <i class="fa-solid fa-eraser"></i> Clear Custom CSS
                         </button>
-                        <div style="opacity: 0.65; font-size: 11px; margin-top: 4px; line-height: 1.4;">
+                        <div data-cl-i18n-text="ui.failsafe-if-custom-css-has-broken-70b73426" style="opacity: 0.65; font-size: 11px; margin-top: 4px; line-height: 1.4;">
                             Failsafe if custom CSS has broken Character Library. Wipes only the active CSS; your saved snippets are preserved.
                         </div>
                     </div>
@@ -860,6 +889,7 @@ function injectExtensionSettings() {
         `;
 
         container.appendChild(panel);
+        hostLocalization?.localizeExtensionRoot(panel);
 
         document.getElementById('charlib-launch-on-boot').addEventListener('change', (e) => {
             setLaunchOnBoot(e.target.checked);
@@ -924,7 +954,7 @@ function injectExtensionSettings() {
         });
 
         document.getElementById('charlib-clear-css').addEventListener('click', () => {
-            if (!window.confirm('Wipe Character Library\'s active custom CSS? Your saved snippets are preserved (you can re-Apply them after fixing the broken one).')) return;
+            if (!window.confirm((globalThis.clTranslateUi?.("ui.wipe-character-library-s-active-custom-1241b1b4") ?? 'Wipe Character Library\'s active custom CSS? Your saved snippets are preserved (you can re-Apply them after fixing the broken one).'))) return;
             try {
                 const context = SillyTavern?.getContext?.();
                 if (!context?.extensionSettings) {
@@ -944,14 +974,14 @@ function injectExtensionSettings() {
                 }
 
                 if (typeof toastr !== 'undefined' && toastr?.success) {
-                    toastr.success('Custom CSS cleared. Reload any open Character Library tabs to apply.', EXTENSION_NAME);
+                    toastr.success((globalThis.clTranslateUi?.("ui.custom-css-cleared-reload-any-open-c00e801b") ?? 'Custom CSS cleared. Reload any open Character Library tabs to apply.'), EXTENSION_NAME);
                 } else {
                     console.info(`${EXTENSION_NAME}: customCSS cleared`);
                 }
             } catch (e) {
                 console.error(`${EXTENSION_NAME}: Failed to clear customCSS:`, e);
                 if (typeof toastr !== 'undefined' && toastr?.error) {
-                    toastr.error('Failed to clear custom CSS. See console for details.', EXTENSION_NAME);
+                    toastr.error((globalThis.clTranslateUi?.("ui.failed-to-clear-custom-css-see-6b874181") ?? 'Failed to clear custom CSS. See console for details.'), EXTENSION_NAME);
                 }
             }
         });
@@ -984,6 +1014,7 @@ jQuery(async () => {
     await new Promise(resolve => setTimeout(resolve, 2000));
 
     migrateSettings();
+    await initHostLocalization().catch(error => console.warn("[Character Library] Locale initialization failed:", error));
 
     // Set up the postMessage bridge for embedded mode
     setupPostMessageBridge();
@@ -2160,10 +2191,10 @@ function injectGalleryLimitNotice(totalCount) {
     notice.style.cssText = 'padding:10px 16px;margin:8px 0;background:rgba(255,165,0,0.12);border:1px solid rgba(255,165,0,0.3);border-radius:8px;color:#eee;font-size:13px;display:flex;align-items:center;gap:10px;justify-content:space-between;';
 
     const text = document.createElement('span');
-    text.textContent = `Showing ${ST_GALLERY_IMAGE_LIMIT} of ${totalCount} images. Open the full gallery in Character Library for better performance.`;
+    text.textContent = (globalThis.clTranslateUi?.("ui.showing-of-images-open-the-full-de49c8c8", { p0: (ST_GALLERY_IMAGE_LIMIT), p1: (totalCount) }) ?? `Showing ${ST_GALLERY_IMAGE_LIMIT} of ${totalCount} images. Open the full gallery in Character Library for better performance.`);
 
     const btn = document.createElement('button');
-    btn.textContent = 'Open Full Gallery';
+    btn.textContent = (globalThis.clTranslateUi?.("ui.open-full-gallery-d4b88c0e") ?? 'Open Full Gallery');
     btn.style.cssText = 'background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.2);border-radius:6px;color:#fff;padding:4px 12px;cursor:pointer;white-space:nowrap;font-size:12px;';
     btn.addEventListener('mouseenter', () => { btn.style.background = 'rgba(255,255,255,0.2)'; });
     btn.addEventListener('mouseleave', () => { btn.style.background = 'rgba(255,255,255,0.1)'; });

@@ -1,3 +1,4 @@
+import { t as clLocaleLabel } from '../../i18n.js';
 // Wyvern Provider - implementation for the Wyvern character source
 //
 // Handles browsing, linking, metadata fetching, and update checking
@@ -38,8 +39,8 @@ class WyvernProvider extends ProviderBase {
 
     get linkStatFields() {
         return {
-            stat1: { icon: 'fa-solid fa-eye', label: 'Views' },
-            stat2: { icon: 'fa-solid fa-heart', label: 'Likes' },
+            stat1: { icon: 'fa-solid fa-eye', get label() { return clLocaleLabel("ui.views-de84283b"); } },
+            stat2: { icon: 'fa-solid fa-heart', get label() { return clLocaleLabel("ui.likes"); } },
             stat3: null,
         };
     }
@@ -235,7 +236,7 @@ class WyvernProvider extends ProviderBase {
         return [
             {
                 path: 'extensions.wyvern.tagline',
-                label: 'Wyvern Tagline',
+                get label() { return clLocaleLabel("ui.wyvern-tagline-94bc8993"); },
                 icon: 'fa-solid fa-quote-left',
                 optional: true,
                 group: 'tagline',
@@ -283,7 +284,7 @@ class WyvernProvider extends ProviderBase {
         return [
             {
                 key: 'wyvernToken',
-                label: 'Auth Token',
+                get label() { return clLocaleLabel("ui.auth-token-5ff60c24"); },
                 type: 'password',
                 defaultValue: null,
                 hint: 'Firebase ID token (managed by login — no manual entry needed)',
@@ -291,7 +292,7 @@ class WyvernProvider extends ProviderBase {
             },
             {
                 key: 'wyvernRefreshToken',
-                label: 'Refresh Token',
+                get label() { return clLocaleLabel("ui.refresh-token-cd9e93b8"); },
                 type: 'password',
                 defaultValue: null,
                 hint: 'Used for automatic token renewal',
@@ -299,21 +300,21 @@ class WyvernProvider extends ProviderBase {
             },
             {
                 key: 'wyvernRememberToken',
-                label: 'Remember credentials between sessions',
+                get label() { return clLocaleLabel("ui.remember-credentials-between-sessions-028aaf81"); },
                 type: 'checkbox',
                 defaultValue: false,
                 section: 'Authentication'
             },
             {
                 key: 'wyvernNsfw',
-                label: 'Show NSFW content',
+                get label() { return clLocaleLabel("ui.show-nsfw-content-27f29e8e"); },
                 type: 'checkbox',
                 defaultValue: false,
                 section: 'Display'
             },
             {
                 key: 'showWyvernTagline',
-                label: 'Show Wyvern tagline in character details',
+                get label() { return clLocaleLabel("ui.show-wyvern-tagline-in-character-details-34a7affc"); },
                 type: 'checkbox',
                 defaultValue: true,
                 section: 'Display'

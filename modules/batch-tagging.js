@@ -1,3 +1,6 @@
+import { markupText as clLocaleMarkup } from './i18n.js';
+import { t as clLocaleText } from './i18n.js';
+import { t as clText } from './i18n.js';
 import * as CoreAPI from './core-api.js';
 
 const debugLog = (...args) => {
@@ -37,7 +40,7 @@ export function openModal(chars) {
     explicitChars = (Array.isArray(chars) && chars.length > 0) ? chars : null;
     const selected = explicitChars || CoreAPI.getSelectedCharacters();
     if (!selected || selected.length === 0) {
-        CoreAPI.showToast('No characters selected', 'warning');
+        CoreAPI.showToast(clText("ui.no-characters-selected"), 'warning');
         return;
     }
     
@@ -128,10 +131,10 @@ function renderExistingTags(analysis) {
     
     if (analysis.all.length > 0) {
         html += `<div class="bt-group">
-            <div class="bt-group-label">Tags on ALL ${analysis.total} selected:</div>
+            <div class="bt-group-label">${clLocaleMarkup("ui.tags-on-all-selected-bedaa602", [(analysis.total)])}</div>
             <div class="bt-group-pills">
                 ${analysis.all.map(tag => `
-                    <span class="cl-tag cl-tag-success" data-tag="${CoreAPI.escapeHtml(tag)}" title="Click to add to removal list">
+                    <span data-cl-i18n-title="ui.click-to-add-to-removal-list-8a3ea747" class="cl-tag cl-tag-success" data-tag="${CoreAPI.escapeHtml(tag)}" title="Click to add to removal list">
                         ${CoreAPI.escapeHtml(tag)}
                     </span>
                 `).join('')}
@@ -141,10 +144,10 @@ function renderExistingTags(analysis) {
     
     if (analysis.some.length > 0) {
         html += `<div class="bt-group">
-            <div class="bt-group-label">Tags on SOME selected:</div>
+            <div data-cl-i18n-text="ui.tags-on-some-selected-fdf159ed" class="bt-group-label">Tags on SOME selected:</div>
             <div class="bt-group-pills">
                 ${analysis.some.map(t => `
-                    <span class="cl-tag cl-tag-warning" data-tag="${CoreAPI.escapeHtml(t.name)}" title="${t.count}/${analysis.total} characters - Click to add to removal list">
+                    <span class="cl-tag cl-tag-warning" data-tag="${CoreAPI.escapeHtml(t.name)}" title="${clLocaleMarkup("ui.characters-click-to-add-to-removal-125874f1", [(t.count), (analysis.total)])}">
                         ${CoreAPI.escapeHtml(t.name)} <span class="bt-count">(${t.count}/${analysis.total})</span>
                     </span>
                 `).join('')}
@@ -153,7 +156,7 @@ function renderExistingTags(analysis) {
     }
     
     if (analysis.all.length === 0 && analysis.some.length === 0) {
-        html = '<div class="bt-empty">No existing tags on selected characters</div>';
+        html = "<div data-cl-i18n-text=\"ui.no-existing-tags-on-selected-characters-c0d9a54f\" class=\"bt-empty\">No existing tags on selected characters</div>";
     }
     
     container.innerHTML = html;
@@ -227,14 +230,14 @@ async function applyBatchTags() {
     const tagsToRemove = getTagsToRemove();
     
     if (tagsToAdd.length === 0 && tagsToRemove.length === 0) {
-        CoreAPI.showToast('No tag changes specified', 'warning');
+        CoreAPI.showToast(clLocaleText("ui.no-tag-changes-specified-0d2a0845"), 'warning');
         return;
     }
     
     const isExplicit = !!explicitChars;
     const selected = explicitChars || CoreAPI.getSelectedCharacters();
     if (!selected || selected.length === 0) {
-        CoreAPI.showToast('No characters selected', 'error');
+        CoreAPI.showToast(clText("ui.no-characters-selected"), 'error');
         return;
     }
     
@@ -252,7 +255,7 @@ async function applyBatchTags() {
         // Tags Manager picker can feed library-scale lists, so a silent unstoppable loop isnt ok
         if (applyAborted) break;
         const char = selected[i];
-        applyBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Applying ${i + 1}/${selected.length}...`;
+        applyBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> ${clLocaleMarkup("ui.applying-beb27cc7", [(i + 1), (selected.length)])}`;
         try {
             const before = getCharacterTags(char);
             let currentTags = before;
@@ -293,11 +296,11 @@ async function applyBatchTags() {
     applyBtn.innerHTML = originalHtml;
 
     if (applyAborted) {
-        CoreAPI.showToast(`Batch tagging stopped (${successCount} updated before stop)`, 'warning');
+        CoreAPI.showToast(clLocaleText("ui.batch-tagging-stopped-updated-before-stop-416b1476", { p0: (successCount) }), 'warning');
     } else if (errorCount === 0) {
-        CoreAPI.showToast(`Updated tags for ${successCount} character(s)`, 'success');
+        CoreAPI.showToast(clLocaleText("ui.updated-tags-for-character-s-c2334d30", { p0: (successCount) }), 'success');
     } else {
-        CoreAPI.showToast(`Updated ${successCount}, failed ${errorCount}`, 'warning');
+        CoreAPI.showToast(clLocaleText("ui.updated-failed-9b75b139", { p0: (successCount), p1: (errorCount) }), 'warning');
     }
 
     closeModal();
@@ -518,26 +521,26 @@ function injectModal() {
     <div id="batchTagModal" class="cl-modal">
         <div class="cl-modal-content" style="max-width: calc(600px * var(--modal-scale, 1));">
             <div class="cl-modal-header">
-                <h3><i class="fa-solid fa-tags"></i> Batch Tag Editor</h3>
-                <span class="bt-char-count"><span id="batchTagCharCount">0</span> selected</span>
+                <h3 data-cl-i18n-text="ui.batch-tag-editor-d9c786ef"><i class="fa-solid fa-tags"></i> Batch Tag Editor</h3>
+                <span data-cl-i18n-text="ui.selected-dba32ae8" class="bt-char-count"><span id="batchTagCharCount">0</span> selected</span>
                 <button id="batchTagCloseBtn" class="cl-modal-close"><i class="fa-solid fa-xmark"></i></button>
             </div>
             
             <div class="cl-modal-body">
                 <!-- Existing tags section -->
                 <div class="bt-section">
-                    <div class="bt-section-title">Current Tags</div>
+                    <div data-cl-i18n-text="ui.current-tags-bda8563f" class="bt-section-title">Current Tags</div>
                     <div id="batchTagExisting" class="bt-existing">
                         <!-- Populated dynamically -->
                     </div>
-                    <div class="bt-hint">Click a tag above to add it to the removal list</div>
+                    <div data-cl-i18n-text="ui.click-a-tag-above-to-add-0d3df1ff" class="bt-hint">Click a tag above to add it to the removal list</div>
                 </div>
                 
                 <!-- Add tags section -->
                 <div class="bt-section">
-                    <div class="bt-section-title"><i class="fa-solid fa-plus"></i> Add Tags</div>
+                    <div data-cl-i18n-text="ui.add-tags-80146bb2" class="bt-section-title"><i class="fa-solid fa-plus"></i> Add Tags</div>
                     <div class="bt-input-wrapper">
-                        <input type="search" id="batchTagAddInput" class="cl-input" placeholder="Type tag and press Enter (comma-separated for multiple)" autocomplete="one-time-code">
+                        <input data-cl-i18n-placeholder="ui.type-tag-and-press-enter-comma-c3895e3c" type="search" id="batchTagAddInput" class="cl-input" placeholder="Type tag and press Enter (comma-separated for multiple)" autocomplete="one-time-code">
                         <div id="batchTagAddSuggestions" class="bt-suggestions hidden"></div>
                     </div>
                     <div id="batchTagAddPills" class="bt-pills"></div>
@@ -545,9 +548,9 @@ function injectModal() {
                 
                 <!-- Remove tags section -->
                 <div class="bt-section">
-                    <div class="bt-section-title"><i class="fa-solid fa-minus"></i> Remove Tags</div>
+                    <div data-cl-i18n-text="ui.remove-tags-f9611bd7" class="bt-section-title"><i class="fa-solid fa-minus"></i> Remove Tags</div>
                     <div class="bt-input-wrapper">
-                        <input type="search" id="batchTagRemoveInput" class="cl-input" placeholder="Type tag and press Enter, or click tags above" autocomplete="one-time-code">
+                        <input data-cl-i18n-placeholder="ui.type-tag-and-press-enter-or-329f158d" type="search" id="batchTagRemoveInput" class="cl-input" placeholder="Type tag and press Enter, or click tags above" autocomplete="one-time-code">
                         <div id="batchTagRemoveSuggestions" class="bt-suggestions hidden"></div>
                     </div>
                     <div id="batchTagRemovePills" class="bt-pills"></div>
@@ -555,8 +558,8 @@ function injectModal() {
             </div>
             
             <div class="cl-modal-footer">
-                <button id="batchTagCancelBtn" class="cl-btn cl-btn-secondary">Cancel</button>
-                <button id="batchTagApplyBtn" class="cl-btn cl-btn-primary"><i class="fa-solid fa-check"></i> Apply Changes</button>
+                <button data-cl-i18n-text="ui.cancel" id="batchTagCancelBtn" class="cl-btn cl-btn-secondary">Cancel</button>
+                <button data-cl-i18n-text="ui.apply-changes-ba922fda" id="batchTagApplyBtn" class="cl-btn cl-btn-primary"><i class="fa-solid fa-check"></i> Apply Changes</button>
             </div>
         </div>
     </div>`;

@@ -1,15 +1,11 @@
+import { t as clLocaleText } from '../i18n.js';
+import { bindText, option as localizedOption, t } from '../i18n.js';
 import { getLlmSettings } from '../core-api.js';
 import { connectionForReview, customReviewSelection, reviewRequest } from '../recommendation-review.js';
 import { normalize } from '../recommendation-ranking.js';
 import { FINDER_FIELDS, PLAN_LISTS } from './finder-plan.js';
 import { FINDER_LIMITS, FinderSearch, finderKey } from './finder-search.js';
 
-const stages = {
-    reviewing:'Review data sharing', planning:'Preparing the search plan', 'plan-ready':'Review and edit your plan',
-    searching:'Searching catalogs', selecting:'Ranking public listings', details:'Checking public card details',
-    evaluating:'Evaluating public evidence', ranking:'Ranking results',
-    complete:'Search complete', partial:'Partial results', cancelled:'Search cancelled', error:'Search could not start',
-};
 const meters = {
     rounds:'Rounds', requests:'Catalog requests', candidates:'Candidates', details:'Detail checks', ai:'AI calls',
     input:'Input allowance', output:'Reserved output tokens', seconds:'Active seconds',
@@ -40,31 +36,31 @@ export class FinderView {
         this.mount.id = 'characterFinder';
         this.mount.hidden = true;
         this.mount.innerHTML = [
-            '<h3>AI Character Finder</h3>',
+            '<h3 data-cl-i18n-text="ui.ai-character-finder">AI Character Finder</h3>',
             '<form class="cl-finder-setup">',
-            '<fieldset><legend>Search setup</legend>',
-            '<label class="cl-discovery-field">Describe the character<textarea id="finderQuery" class="glass-input" name="query" rows="4" maxlength="1200" required></textarea></label>',
+            '<fieldset><legend data-cl-i18n-text="ui.search-setup">Search setup</legend>',
+            '<label data-cl-i18n-text="ui.describe-the-character" class="cl-discovery-field">Describe the character<textarea id="finderQuery" class="glass-input" name="query" rows="4" maxlength="1200" required></textarea></label>',
             '<div class="cl-finder-columns">',
-            '<label class="cl-discovery-field">AI model<select class="glass-select" name="model" required></select></label>',
-            '<label class="cl-discovery-field">Search depth<select class="glass-select" name="depth"><option>Quick</option><option selected>Balanced</option><option>Deep</option></select></label>',
+            '<label data-cl-i18n-text="ui.ai-model" class="cl-discovery-field">AI model<select class="glass-select" name="model" required></select></label>',
+            '<label data-cl-i18n-text="ui.search-depth" class="cl-discovery-field">Search depth<select class="glass-select" name="depth"><option data-cl-i18n-text="ui.quick">Quick</option><option data-cl-i18n-text="ui.balanced" selected>Balanced</option><option data-cl-i18n-text="ui.deep">Deep</option></select></label>',
             '</div>',
-            '<fieldset class="cl-finder-sources" data-finder-sources><legend>Catalogs</legend></fieldset>',
+            '<fieldset class="cl-finder-sources" data-finder-sources><legend data-cl-i18n-text="ui.catalogs">Catalogs</legend></fieldset>',
             '<p data-finder-connection></p>',
-            '<div class="cl-discovery-actions"><button class="action-btn primary" type="submit">Prepare plan</button>',
-            '<button class="action-btn secondary" type="submit" name="refine" hidden>Refine and keep results</button></div>',
+            '<div class="cl-discovery-actions"><button data-cl-i18n-text="ui.prepare-plan" class="action-btn primary" type="submit">Prepare plan</button>',
+            '<button data-cl-i18n-text="ui.refine-and-keep-results" class="action-btn secondary" type="submit" name="refine" hidden>Refine and keep results</button></div>',
             '</fieldset></form>',
             '<p data-finder-error role="alert"></p>',
             '<div class="cl-discovery-actions"><strong data-finder-stage role="status"></strong>',
-            '<button type="button" data-finder-cancel class="action-btn secondary" hidden>Cancel Finder search</button></div>',
-            '<form class="cl-finder-plan" hidden><fieldset><legend>Search plan</legend>',
+            '<button data-cl-i18n-text="ui.cancel-finder-search" type="button" data-finder-cancel class="action-btn secondary" hidden>Cancel Finder search</button></div>',
+            '<form class="cl-finder-plan" hidden><fieldset><legend data-cl-i18n-text="ui.search-plan">Search plan</legend>',
             '<div class="cl-finder-columns" data-finder-plan-fields></div>',
-            '<p>Each round uses the reviewed catalog queries, alternatives or search terms. A later round may instead load the next page.</p>',
-            '<button class="action-btn primary" type="submit">Confirm catalog search</button>',
+            '<p data-cl-i18n-text="ui.each-round-uses-the-reviewed-catalog-queries">Each round uses the reviewed catalog queries, alternatives or search terms. A later round may instead load the next page.</p>',
+            '<button data-cl-i18n-text="ui.confirm-catalog-search" class="action-btn primary" type="submit">Confirm catalog search</button>',
             '</fieldset></form>',
             '<p data-finder-note></p>',
             '<div data-finder-progress hidden><dl data-finder-meters class="cl-finder-meters"></dl>',
             '<p data-finder-counts></p><ul data-finder-failures></ul>',
-            '<details><summary>Session request log</summary><ol data-finder-log></ol></details></div>',
+            '<details><summary data-cl-i18n-text="ui.session-request-log">Session request log</summary><ol data-finder-log></ol></details></div>',
             '<div data-finder-results></div>',
         ].join('');
         this.setup = this.mount.querySelector('.cl-finder-setup');
@@ -76,13 +72,13 @@ export class FinderView {
         this.setup.addEventListener('input', () => {
             if (this.engine.session?.stage !== 'plan-ready') return;
             this.engine.cancel();
-            this.error('Search setup changed. Prepare a new plan to review the new settings.');
+            this.error(t("ui.search-setup-changed-prepare-a-new-plan"));
         });
         this.plan.addEventListener('input', () => this.error());
         this.plan.addEventListener('submit', event => { event.preventDefault(); void this.search(); });
         this.get('[data-finder-cancel]').onclick = () => this.engine.cancel();
         this.buildSources();
-        option(this.models, '', 'Choose a model');
+        this.models.append(localizedOption('ui.choose-a-model', ''));
     }
 
     get(selector) { return this.mount.querySelector(selector); }
@@ -97,7 +93,8 @@ export class FinderView {
             input.type = 'checkbox';
             input.value = source.id;
             input.checked = !disabled.includes(source.id);
-            label.append(input, ' ' + source.name + (source.provider.beta ? ' (experimental)' : ''));
+            label.append(input, ' ' + source.name);
+            if (source.provider.beta) label.append(' ', bindText(node('span'), 'finder.experimental'));
             this.get('[data-finder-sources]').append(label);
         }
     }
@@ -106,7 +103,7 @@ export class FinderView {
         this.mount.hidden = !open;
         this.discovery.panel.classList.toggle('cl-finder-active', open);
         this.toggle.setAttribute('aria-expanded', String(open));
-        this.toggle.textContent = open ? 'Back to catalog search' : 'AI Character Finder';
+        bindText(this.toggle, open ? 'ui.back-to-catalog-search' : 'ui.ai-character-finder');
         if (open) {
             this.discovery.search.cancel();
             void this.loadModels();
@@ -120,14 +117,14 @@ export class FinderView {
         const generation = this.modelLoad = (this.modelLoad || 0) + 1;
         const prior = this.models.value;
         this.models.disabled = true;
-        this.get('[data-finder-connection]').textContent = 'Loading configured models…';
+        bindText(this.get('[data-finder-connection]'), 'ui.loading-configured-models');
         const settings = await getLlmSettings().catch(() => null);
         if (generation !== this.modelLoad) return;
         const { activeSource, activeModel, profiles = [] } = settings || {};
         this.settings = settings;
         this.profiles = profiles.filter(profile => listedModels.has(profile.api) && profile.model);
         this.models.replaceChildren();
-        option(this.models, '', 'Choose a model');
+        this.models.append(localizedOption('ui.choose-a-model', ''));
         if (listedModels.has(activeSource) && activeModel) option(this.models, 'active', activeModel + ' · active SillyTavern');
         this.profiles.forEach((profile, i) => option(this.models, String(i), profile.model + ' · ' + (profile.name || profile.api)));
         const custom = customReviewSelection({ includeKey:false });
@@ -135,9 +132,8 @@ export class FinderView {
         if ([...this.models.options].some(entry => entry.value === prior && prior)) this.models.value = prior;
         else if (this.models.options.length > 1) this.models.selectedIndex = 1;
         this.models.disabled = false;
-        this.get('[data-finder-connection]').textContent = this.models.options.length > 1
-            ? 'Select a direct OpenAI or OpenRouter profile, or the Custom API configured in Card Recommender.'
-            : 'Configure a direct OpenAI or OpenRouter profile in SillyTavern, or a Custom API in Card Recommender.';
+        bindText(this.get('[data-finder-connection]'), this.models.options.length > 1
+            ? 'ui.select-a-direct-openai-or-openrouter-profile' : 'ui.configure-a-direct-openai-or-openrouter-profile');
     }
 
     async prepare(retain) {
@@ -145,7 +141,7 @@ export class FinderView {
         this.error();
         const form = new FormData(this.setup);
         const sources = form.getAll('source');
-        if (!sources.length) { this.error('Select at least one catalog.'); return; }
+        if (!sources.length) { this.error(t("ui.select-at-least-one-catalog")); return; }
         this.preparing = true;
         this.setup.querySelector('fieldset').disabled = true;
         try {
@@ -158,7 +154,7 @@ export class FinderView {
             else if (model && profile) selection = { profile:{
                 api:profile.api, model:profile.model, proxy:profile.proxy, 'secret-id':profile['secret-id'],
             } };
-            if (!selection || (model === 'custom' && (!selection.url || !selection.model))) throw new Error('Select a configured model.');
+            if (!selection || (model === 'custom' && (!selection.url || !selection.model))) throw new Error(t("ui.select-a-configured-model"));
             const connection = await connectionForReview({ ...selection, temperature:0.1, finder:true });
             if (!this.discovery.active || this.mount.hidden) return;
             await this.engine.prepare({
@@ -177,10 +173,10 @@ export class FinderView {
         const { limits } = run;
         const names = run.sources.map(id => this.discovery.byId.get(id).name).join(', ');
         return reviewRequest({
-            title:'Approve AI Character Finder session', summary:'View the exact planning messages',
+            title:t("ui.approve-ai-character-finder-session"), summary:t("ui.view-the-exact-planning-messages"),
             connection:run.connection, request:run.query, batches:[messages],
-            fields:['Typed request and selected catalog names/IDs for planning',
-                'Reviewed characteristics and public candidate excerpts for evaluation', ...Object.values(FINDER_FIELDS)],
+            fields:[t("ui.typed-request-and-selected-catalog-names-ids"),
+                t("ui.reviewed-characteristics-and-public-candidate-excerpts-for"), ...Object.values(FINDER_FIELDS)],
             note:'Catalogs: ' + names + '. Their public endpoints receive only the plan queries you confirm next, search settings and public card IDs. ' +
                 'Session ceilings: ' + limits.rounds + ' rounds, ' + limits.requests + ' catalog requests, ' +
                 limits.candidates + ' candidates, ' + limits.details + ' detail checks, ' + limits.ai + ' AI calls, ' +
@@ -202,7 +198,7 @@ export class FinderView {
             field.append(control);
             fields.append(field);
         };
-        add('Main theme', 'theme', run.plan.theme);
+        add(t("ui.main-theme"), 'theme', run.plan.theme);
         for (const [key, label] of Object.entries(PLAN_LISTS)) add(label + ' (one per line)', key, run.plan[key].join('\n'), true);
         for (const id of run.sources) add(this.discovery.byId.get(id).name + ' query', 'query-' + id, run.plan.queries[id] || '');
     }
@@ -227,7 +223,7 @@ export class FinderView {
         this.setup.querySelector('fieldset').disabled = this.engine.busy || this.preparing;
         this.get('[name="refine"]').hidden = !run.rows.size && !this.engine.previous;
         this.get('[data-finder-cancel]').hidden = !this.engine.busy && run.stage !== 'plan-ready';
-        this.get('[data-finder-stage]').textContent = stages[run.stage];
+        bindText(this.get('[data-finder-stage]'), 'finder.stage.' + run.stage);
         this.get('[data-finder-note]').textContent = run.note;
         if (run.stage === 'plan-ready' && changed) this.buildPlan(run);
         this.plan.hidden = run.stage !== 'plan-ready';
@@ -238,12 +234,12 @@ export class FinderView {
             const elapsed = Math.floor((run.planningMs + (run.activeSince ? Date.now() - run.activeSince : 0)) / 1000);
             const used = key === 'seconds' ? Math.min(elapsed, run.limits.seconds) : run.used[key];
             metric.append(node('dt', label), node('dd', used.toLocaleString() + ' / ' + run.limits[key].toLocaleString() +
-                ' · ' + (run.limits[key] - used).toLocaleString() + ' left'));
+                ' · ' + (run.limits[key] - used).toLocaleString() + ' ' + clLocaleText('ui.left-1de1cb1d')));
             return metric;
         }));
         const evaluated = [...run.rows.values()].filter(row => row.evaluated).length;
-        this.get('[data-finder-counts]').textContent = run.used.candidates + ' unique candidates · ' + evaluated +
-            ' AI-reviewed · ' + run.used.bytes.toLocaleString() + ' UTF-8 bytes in AI messages';
+        this.get('[data-finder-counts]').textContent = run.used.candidates + (" " + clLocaleText("ui.unique-candidates-af6a4fbc") + " ") + evaluated +
+            (" " + clLocaleText("ui.ai-reviewed-a94c590b") + " ") + run.used.bytes.toLocaleString() + (" " + clLocaleText("ui.utf-8-bytes-in-ai-messages-95496d67"));
         this.get('[data-finder-failures]').replaceChildren(...[...run.failures.values()].map(entry => node('li', this.logText(entry))));
         this.get('[data-finder-log]').replaceChildren(...run.log.map(entry =>
             node('li', new Date(entry.time).toLocaleTimeString() + ' · ' + this.logText(entry))));
@@ -266,15 +262,15 @@ export class FinderView {
         results.replaceChildren();
         if (!this.engine.busy && run.stage !== 'plan-ready') {
             const rows = this.engine.results(run);
-            if (rows.length) this.drawRows(results, rows, run.needs, 'Ranked results');
-            else if (['complete','partial'].includes(run.stage)) results.append(node('p', 'No catalog results were available.'));
+            if (rows.length) this.drawRows(results, rows, run.needs, t("ui.ranked-results"));
+            else if (['complete','partial'].includes(run.stage)) results.append(node('p', t("ui.no-catalog-results-were-available")));
         }
         const previous = this.engine.previous;
         if (previous) {
             const panel = node('details');
-            panel.append(node('summary', 'Previous results · ' + previous.rows.length), node('p', previous.query));
+            panel.append(node('summary', (clLocaleText("ui.previous-results-7012a0c1") + " ") + previous.rows.length), node('p', previous.query));
             panel.open = true;
-            this.drawRows(panel, previous.rows, previous.needs, 'Previous search', true);
+            this.drawRows(panel, previous.rows, previous.needs, t("ui.previous-search"), true);
             results.append(panel);
         }
         if (focus) this.discovery.restoreFocus(focus);
@@ -297,10 +293,10 @@ export class FinderView {
             const card = this.discovery.card(item, source, this.bookmarks?.has(finderKey(item)));
             card.prepend(node('p', (index + 1) + '. ' + source.name, 'cl-discovery-author'));
             const possible = names.get(normalize(item.name) + '\0' + normalize(item.author));
-            if (possible?.size > 1) card.append(node('p', 'Possible cross-catalog match: ' +
+            if (possible?.size > 1) card.append(node('p', (clLocaleText("ui.possible-cross-catalog-match-cea79bf5") + " ") +
                 [...possible].filter(id => id !== item.provider).map(id => this.discovery.byId.get(id).name).join(', ')));
-            const assessment = row.evaluated ? 'AI assessment' : 'Local assessment';
-            const basis = row.enriched ? 'public listing and details' : 'public listing';
+            const assessment = row.evaluated ? t("ui.ai-assessment") : t("ui.local-assessment");
+            const basis = row.enriched ? t("ui.public-listing-and-details") : t("ui.public-listing");
             const required = needs.map((need, i) => need.kind === 'required' ? i : -1).filter(i => i >= 0);
             const matched = required.filter(i => evidence.some(entry => entry.i === i && entry.s === 'm')).length;
             const conflicts = evidence.filter(entry => entry.s === 'x' && needs[entry.i].kind !== 'desired').length;
@@ -310,13 +306,13 @@ export class FinderView {
             ].filter(Boolean).join(' · ');
             card.append(node('p', assessment + ' · ' + basis, 'cl-discovery-badges'));
             if (reason) card.append(node('p', reason));
-            else if (!needs.length) card.append(node('p', 'Ranked by the overlap of search terms with public text.'));
+            else if (!needs.length) card.append(node('p', t("ui.ranked-by-the-overlap-of-search-terms")));
             if (needs.length) {
                 const findings = node('ul', undefined, 'cl-finder-findings');
                 for (const [i, need] of needs.entries()) {
                     const value = evidence.find(item => item.i === i);
                     const finding = node('li', kinds[need.kind] + ' · ' + need.value + ' · ' + (statuses[value?.s] || statuses.unknown));
-                    if (value) finding.append(node('small', FINDER_FIELDS[value.f] + (value.local ? ' (local terms)' : '') + ' — “' + value.q + '”'));
+                    if (value) finding.append(node('small', FINDER_FIELDS[value.f] + (value.local ? (" " + clLocaleText("ui.local-terms-3023ea1e")) : '') + ' — “' + value.q + '”'));
                     findings.append(finding);
                 }
                 card.append(findings);
@@ -325,7 +321,7 @@ export class FinderView {
         });
         parent.append(grid);
         if (rows.length > limit) {
-            const more = node('button', 'Show more results', 'action-btn secondary');
+            const more = node('button', t("ui.show-more-results"), 'action-btn secondary');
             more.type = 'button';
             more.onclick = () => {
                 if (previous) this.previousLimit = limit + 12;

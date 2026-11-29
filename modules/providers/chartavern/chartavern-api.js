@@ -1,3 +1,4 @@
+import { t as clLocaleLabel } from '../../i18n.js';
 // Shared CharacterTavern API utilities - used by both chartavern-provider.js and chartavern-browse.js
 //
 // Contains constants, fetch helpers, and text utilities for the
@@ -16,11 +17,11 @@ export const CT_CARDS_CDN = 'https://ct-cards.storage.character-tavern.com';
 
 // Sort options accepted by /api/search/cards
 export const CT_SORT_OPTIONS = {
-    most_popular: 'Most Popular',
-    trending: 'Trending',
-    newest: 'Newest',
-    oldest: 'Oldest',
-    most_likes: 'Most Liked'
+    get most_popular() { return clLocaleLabel("ui.most-popular-564aba0f"); },
+    get trending() { return clLocaleLabel("ui.trending-ddfe68ad"); },
+    get newest() { return clLocaleLabel("ui.newest-f286119e"); },
+    get oldest() { return clLocaleLabel("ui.oldest-10c18f2e"); },
+    get most_likes() { return clLocaleLabel("ui.most-liked-845521dc"); }
 };
 
 // ========================================

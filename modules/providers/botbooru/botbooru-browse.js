@@ -1,3 +1,6 @@
+import { t as clLocaleLabel } from '../../i18n.js';
+import { markupText as clLocaleMarkup } from '../../i18n.js';
+import { t as clLocaleText } from '../../i18n.js';
 import { attachLocalComparison, onlineCard, reviewOnlineImport, publicCardFields } from '../smart-import.js';
 // BotbooruBrowseView - Botbooru browse/search UI for the Online tab
 
@@ -311,7 +314,7 @@ function markBotbooruCardAsImported(id) {
     if (badgesEl) {
         badgesEl.querySelector('.possible-library')?.remove();
         if (!badgesEl.querySelector('.in-library')) {
-            badgesEl.insertAdjacentHTML('afterbegin', '<span class="browse-feature-badge in-library" title="In Your Library"><i class="fa-solid fa-check"></i></span>');
+            badgesEl.insertAdjacentHTML('afterbegin', '<span data-cl-i18n-title="ui.in-your-library" class="browse-feature-badge in-library" title="In Your Library"><i class="fa-solid fa-check"></i></span>');
         }
     }
 }
@@ -354,27 +357,27 @@ class BotbooruBrowseView extends BrowseView {
 
     async followCreator(query) {
         if (!getSetting('botbooruToken')) {
-            showToast('Login required to follow uploaders on Botbooru', 'warning');
+            showToast(clLocaleText("ui.login-required-to-follow-uploaders-on-9513652d"), 'warning');
             openBotbooruLoginModal();
             return null;
         }
         // No user search exists, so follows take a profile URL or numeric id
         const m = String(query).match(/profile\/(\d+)/) || String(query).trim().match(/^(\d+)$/);
         if (!m) {
-            showToast('Enter an uploader profile URL or numeric id', 'info');
+            showToast(clLocaleText("ui.enter-an-uploader-profile-url-or-592c8c6a"), 'info');
             return null;
         }
         const id = m[1];
         const ok = await setBotbooruFollow(id, true);
         if (ok !== true) {
-            showToast('Failed to follow uploader', 'error');
+            showToast(clLocaleText("ui.failed-to-follow-uploader-4064608d"), 'error');
             return null;
         }
         bbFollowedUsers = null;
         const user = await fetchBotbooruUser(id);
         const name = user?.username || `#${id}`;
         if (user?.username) bbUploaderNames.set(String(id), user.username);
-        showToast(`Now following ${name}!`, 'success');
+        showToast(clLocaleText("ui.now-following-4485e2c3", { p0: (name) }), 'success');
         return { id: String(id), name };
     }
 
@@ -382,10 +385,10 @@ class BotbooruBrowseView extends BrowseView {
         const ok = await setBotbooruFollow(id, false);
         if (ok === false) {
             bbFollowedUsers = null;
-            showToast('Unfollowed', 'info');
+            showToast(clLocaleText("ui.unfollowed-73b93009"), 'info');
             return true;
         }
-        showToast('Failed to unfollow', 'error');
+        showToast(clLocaleText("ui.failed-to-unfollow-10c35059"), 'error');
         return false;
     }
 
@@ -460,23 +463,23 @@ class BotbooruBrowseView extends BrowseView {
     getSettingsConfig() {
         return {
             browseSortOptions: [
-                { value: 'latest', label: 'Latest' },
-                { value: 'hot_day', label: 'Hot Today' },
-                { value: 'hot_week', label: 'Hot This Week' },
-                { value: 'hot_month', label: 'Hot This Month' },
-                { value: 'views_day', label: 'Most Viewed (Day)' },
-                { value: 'dl_day', label: 'Most Downloaded (Day)' },
-                { value: 'curated', label: 'Curated' },
-                { value: 'random', label: 'Random' },
+                { value: 'latest', get label() { return clLocaleLabel("ui.latest-74aca8d4"); } },
+                { value: 'hot_day', get label() { return clLocaleLabel("ui.hot-today-88280111"); } },
+                { value: 'hot_week', get label() { return clLocaleLabel("ui.hot-this-week-4b8ec859"); } },
+                { value: 'hot_month', get label() { return clLocaleLabel("ui.hot-this-month-16535d24"); } },
+                { value: 'views_day', get label() { return clLocaleLabel("ui.most-viewed-day-aea1b408"); } },
+                { value: 'dl_day', get label() { return clLocaleLabel("ui.most-downloaded-day-e6ddedea"); } },
+                { value: 'curated', get label() { return clLocaleLabel("ui.curated-bc1f5e6c"); } },
+                { value: 'random', get label() { return clLocaleLabel("ui.random"); } },
             ],
             followingSortOptions: [
-                { value: 'newest', label: 'Newest' },
-                { value: 'oldest', label: 'Oldest First' },
-                { value: 'name_asc', label: 'Name A-Z' },
+                { value: 'newest', get label() { return clLocaleLabel("ui.newest-f286119e"); } },
+                { value: 'oldest', get label() { return clLocaleLabel("ui.oldest-first"); } },
+                { value: 'name_asc', get label() { return clLocaleLabel("ui.name-a-z-aa3c75d2"); } },
             ],
             viewModes: [
-                { value: 'browse', label: 'Browse' },
-                { value: 'following', label: 'Following' },
+                { value: 'browse', get label() { return clLocaleLabel("ui.browse-d64fe04c"); } },
+                { value: 'following', get label() { return clLocaleLabel("ui.following"); } },
             ],
         };
     }
@@ -517,13 +520,13 @@ class BotbooruBrowseView extends BrowseView {
                     <i class="fa-solid fa-compass"></i> <span>Browse</span>
                 </button>
                 <button class="chub-view-btn" data-botbooru-view="following" title="New from followed uploaders (requires login)">
-                    <i class="fa-solid fa-users"></i> <span>Following</span>
+                    <i class="fa-solid fa-users"></i> <span data-cl-i18n-text="ui.following">Following</span>
                 </button>
             </div>
 
             <!-- Sort presets -->
             <div class="browse-sort-container">
-                <select id="botbooruSortPreset" class="glass-select" title="Sort">
+                <select data-cl-i18n-title="ui.sort" id="botbooruSortPreset" class="glass-select" title="Sort">
                     <optgroup label="Discovery">
                         <option value="latest" selected>🆕 Latest</option>
                         <option value="curated">⭐ Curated</option>
@@ -572,17 +575,17 @@ class BotbooruBrowseView extends BrowseView {
             <!-- Tags & Advanced Filters -->
             <div class="browse-tags-dropdown-container" style="position: relative;">
                 <button id="botbooruTagsBtn" class="glass-btn" title="Tag filters and advanced options">
-                    <i class="fa-solid fa-tags"></i> <span id="botbooruTagsBtnLabel">Tags</span>
+                    <i class="fa-solid fa-tags"></i> <span data-cl-i18n-text="ui.tags" id="botbooruTagsBtnLabel">Tags</span>
                 </button>
                 <div id="botbooruTagsDropdown" class="dropdown-menu browse-tags-dropdown hidden">
                     <div class="browse-tags-search-row">
                         <input type="search" id="botbooruTagsSearchInput" placeholder="Search tags..." autocomplete="one-time-code">
-                        <button id="botbooruTagsClearBtn" class="glass-btn icon-only" title="Clear all tag filters">
+                        <button data-cl-i18n-title="ui.clear-all-tag-filters" id="botbooruTagsClearBtn" class="glass-btn icon-only" title="Clear all tag filters">
                             <i class="fa-solid fa-rotate-left"></i>
                         </button>
                     </div>
                     <div class="browse-tags-list" id="botbooruTagsList">
-                        <div class="browse-tags-loading"><i class="fa-solid fa-spinner fa-spin"></i> Loading tags...</div>
+                        <div data-cl-i18n-text="ui.loading-tags" class="browse-tags-loading"><i class="fa-solid fa-spinner fa-spin"></i> Loading tags...</div>
                     </div>
                     <hr style="margin: 10px 0; border-color: var(--glass-border);">
                     <div class="dropdown-section-title"><i class="fa-solid fa-gear"></i> Advanced Options</div>
@@ -608,7 +611,7 @@ class BotbooruBrowseView extends BrowseView {
             <!-- Feature + Library Filters -->
             <div class="browse-more-filters" style="position: relative;">
                 <button id="botbooruFiltersBtn" class="glass-btn" title="Personal and library filters">
-                    <i class="fa-solid fa-sliders"></i> <span>Features</span>
+                    <i class="fa-solid fa-sliders"></i> <span data-cl-i18n-text="ui.features">Features</span>
                 </button>
                 <div id="botbooruFiltersDropdown" class="dropdown-menu browse-features-dropdown hidden" style="width: 240px;">
                     <div id="botbooruCuratedSection" class="hidden">
@@ -630,7 +633,7 @@ class BotbooruBrowseView extends BrowseView {
 
             <!-- Content Toggles -->
             <button id="botbooruNsfwToggle" class="glass-btn nsfw-toggle" title="Toggle NSFW content (requires login)">
-                <i class="fa-solid fa-shield-halved"></i> <span>SFW Only</span>
+                <i class="fa-solid fa-shield-halved"></i> <span data-cl-i18n-text="ui.sfw-only">SFW Only</span>
             </button>
 
             <!-- Auth -->
@@ -639,7 +642,7 @@ class BotbooruBrowseView extends BrowseView {
             </button>
 
             <!-- Refresh -->
-            <button id="refreshBotbooruBtn" class="glass-btn icon-only" title="Refresh">
+            <button data-cl-i18n-title="ui.refresh" id="refreshBotbooruBtn" class="glass-btn icon-only" title="Refresh">
                 <i class="fa-solid fa-sync"></i>
             </button>
         `;
@@ -653,8 +656,8 @@ class BotbooruBrowseView extends BrowseView {
                 <div class="browse-search-bar">
                     <div class="browse-search-input-wrapper">
                         <i class="fa-solid fa-search"></i>
-                        <input type="search" id="botbooruSearchInput" placeholder="Search Botbooru characters or tags..." autocomplete="one-time-code">
-                        <button id="botbooruClearSearchBtn" class="browse-search-clear hidden" title="Clear search">
+                        <input data-cl-i18n-placeholder="ui.search-botbooru-characters-or-tags-da167dcf" type="search" id="botbooruSearchInput" placeholder="Search Botbooru characters or tags..." autocomplete="one-time-code">
+                        <button data-cl-i18n-title="ui.clear-search" id="botbooruClearSearchBtn" class="browse-search-clear hidden" title="Clear search">
                             <i class="fa-solid fa-xmark"></i>
                         </button>
                         <button id="botbooruSearchBtn" class="browse-search-submit">
@@ -664,8 +667,8 @@ class BotbooruBrowseView extends BrowseView {
                     <div class="browse-creator-search">
                         <div class="browse-creator-search-wrapper">
                             <i class="fa-solid fa-user"></i>
-                            <input type="search" id="botbooruUploaderSearchInput" placeholder="Uploader profile URL or id..." autocomplete="one-time-code">
-                            <button id="botbooruUploaderSearchBtn" class="browse-search-submit" title="Browse an uploader's cards">
+                            <input data-cl-i18n-placeholder="ui.uploader-profile-url-or-id-939ca8b0" type="search" id="botbooruUploaderSearchInput" placeholder="Uploader profile URL or id..." autocomplete="one-time-code">
+                            <button data-cl-i18n-title="ui.browse-an-uploader-s-cards-00764a35" id="botbooruUploaderSearchBtn" class="browse-search-submit" title="Browse an uploader's cards">
                                 <i class="fa-solid fa-arrow-right"></i>
                             </button>
                         </div>
@@ -676,18 +679,18 @@ class BotbooruBrowseView extends BrowseView {
                 <div id="botbooruCreatorBanner" class="chub-author-banner hidden">
                     <div class="chub-author-banner-content">
                         <i class="fa-solid fa-user"></i>
-                        <span>Showing uploads by <strong id="botbooruCreatorBannerName">Uploader</strong></span>
+                        <span data-cl-i18n-text="ui.showing-uploads-by-873700ee">Showing uploads by <strong data-cl-i18n-text="ui.uploader" id="botbooruCreatorBannerName">Uploader</strong></span>
                     </div>
                     <div class="chub-author-banner-actions">
-                        <select id="botbooruUploaderSortSelect" class="glass-select" title="Sort uploader's characters">
-                            <option value="latest" selected>🆕 Newest</option>
-                            <option value="downloads">📥 Most Downloaded</option>
-                            <option value="favorites">❤️ Most Favorited</option>
+                        <select data-cl-i18n-title="ui.sort-uploader-s-characters-aa0010d0" id="botbooruUploaderSortSelect" class="glass-select" title="Sort uploader's characters">
+                            <option data-cl-i18n-text="ui.newest-687de836" value="latest" selected>🆕 Newest</option>
+                            <option data-cl-i18n-text="ui.most-downloaded-e4d1bf9a" value="downloads">📥 Most Downloaded</option>
+                            <option data-cl-i18n-text="ui.most-favorited-11dd2be9" value="favorites">❤️ Most Favorited</option>
                         </select>
-                        <button id="botbooruFollowUploaderBtn" class="glass-btn browse-author-follow-btn" title="Follow this uploader on Botbooru">
-                            <i class="fa-solid fa-user-plus"></i> <span>Follow</span>
+                        <button data-cl-i18n-title="ui.follow-this-uploader-on-botbooru" id="botbooruFollowUploaderBtn" class="glass-btn browse-author-follow-btn" title="Follow this uploader on Botbooru">
+                            <i class="fa-solid fa-user-plus"></i> <span data-cl-i18n-text="ui.follow">Follow</span>
                         </button>
-                        <button id="botbooruClearCreatorBtn" class="glass-btn icon-only" title="Clear uploader filter">
+                        <button data-cl-i18n-title="ui.clear-uploader-filter-e53b0b50" id="botbooruClearCreatorBtn" class="glass-btn icon-only" title="Clear uploader filter">
                             <i class="fa-solid fa-times"></i>
                         </button>
                     </div>
@@ -698,7 +701,7 @@ class BotbooruBrowseView extends BrowseView {
 
                 <!-- Load More -->
                 <div class="browse-load-more" id="botbooruLoadMore" style="display: none;">
-                    <button id="botbooruLoadMoreBtn" class="glass-btn">
+                    <button data-cl-i18n-text="ui.load-more" id="botbooruLoadMoreBtn" class="glass-btn">
                         <i class="fa-solid fa-plus"></i> Load More
                     </button>
                 </div>
@@ -708,11 +711,11 @@ class BotbooruBrowseView extends BrowseView {
             <div id="botbooruFollowingSection" class="browse-section hidden">
                 <div class="chub-timeline-header">
                     <div class="chub-timeline-header-left">
-                        <h3><i class="fa-solid fa-clock"></i> Timeline</h3>
-                        <p>New characters from uploaders you follow</p>
+                        <h3 data-cl-i18n-text="ui.timeline"><i class="fa-solid fa-clock"></i> Timeline</h3>
+                        <p data-cl-i18n-text="ui.new-characters-from-uploaders-you-follow-7c430c60">New characters from uploaders you follow</p>
                     </div>
                     <div class="chub-timeline-header-right">
-                        <button class="follow-mgr-toggle-btn glass-btn" id="botbooruFollowMgrToggle"
+                        <button data-cl-i18n-title="ui.manage-followed-uploaders-bfb6c3a1" data-cl-i18n-text="ui.manage" class="follow-mgr-toggle-btn glass-btn" id="botbooruFollowMgrToggle"
                                 title="Manage followed uploaders">
                             <i class="fa-solid fa-users-gear"></i> Manage
                         </button>
@@ -721,7 +724,7 @@ class BotbooruBrowseView extends BrowseView {
                 ${this.renderFollowingManagerPanel()}
                 <div id="botbooruTimelineGrid" class="browse-grid"></div>
                 <div class="browse-load-more" id="botbooruTimelineLoadMore" style="display: none;">
-                    <button id="botbooruTimelineLoadMoreBtn" class="glass-btn">
+                    <button data-cl-i18n-text="ui.load-more" id="botbooruTimelineLoadMoreBtn" class="glass-btn">
                         <i class="fa-solid fa-plus"></i> Load More
                     </button>
                 </div>
@@ -740,52 +743,52 @@ class BotbooruBrowseView extends BrowseView {
     <div id="botbooruLoginModal" class="modal-overlay hidden">
         <div class="modal-glass browse-login-modal">
             <div class="modal-header">
-                <h2><i class="fa-solid fa-key"></i> Botbooru Authentication</h2>
+                <h2 data-cl-i18n-text="ui.botbooru-authentication-039ebb70"><i class="fa-solid fa-key"></i> Botbooru Authentication</h2>
                 <button class="close-btn" id="botbooruLoginClose">&times;</button>
             </div>
             <div class="browse-login-body">
                 <p class="browse-login-info">
                     <i class="fa-solid fa-check-circle" style="color: var(--cl-success-bright);"></i>
-                    <strong>SFW browsing and importing works without an account!</strong>
+                    <strong data-cl-i18n-text="ui.sfw-browsing-and-importing-works-without-fb1da3f1">SFW browsing and importing works without an account!</strong>
                 </p>
-                <p class="browse-login-info">
+                <p data-cl-i18n-text="ui.logging-in-also-lets-cl-enable-adfa5af7" class="browse-login-info">
                     <i class="fa-solid fa-fire" style="color: var(--accent);"></i>
-                    <strong>NSFW content requires login.</strong> Logging in also lets CL enable the account-side NSFW switch for you.
+                    <strong data-cl-i18n-text="ui.nsfw-content-requires-login">NSFW content requires login.</strong> Logging in also lets CL enable the account-side NSFW switch for you.
                 </p>
 
                 <div class="browse-login-form" id="botbooruLoginForm">
                     <div class="form-group">
-                        <label for="botbooruUsernameInput">Username</label>
-                        <input type="text" id="botbooruUsernameInput" class="glass-input" placeholder="Botbooru username" autocomplete="username">
+                        <label data-cl-i18n-text="ui.username-dc3d7e41" for="botbooruUsernameInput">Username</label>
+                        <input data-cl-i18n-placeholder="ui.botbooru-username" type="text" id="botbooruUsernameInput" class="glass-input" placeholder="Botbooru username" autocomplete="username">
                     </div>
                     <div class="form-group">
-                        <label for="botbooruPasswordInput">Password</label>
-                        <input type="password" id="botbooruPasswordInput" class="glass-input" placeholder="Password" autocomplete="current-password">
+                        <label data-cl-i18n-text="ui.password-2" for="botbooruPasswordInput">Password</label>
+                        <input data-cl-i18n-placeholder="ui.password-2" type="password" id="botbooruPasswordInput" class="glass-input" placeholder="Password" autocomplete="current-password">
                     </div>
                     <div class="browse-login-status" id="botbooruLoginStatus" style="display:none;"></div>
                 </div>
 
                 <details style="margin-top: 15px; background: rgba(255,255,255,0.03); padding: 10px; border-radius: var(--radius-lg);">
-                    <summary style="cursor: pointer; color: var(--accent);">
+                    <summary data-cl-i18n-text="ui.or-paste-a-token-manually-6dffc571" style="cursor: pointer; color: var(--accent);">
                         <i class="fa-solid fa-key"></i> Or paste a token manually
                     </summary>
                     <div style="margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--glass-border); font-size: 0.9rem; color: var(--text-secondary);">
-                        <p style="margin: 0 0 8px;">Username/password login needs the cl-helper plugin. Without it, paste the JWT from botbooru.com's local storage (key <code>access_token</code>) here:</p>
-                        <input type="password" id="botbooruManualTokenInput" class="glass-input" placeholder="Paste bearer token..." autocomplete="new-password">
-                        <button id="botbooruSaveTokenBtn" class="action-btn secondary" style="margin-top: 8px;">
+                        <p data-cl-i18n-text="ui.username-password-login-needs-the-cl-3e948801 ui.here-6c7cf92f" style="margin: 0 0 8px;">Username/password login needs the cl-helper plugin. Without it, paste the JWT from botbooru.com's local storage (key <code>access_token</code>) here:</p>
+                        <input data-cl-i18n-placeholder="ui.paste-bearer-token-04ac6b12" type="password" id="botbooruManualTokenInput" class="glass-input" placeholder="Paste bearer token..." autocomplete="new-password">
+                        <button data-cl-i18n-text="ui.save-token" id="botbooruSaveTokenBtn" class="action-btn secondary" style="margin-top: 8px;">
                             <i class="fa-solid fa-save"></i> Save Token
                         </button>
                     </div>
                 </details>
 
                 <div class="browse-login-actions">
-                    <button id="botbooruLoginBtn" class="action-btn primary">
+                    <button data-cl-i18n-text="ui.login" id="botbooruLoginBtn" class="action-btn primary">
                         <i class="fa-solid fa-right-to-bracket"></i> Login
                     </button>
-                    <button id="botbooruLogoutBtn" class="action-btn secondary" style="display:none;">
+                    <button data-cl-i18n-text="ui.clear-token" id="botbooruLogoutBtn" class="action-btn secondary" style="display:none;">
                         <i class="fa-solid fa-trash"></i> Clear Token
                     </button>
-                    <a href="${BOTBOORU_BASE}/account" target="_blank" class="action-btn secondary" title="Register on the Botbooru website">
+                    <a data-cl-i18n-title="ui.register-on-the-botbooru-website-b837b781" data-cl-i18n-text="ui.register-on-botbooru-20dd5027" href="${BOTBOORU_BASE}/account" target="_blank" class="action-btn secondary" title="Register on the Botbooru website">
                         <i class="fa-solid fa-external-link"></i> Register on Botbooru
                     </a>
                 </div>
@@ -802,22 +805,22 @@ class BotbooruBrowseView extends BrowseView {
                 <div class="browse-char-header-info">
                     <img id="botbooruCharAvatar" src="" alt="" class="browse-char-avatar">
                     <div>
-                        <h2 id="botbooruCharName">Character Name</h2>
+                        <h2 data-cl-i18n-text="ui.character-name" id="botbooruCharName">Character Name</h2>
                         <p class="browse-char-meta">
-                            <span id="botbooruCharCreatorWrap" style="display:none;">by <span id="botbooruCharCreator" class="browse-meta-identity">Writer</span> •</span>
-                            <span id="botbooruCharUploaderWrap" style="display:none;">uploaded by <span id="botbooruCharUploader" class="browse-meta-identity" data-identity-icon="fa-solid fa-user">Uploader</span>
-                            <a id="botbooruCreatorExternal" href="#" target="_blank" class="creator-external-link" title="Open uploader's Botbooru profile"><i class="fa-solid fa-external-link"></i></a> •</span>
-                            <span id="botbooruCharViews" title="Views"><i class="fa-solid fa-eye"></i> 0</span> •
-                            <span id="botbooruCharDownloads" title="Downloads"><i class="fa-solid fa-download"></i> 0</span> •
-                            <span id="botbooruCharFavoriteBtn" class="botbooru-fav-btn-inline browse-fav-toggle" title="Add to favorites on Botbooru"><i class="fa-regular fa-heart"></i> <span id="botbooruCharFavoriteCount">0</span></span>
+                            <span data-cl-i18n-text="ui.by-0d5228c8" id="botbooruCharCreatorWrap" style="display:none;">by <span data-cl-i18n-text="ui.writer-d769ea7d" id="botbooruCharCreator" class="browse-meta-identity">Writer</span> •</span>
+                            <span data-cl-i18n-text="ui.uploaded-by-ce7b7a99" id="botbooruCharUploaderWrap" style="display:none;">uploaded by <span data-cl-i18n-text="ui.uploader" id="botbooruCharUploader" class="browse-meta-identity" data-identity-icon="fa-solid fa-user">Uploader</span>
+                            <a data-cl-i18n-title="ui.open-uploader-s-botbooru-profile" id="botbooruCreatorExternal" href="#" target="_blank" class="creator-external-link" title="Open uploader's Botbooru profile"><i class="fa-solid fa-external-link"></i></a> •</span>
+                            <span data-cl-i18n-title="ui.views" id="botbooruCharViews" title="Views"><i class="fa-solid fa-eye"></i> 0</span> •
+                            <span data-cl-i18n-title="ui.downloads" id="botbooruCharDownloads" title="Downloads"><i class="fa-solid fa-download"></i> 0</span> •
+                            <span data-cl-i18n-title="ui.add-to-favorites-on-botbooru" id="botbooruCharFavoriteBtn" class="botbooru-fav-btn-inline browse-fav-toggle" title="Add to favorites on Botbooru"><i class="fa-regular fa-heart"></i> <span id="botbooruCharFavoriteCount">0</span></span>
                         </p>
                     </div>
                 </div>
                 <div class="modal-controls">
-                    <a id="botbooruOpenInBrowserBtn" href="#" target="_blank" class="action-btn secondary" title="Open on Botbooru">
+                    <a data-cl-i18n-title="ui.open-on-botbooru" data-cl-i18n-text="ui.open" id="botbooruOpenInBrowserBtn" href="#" target="_blank" class="action-btn secondary" title="Open on Botbooru">
                         <i class="fa-solid fa-external-link"></i> Open
                     </a>
-                    <button id="botbooruDownloadBtn" class="action-btn primary" title="Download to SillyTavern">
+                    <button data-cl-i18n-title="ui.download-to-sillytavern" data-cl-i18n-text="ui.import" id="botbooruDownloadBtn" class="action-btn primary" title="Download to SillyTavern">
                         <i class="fa-solid fa-download"></i> Import
                     </button>
                     <button class="close-btn" id="botbooruCharClose">&times;</button>
@@ -831,29 +834,29 @@ class BotbooruBrowseView extends BrowseView {
 
                 <div class="browse-char-meta-grid">
                     <div class="browse-char-stats">
-                        <div class="browse-stat">
+                        <div data-cl-i18n-text="ui.tokens-77a66397" class="browse-stat">
                             <i class="fa-solid fa-message"></i>
                             <span id="botbooruCharTokens">0</span> tokens
                         </div>
                         <div class="browse-stat">
                             <i class="fa-solid fa-calendar"></i>
-                            <span id="botbooruCharDate">Unknown</span>
+                            <span data-cl-i18n-text="ui.unknown" id="botbooruCharDate">Unknown</span>
                         </div>
-                        <div class="browse-stat" id="botbooruCharGreetingsStat" style="display: none;">
+                        <div data-cl-i18n-text="ui.greetings-a3661db7" class="browse-stat" id="botbooruCharGreetingsStat" style="display: none;">
                             <i class="fa-solid fa-comment-dots"></i>
                             <span id="botbooruCharGreetingsCount">0</span> greetings
                         </div>
-                        <div class="browse-stat" id="botbooruCharLorebookStat" style="display: none;">
+                        <div data-cl-i18n-text="ui.lorebook" class="browse-stat" id="botbooruCharLorebookStat" style="display: none;">
                             <i class="fa-solid fa-book"></i>
                             Lorebook
                         </div>
-                        <div class="browse-stat" id="botbooruCharForkStat" style="display: none;">
+                        <div data-cl-i18n-text="ui.fork-4348e97b" class="browse-stat" id="botbooruCharForkStat" style="display: none;">
                             <i class="fa-solid fa-code-fork"></i>
                             Fork
                         </div>
                         <div class="browse-stat" id="botbooruCharOriginStat" style="display: none;">
                             <i class="fa-solid fa-link"></i>
-                            <a id="botbooruCharOriginLink" href="#" target="_blank" rel="noopener noreferrer" title="Original source">Origin</a>
+                            <a data-cl-i18n-title="ui.original-source-1bccacb8" data-cl-i18n-text="ui.origin-0804a466" id="botbooruCharOriginLink" href="#" target="_blank" rel="noopener noreferrer" title="Original source">Origin</a>
                         </div>
                     </div>
                     <div class="browse-char-tags" id="botbooruCharTags"></div>
@@ -861,7 +864,7 @@ class BotbooruBrowseView extends BrowseView {
 
                 <!-- Creator's Notes -->
                 <div class="browse-char-section" id="botbooruCharCreatorNotesSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="botbooruCharCreatorNotes" data-label="Creator's Notes" data-icon="fa-solid fa-feather-pointed" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="ui.creator-s-notes" class="browse-section-title" data-section="botbooruCharCreatorNotes" data-label="Creator's Notes" data-icon="fa-solid fa-feather-pointed" title="Click to expand">
                         <i class="fa-solid fa-feather-pointed"></i> Creator's Notes
                     </h3>
                     <div id="botbooruCharCreatorNotes" class="scrolling-text"></div>
@@ -872,7 +875,7 @@ class BotbooruBrowseView extends BrowseView {
 
                 <!-- Description -->
                 <div class="browse-char-section" id="botbooruCharDescriptionSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="botbooruCharDescription" data-label="Description" data-icon="fa-solid fa-scroll" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="smart.field.description" class="browse-section-title" data-section="botbooruCharDescription" data-label="Description" data-icon="fa-solid fa-scroll" title="Click to expand">
                         <i class="fa-solid fa-scroll"></i> Description
                     </h3>
                     <div id="botbooruCharDescription" class="scrolling-text"></div>
@@ -880,7 +883,7 @@ class BotbooruBrowseView extends BrowseView {
 
                 <!-- Personality -->
                 <div class="browse-char-section" id="botbooruCharPersonalitySection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="botbooruCharPersonality" data-label="Personality" data-icon="fa-solid fa-brain" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="smart.field.personality" class="browse-section-title" data-section="botbooruCharPersonality" data-label="Personality" data-icon="fa-solid fa-brain" title="Click to expand">
                         <i class="fa-solid fa-brain"></i> Personality
                     </h3>
                     <div id="botbooruCharPersonality" class="scrolling-text"></div>
@@ -888,7 +891,7 @@ class BotbooruBrowseView extends BrowseView {
 
                 <!-- Scenario -->
                 <div class="browse-char-section" id="botbooruCharScenarioSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="botbooruCharScenario" data-label="Scenario" data-icon="fa-solid fa-theater-masks" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="smart.field.scenario" class="browse-section-title" data-section="botbooruCharScenario" data-label="Scenario" data-icon="fa-solid fa-theater-masks" title="Click to expand">
                         <i class="fa-solid fa-theater-masks"></i> Scenario
                     </h3>
                     <div id="botbooruCharScenario" class="scrolling-text"></div>
@@ -896,16 +899,16 @@ class BotbooruBrowseView extends BrowseView {
 
                 <!-- Example Dialogs -->
                 <div class="browse-char-section browse-section-collapsed" id="botbooruCharExamplesSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="botbooruCharExamples" data-label="Example Dialogs" data-icon="fa-solid fa-comments" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="ui.example-dialogs" class="browse-section-title" data-section="botbooruCharExamples" data-label="Example Dialogs" data-icon="fa-solid fa-comments" title="Click to expand">
                         <i class="fa-solid fa-comments"></i> Example Dialogs
-                        <span class="browse-section-inline-toggle" title="Toggle inline"><i class="fa-solid fa-chevron-down"></i></span>
+                        <span data-cl-i18n-title="ui.toggle-inline" class="browse-section-inline-toggle" title="Toggle inline"><i class="fa-solid fa-chevron-down"></i></span>
                     </h3>
                     <div id="botbooruCharExamples" class="scrolling-text"></div>
                 </div>
 
                 <!-- First Message -->
                 <div class="browse-char-section" id="botbooruCharFirstMsgSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="botbooruCharFirstMsg" data-label="First Message" data-icon="fa-solid fa-message" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="ui.first-message" class="browse-section-title" data-section="botbooruCharFirstMsg" data-label="First Message" data-icon="fa-solid fa-message" title="Click to expand">
                         <i class="fa-solid fa-message"></i> First Message
                     </h3>
                     <div id="botbooruCharFirstMsg" class="scrolling-text first-message-preview"></div>
@@ -913,7 +916,7 @@ class BotbooruBrowseView extends BrowseView {
 
                 <!-- Alternate Greetings -->
                 <div class="browse-char-section" id="botbooruCharAltGreetingsSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="browseAltGreetings" data-label="Alternate Greetings" data-icon="fa-solid fa-comments" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="ui.alternate-greetings" class="browse-section-title" data-section="browseAltGreetings" data-label="Alternate Greetings" data-icon="fa-solid fa-comments" title="Click to expand">
                         <i class="fa-solid fa-comments"></i> Alternate Greetings <span class="browse-section-count" id="botbooruCharAltGreetingsCount"></span>
                     </h3>
                     <div id="botbooruCharAltGreetings" class="browse-alt-greetings-list"></div>
@@ -921,7 +924,7 @@ class BotbooruBrowseView extends BrowseView {
 
                 <!-- Gallery (mini-gallery, max 3 images) -->
                 <div class="browse-char-section" id="botbooruCharGallerySection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="botbooruCharGalleryGrid" data-label="Gallery" data-icon="fa-solid fa-images" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="ui.gallery" class="browse-section-title" data-section="botbooruCharGalleryGrid" data-label="Gallery" data-icon="fa-solid fa-images" title="Click to expand">
                         <i class="fa-solid fa-images"></i> Gallery <span class="browse-section-count" id="botbooruCharGalleryLabel"></span>
                     </h3>
                     <div id="botbooruCharGalleryGrid" class="browse-gallery-grid"></div>
@@ -1103,7 +1106,7 @@ function initBotbooruView() {
             const newMode = btn.dataset.botbooruView;
             if (newMode === bbViewMode) return;
             if (newMode === 'following' && !getSetting('botbooruToken')) {
-                showToast('Following requires a Botbooru login', 'warning');
+                showToast(clLocaleText("ui.following-requires-a-botbooru-login-fe5305d7"), 'warning');
                 openBotbooruLoginModal();
                 return;
             }
@@ -1191,7 +1194,7 @@ function initBotbooruView() {
         document.getElementById(id)?.addEventListener('change', (e) => {
             if (id === 'botbooruFilterFavorites' && e.target.checked && !getSetting('botbooruToken')) {
                 e.target.checked = false;
-                showToast('Login required to view your Botbooru favorites', 'warning');
+                showToast(clLocaleText("ui.login-required-to-view-your-botbooru-4939f05e"), 'warning');
                 openBotbooruLoginModal();
                 return;
             }
@@ -1226,7 +1229,7 @@ function initBotbooruView() {
     on('botbooruNsfwToggle', 'click', async () => {
         if (!bbNsfwEnabled) {
             if (!getSetting('botbooruToken')) {
-                showToast('NSFW browsing requires a Botbooru login', 'warning');
+                showToast(clLocaleText("ui.nsfw-browsing-requires-a-botbooru-login-48fdbf13"), 'warning');
                 openBotbooruLoginModal();
                 return;
             }
@@ -1256,7 +1259,7 @@ function initBotbooruView() {
     on('botbooruFollowUploaderBtn', 'click', async () => {
         if (!bbUploaderFilter) return;
         if (!getSetting('botbooruToken')) {
-            showToast('Login required to follow uploaders on Botbooru', 'warning');
+            showToast(clLocaleText("ui.login-required-to-follow-uploaders-on-9513652d"), 'warning');
             openBotbooruLoginModal();
             return;
         }
@@ -1264,11 +1267,11 @@ function initBotbooruView() {
         const wantFollow = !btn?.classList.contains('following');
         const result = await setBotbooruFollow(bbUploaderFilter.id, wantFollow);
         if (result === null) {
-            showToast('Failed to update follow state', 'error');
+            showToast(clLocaleText("ui.failed-to-update-follow-state-e4b73c87"), 'error');
             return;
         }
         bbFollowedUsers = null;
-        showToast(result ? `Now following ${bbUploaderFilter.name}!` : `Unfollowed ${bbUploaderFilter.name}`, result ? 'success' : 'info');
+        showToast(result ? clLocaleText("ui.now-following-4485e2c3", { p0: (bbUploaderFilter.name) }) : clLocaleText("ui.unfollowed-c5acf82c", { p0: (bbUploaderFilter.name) }), result ? 'success' : 'info');
         updateBannerFollowState();
     });
 
@@ -1370,7 +1373,7 @@ async function loginToBotbooru() {
 
     const loginBtn = document.getElementById('botbooruLoginBtn');
     const originalHtml = loginBtn?.innerHTML;
-    if (loginBtn) { loginBtn.disabled = true; loginBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Logging in...'; }
+    if (loginBtn) { loginBtn.disabled = true; loginBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.logging-in-fdc871a3", []) + ""); }
 
     try {
         const resp = await apiRequest(`${CL_HELPER_PLUGIN_BASE}/botbooru-login`, 'POST', { username, password });
@@ -1398,7 +1401,7 @@ async function loginToBotbooru() {
         }).catch(() => {});
         const pwInput = document.getElementById('botbooruPasswordInput');
         if (pwInput) pwInput.value = '';
-        showToast('Logged in to Botbooru!', 'success');
+        showToast(clLocaleText("ui.logged-in-to-botbooru-0071b127"), 'success');
         hideModal('botbooruLoginModal');
     } catch (e) {
         setBotbooruLoginStatus(`Login failed: ${e.message}`, true);
@@ -1412,7 +1415,7 @@ async function saveBotbooruManualToken() {
     // DevTools header copies arrive as "Bearer eyJ..."; strip the scheme
     const token = input?.value?.trim().replace(/^bearer\s+/i, '');
     if (!token) {
-        showToast('Paste a token first', 'warning');
+        showToast(clLocaleText("ui.paste-a-token-first-426c2479"), 'warning');
         return;
     }
     setSettings({ botbooruToken: token, botbooruNsfwAccountSynced: false, botbooruUseTagWeights: false });
@@ -1423,13 +1426,13 @@ async function saveBotbooruManualToken() {
     const me = await fetchBotbooruMe();
     if (me?.username) {
         if (typeof me.use_tag_weights === 'boolean') setSetting('botbooruUseTagWeights', me.use_tag_weights);
-        showToast(`Token saved, logged in as ${me.username}`, 'success');
+        showToast(clLocaleText("ui.token-saved-logged-in-as-9b3eef6f", { p0: (me.username) }), 'success');
         if (input) input.value = '';
         hideModal('botbooruLoginModal');
     } else {
         setSetting('botbooruToken', null);
         updateAuthButtonState();
-        showToast('Token did not validate against /auth/me', 'error');
+        showToast(clLocaleText("ui.token-did-not-validate-against-auth-2f199054"), 'error');
     }
 }
 
@@ -1460,7 +1463,7 @@ function clearBotbooruToken() {
     if (logoutBtn) logoutBtn.style.display = 'none';
     setBotbooruLoginStatus('', false);
     updateAuthButtonState();
-    showToast('Botbooru token cleared', 'info');
+    showToast(clLocaleText("ui.botbooru-token-cleared-f8010979"), 'info');
 }
 
 /**
@@ -1483,7 +1486,7 @@ async function ensureNsfwAccountFlags() {
         setSetting('botbooruNsfwAccountSynced', true);
         return true;
     }
-    showToast('Could not update the Botbooru account content switches (token may have expired)', 'error');
+    showToast(clLocaleText("ui.could-not-update-the-botbooru-account-bf7acbed"), 'error');
     return false;
 }
 
@@ -1505,12 +1508,12 @@ function updateNsfwToggleState() {
     if (!btn) return;
     if (bbNsfwEnabled) {
         btn.classList.add('active');
-        btn.innerHTML = '<i class="fa-solid fa-fire"></i> <span>NSFW On</span>';
-        btn.title = 'NSFW content enabled - click to show SFW only';
+        btn.innerHTML = '<i class="fa-solid fa-fire"></i> <span data-cl-i18n-text="ui.nsfw-on">NSFW On</span>';
+        btn.title = clLocaleText("ui.nsfw-content-enabled-click-to-show-db9465a4");
     } else {
         btn.classList.remove('active');
-        btn.innerHTML = '<i class="fa-solid fa-shield-halved"></i> <span>SFW Only</span>';
-        btn.title = 'Showing SFW only - click to include NSFW (requires login)';
+        btn.innerHTML = '<i class="fa-solid fa-shield-halved"></i> <span data-cl-i18n-text="ui.sfw-only">SFW Only</span>';
+        btn.title = clLocaleText("ui.showing-sfw-only-click-to-include-nsfw");
     }
 }
 
@@ -1664,7 +1667,7 @@ function renderBotbooruTagsList(filter = '') {
     if (!container) return;
 
     if (!bbTagsLoaded) {
-        container.innerHTML = '<div class="browse-tags-loading"><i class="fa-solid fa-spinner fa-spin"></i> Loading tags...</div>';
+        container.innerHTML = '<div data-cl-i18n-text="ui.loading-tags" class="browse-tags-loading"><i class="fa-solid fa-spinner fa-spin"></i> Loading tags...</div>';
         // Only kick the re-render when this call started the load; concurrent
         // callers share the promise and the initiator repaints for everyone
         const alreadyLoading = !!bbTagsEnsurePromise;
@@ -1674,7 +1677,7 @@ function renderBotbooruTagsList(filter = '') {
     }
 
     if (bbAllTags.length === 0) {
-        container.innerHTML = '<div class="browse-tags-empty">No tags available</div>';
+        container.innerHTML = '<div data-cl-i18n-text="ui.no-tags-available" class="browse-tags-empty">No tags available</div>';
         return;
     }
 
@@ -1686,7 +1689,7 @@ function renderBotbooruTagsList(filter = '') {
     const limited = source.slice(0, 200);
 
     if (limited.length === 0) {
-        container.innerHTML = '<div class="browse-tags-empty">No matching tags</div>';
+        container.innerHTML = '<div data-cl-i18n-text="ui.no-matching-tags" class="browse-tags-empty">No matching tags</div>';
         return;
     }
 
@@ -1747,7 +1750,7 @@ function renderBotbooruTagsList(filter = '') {
                 const entry = map.get(lower);
                 if (tagWeightIsBoost(entry)) {
                     const ok = await deleteBotbooruTagWeight(entry.id);
-                    if (!ok) { showToast('Failed to remove tag weight', 'error'); return; }
+                    if (!ok) { showToast(clLocaleText("ui.failed-to-remove-tag-weight"), 'error'); return; }
                     map.delete(lower);
                     setStar(false, `Add tag weight (+${BB_STAR_WEIGHT}); fine-tune in Settings`);
                 } else {
@@ -1760,7 +1763,7 @@ function renderBotbooruTagsList(filter = '') {
                         always_follow: false,
                         always_block: false,
                     });
-                    if (!created) { showToast('Failed to add tag weight', 'error'); return; }
+                    if (!created) { showToast(clLocaleText("ui.failed-to-add-tag-weight-32098cd6"), 'error'); return; }
                     map.set(lower, created);
                     setStar(true, `Remove tag weight (+${created.weight})`);
                 }
@@ -1770,12 +1773,12 @@ function renderBotbooruTagsList(filter = '') {
                 const entry = map.get(lower);
                 if (entry) {
                     const ok = await removeBotbooruFollowedTag(entry.id);
-                    if (!ok) { showToast('Failed to remove favorite tag', 'error'); return; }
+                    if (!ok) { showToast(clLocaleText("ui.failed-to-remove-favorite-tag"), 'error'); return; }
                     map.delete(lower);
                     setStar(false, 'Add to favorite tags (curated boost)');
                 } else {
                     const created = await addBotbooruFollowedTag(tagName, starBtn.dataset.category || 'General');
-                    if (!created) { showToast('Failed to add favorite tag', 'error'); return; }
+                    if (!created) { showToast(clLocaleText("ui.failed-to-add-favorite-tag-779b0f12"), 'error'); return; }
                     map.set(lower, created);
                     setStar(true, 'Remove from favorite tags (curated boost)');
                 }
@@ -1815,7 +1818,7 @@ function updateTagsButtonState() {
     if (!btn || !label) return;
     const count = bbTagFilters.size;
     btn.classList.toggle('has-filters', count > 0);
-    label.textContent = count > 0 ? `Tags (${count})` : 'Tags';
+    label.textContent = count > 0 ? clLocaleText("ui.tags-dd0dc0b8", { p0: (count) }) : clLocaleText("ui.tags");
 }
 
 function updateBotbooruFeaturesButton() {
@@ -1824,7 +1827,7 @@ function updateBotbooruFeaturesButton() {
     const count = [bbCuratedFreshOnly, bbFilterFavorites, bbFilterHideOwned, bbFilterHidePossible, bbHideAi].filter(Boolean).length;
     btn.classList.toggle('has-filters', count > 0);
     const span = btn.querySelector('span');
-    if (span) span.textContent = count > 0 ? `Features (${count})` : 'Features';
+    if (span) span.textContent = count > 0 ? clLocaleText("ui.features-a644e97c", { p0: (count) }) : clLocaleText("ui.features");
 }
 
 // ========================================
@@ -1862,7 +1865,7 @@ async function performBotbooruUploaderSearch() {
     const input = document.getElementById('botbooruUploaderSearchInput');
     const query = input?.value.trim() || '';
     if (!query) {
-        showToast('Enter an uploader profile URL or numeric id', 'warning');
+        showToast(clLocaleText("ui.enter-an-uploader-profile-url-or-592c8c6a"), 'warning');
         return;
     }
 
@@ -1881,7 +1884,7 @@ async function performBotbooruUploaderSearch() {
             if (hit) id = String(hit.id);
         }
         if (!id) {
-            showToast('Botbooru has no uploader name search; paste a profile URL or numeric id', 'info');
+            showToast(clLocaleText("ui.botbooru-has-no-uploader-name-search-6edd3c72"), 'info');
             return;
         }
     }
@@ -1916,8 +1919,8 @@ async function updateBannerFollowState() {
     const btn = document.getElementById('botbooruFollowUploaderBtn');
     if (!btn || !bbUploaderFilter) return;
     if (!getSetting('botbooruToken')) {
-        btn.innerHTML = '<i class="fa-solid fa-user-plus"></i> <span>Follow</span>';
-        btn.title = 'Login required to follow uploaders';
+        btn.innerHTML = '<i class="fa-solid fa-user-plus"></i> <span data-cl-i18n-text="ui.follow">Follow</span>';
+        btn.title = clLocaleText("ui.login-required-to-follow-uploaders-907284a6");
         btn.classList.remove('following');
         return;
     }
@@ -1935,9 +1938,9 @@ async function updateBannerFollowState() {
         following = (users || []).some(u => String(u.id) === bbUploaderFilter.id);
     }
     btn.innerHTML = following
-        ? '<i class="fa-solid fa-user-check"></i> <span>Following</span>'
-        : '<i class="fa-solid fa-user-plus"></i> <span>Follow</span>';
-    btn.title = following ? 'Unfollow this uploader' : 'Follow this uploader on Botbooru';
+        ? '<i class="fa-solid fa-user-check"></i> <span data-cl-i18n-text="ui.following">Following</span>'
+        : '<i class="fa-solid fa-user-plus"></i> <span data-cl-i18n-text="ui.follow">Follow</span>';
+    btn.title = following ? clLocaleText("ui.unfollow-this-uploader-f1fef618") : clLocaleText("ui.follow-this-uploader-on-botbooru");
     btn.classList.toggle('following', following);
 }
 
@@ -1994,7 +1997,7 @@ async function loadBotbooruPosts(reset = false, append = false) {
     bbIsLoading = true;
     if (loadMoreBtn) {
         loadMoreBtn.disabled = true;
-        loadMoreBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Loading...';
+        loadMoreBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.loading", []) + "");
     }
 
     try {
@@ -2154,19 +2157,19 @@ async function loadBotbooruPosts(reset = false, append = false) {
             renderBrowseError(grid, {
                 provider: 'botbooru',
                 error: e,
-                title: 'Failed to load Botbooru',
+                title: clLocaleText("ui.failed-to-load-botbooru-8a2c43d4"),
                 flags: { token: !!getSetting('botbooruToken'), nsfw: bbNsfwEnabled },
                 retry: () => loadBotbooruPosts(true),
             });
         } else {
-            showToast('Failed to load more: ' + e.message, 'error');
+            showToast((clLocaleText("ui.failed-to-load-more-cceef44a") + " ") + e.message, 'error');
         }
     } finally {
         if (thisToken === bbLoadToken) {
             bbIsLoading = false;
             if (loadMoreBtn) {
                 loadMoreBtn.disabled = false;
-                loadMoreBtn.innerHTML = '<i class="fa-solid fa-plus"></i> Load More';
+                loadMoreBtn.innerHTML = ("<i class=\"fa-solid fa-plus\"></i>" + " " + clLocaleMarkup("ui.load-more", []) + "");
             }
         }
     }
@@ -2195,7 +2198,7 @@ function renderBotbooruGrid(appendOnly = false) {
         grid.innerHTML = `
             <div class="browse-empty">
                 <i class="fa-solid fa-search"></i>
-                <h3>No Characters Found</h3>
+                <h3 data-cl-i18n-text="ui.no-characters-found">No Characters Found</h3>
                 <p>${message}</p>
             </div>
         `;
@@ -2364,8 +2367,8 @@ async function loadBotbooruTimeline(reset = false) {
         grid.innerHTML = `
             <div class="browse-empty">
                 <i class="fa-solid fa-key"></i>
-                <h3>Login Required</h3>
-                <p>Following needs a Botbooru account. Use the key button to log in.</p>
+                <h3 data-cl-i18n-text="ui.login-required">Login Required</h3>
+                <p data-cl-i18n-text="ui.following-needs-a-botbooru-account-use-45193b4c">Following needs a Botbooru account. Use the key button to log in.</p>
             </div>`;
         return;
     }
@@ -2380,7 +2383,7 @@ async function loadBotbooruTimeline(reset = false) {
     const loadMoreBtn = document.getElementById('botbooruTimelineLoadMoreBtn');
     if (loadMoreBtn) {
         loadMoreBtn.disabled = true;
-        loadMoreBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Loading...';
+        loadMoreBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.loading", []) + "");
     }
 
     try {
@@ -2391,8 +2394,8 @@ async function loadBotbooruTimeline(reset = false) {
             grid.innerHTML = `
                 <div class="browse-empty">
                     <i class="fa-solid fa-user-group"></i>
-                    <h3>No Followed Uploaders</h3>
-                    <p>Follow uploaders from their uploads view, or add them by profile URL in the Manage panel.</p>
+                    <h3 data-cl-i18n-text="ui.no-followed-uploaders">No Followed Uploaders</h3>
+                    <p data-cl-i18n-text="ui.follow-uploaders-from-their-uploads-view-2dcd9999">Follow uploaders from their uploads view, or add them by profile URL in the Manage panel.</p>
                 </div>`;
             bbTimelineHasMore = false;
             botbooruBrowseView.updateLoadMoreVisibility('botbooruTimelineLoadMore', false, false);
@@ -2435,7 +2438,7 @@ async function loadBotbooruTimeline(reset = false) {
         renderBrowseError(grid, {
             provider: 'botbooru',
             error: e,
-            title: 'Failed to load the timeline',
+            title: clLocaleText("ui.failed-to-load-the-timeline-66936617"),
             view: 'timeline',
             flags: { token: !!getSetting('botbooruToken') },
         });
@@ -2444,7 +2447,7 @@ async function loadBotbooruTimeline(reset = false) {
             bbTimelineLoading = false;
             if (loadMoreBtn) {
                 loadMoreBtn.disabled = false;
-                loadMoreBtn.innerHTML = '<i class="fa-solid fa-plus"></i> Load More';
+                loadMoreBtn.innerHTML = ("<i class=\"fa-solid fa-plus\"></i>" + " " + clLocaleMarkup("ui.load-more", []) + "");
             }
         }
     }
@@ -2494,8 +2497,8 @@ function renderBotbooruTimeline() {
         grid.innerHTML = `
             <div class="browse-empty">
                 <i class="fa-solid fa-clock"></i>
-                <h3>Nothing Here Yet</h3>
-                <p>Your followed uploaders have no visible uploads (excluded tags and content gating apply).</p>
+                <h3 data-cl-i18n-text="ui.nothing-here-yet">Nothing Here Yet</h3>
+                <p data-cl-i18n-text="ui.your-followed-uploaders-have-no-visible-2e1ae492">Your followed uploaders have no visible uploads (excluded tags and content gating apply).</p>
             </div>`;
         return;
     }
@@ -2602,15 +2605,15 @@ function createBotbooruCard(post) {
 
     const badges = [];
     if (inLibrary) {
-        badges.push('<span class="browse-feature-badge in-library" title="In Your Library"><i class="fa-solid fa-check"></i></span>');
+        badges.push('<span data-cl-i18n-title="ui.in-your-library" class="browse-feature-badge in-library" title="In Your Library"><i class="fa-solid fa-check"></i></span>');
     } else if (possibleMatch) {
         badges.push(`<span class="browse-feature-badge possible-library pl-${possibleTier.tier}" title="${possibleTier.tooltip}"><i class="fa-solid fa-check"></i></span>`);
     }
     if (post.is_fork) {
-        badges.push('<span class="browse-feature-badge" title="Fork of another card"><i class="fa-solid fa-code-fork"></i></span>');
+        badges.push("<span data-cl-i18n-title=\"ui.fork-of-another-card-55f092a0\" class=\"browse-feature-badge\" title=\"Fork of another card\"><i class=\"fa-solid fa-code-fork\"></i></span>");
     }
     if (post.card_is_animated) {
-        badges.push('<span class="browse-feature-badge" title="Animated card"><i class="fa-solid fa-film"></i></span>');
+        badges.push("<span data-cl-i18n-title=\"ui.animated-card-dff3dcda\" class=\"browse-feature-badge\" title=\"Animated card\"><i class=\"fa-solid fa-film\"></i></span>");
     }
 
     const createdDate = post.created_at ? new Date(post.created_at).toLocaleDateString() : '';
@@ -2622,13 +2625,13 @@ function createBotbooruCard(post) {
         <div class="${cardClass}" data-post-id="${escapeHtml(id)}" data-bookmark-author="${escapeHtml(String(creatorName || post.uploader_name || ''))}" ${tooltip ? `title="${tooltip}"` : ''}>
             <div class="browse-card-image">
                 <img data-src="${escapeHtml(avatarUrl)}" src="${IMG_PLACEHOLDER}" alt="${escapeHtml(name)}" decoding="async" fetchpriority="low">
-                ${isNsfl ? '<span class="browse-nsfw-badge botbooru-nsfl-badge">NSFL</span>' : isNsfw ? '<span class="browse-nsfw-badge">NSFW</span>' : ''}
+                ${isNsfl ? '<span class="browse-nsfw-badge botbooru-nsfl-badge">NSFL</span>' : isNsfw ? '<span data-cl-i18n-text="ui.nsfw" class="browse-nsfw-badge">NSFW</span>' : ''}
                 ${badges.length > 0 ? `<div class="browse-feature-badges">${badges.join('')}</div>` : ''}
             </div>
             <div class="browse-card-body">
                 <div class="browse-card-name">
                     <span class="botbooru-card-name-text">${escapeHtml(name)}</span>
-                    ${uploaderId ? `<span class="botbooru-uploader-btn" data-uploader-id="${escapeHtml(uploaderId)}" title="Show this uploader's cards"><i class="fa-solid fa-user"></i></span>` : ''}
+                    ${uploaderId ? `<span data-cl-i18n-title="ui.show-this-uploader-s-cards-35d1c5a4" class="botbooru-uploader-btn" data-uploader-id="${escapeHtml(uploaderId)}" title="Show this uploader's cards"><i class="fa-solid fa-user"></i></span>` : ''}
                 </div>
                 ${(writerTag || bodyUploaderId) ? `<span class="browse-card-creator-link"${writerTag ? ` data-writer="${escapeHtml(writerTag)}" title="Search this writer's cards"` : ''}${bodyUploaderId ? ` data-uploader-id="${escapeHtml(bodyUploaderId)}" title="Show this uploader's cards"` : ''}>${escapeHtml(creatorName)}</span>` : ''}
                 <div class="browse-card-tags">
@@ -2636,9 +2639,9 @@ function createBotbooruCard(post) {
                 </div>
             </div>
             <div class="browse-card-footer">
-                <span class="browse-card-stat" title="Tokens"><i class="fa-solid fa-coins"></i> ${formatNumber(post.token_count || 0)}</span>
-                <span class="browse-card-stat" title="Downloads"><i class="fa-solid fa-download"></i> ${formatNumber(post.downloads || 0)}</span>
-                <span class="browse-card-stat" title="Favorites"><i class="fa-solid fa-heart"></i> ${formatNumber(post.favorite_count || 0)}</span>
+                <span data-cl-i18n-title="ui.tokens-726934ea" class="browse-card-stat" title="Tokens"><i class="fa-solid fa-coins"></i> ${formatNumber(post.token_count || 0)}</span>
+                <span data-cl-i18n-title="ui.downloads" class="browse-card-stat" title="Downloads"><i class="fa-solid fa-download"></i> ${formatNumber(post.downloads || 0)}</span>
+                <span data-cl-i18n-title="ui.favorites" class="browse-card-stat" title="Favorites"><i class="fa-solid fa-heart"></i> ${formatNumber(post.favorite_count || 0)}</span>
                 ${dateInfo}
             </div>
         </div>
@@ -2832,7 +2835,7 @@ async function openBotbooruCharPreview(post, { discovery = false } = {}) {
     requestAnimationFrame(() => applyBotbooruTagsClamp(tagsEl));
 
     tokensEl.textContent = formatNumber(post.token_count || 0);
-    dateEl.textContent = post.created_at ? new Date(post.created_at).toLocaleDateString() : 'Unknown';
+    dateEl.textContent = post.created_at ? new Date(post.created_at).toLocaleDateString() : clLocaleText("ui.unknown");
     if (forkStat) forkStat.style.display = post.is_fork ? 'flex' : 'none';
     if (lorebookStat) lorebookStat.style.display = 'none';
     if (greetingsStat) greetingsStat.style.display = 'none';
@@ -2867,15 +2870,15 @@ async function openBotbooruCharPreview(post, { discovery = false } = {}) {
     const downloadBtn = document.getElementById('botbooruDownloadBtn');
     if (downloadBtn) {
         if (inLibrary) {
-            downloadBtn.innerHTML = '<i class="fa-solid fa-check"></i> In Library';
+            downloadBtn.innerHTML = ("<i class=\"fa-solid fa-check\"></i>" + " " + clLocaleMarkup("ui.in-library-c6672811", []) + "");
             downloadBtn.classList.add('secondary');
             downloadBtn.classList.remove('primary', 'warning');
         } else if (possibleMatch) {
-            downloadBtn.innerHTML = '<i class="fa-solid fa-download"></i> Import (Possible Match)';
+            downloadBtn.innerHTML = ("<i class=\"fa-solid fa-download\"></i>" + " " + clLocaleMarkup("ui.import-possible-match-6c8c9a87", []) + "");
             downloadBtn.classList.add('warning');
             downloadBtn.classList.remove('primary', 'secondary');
         } else {
-            downloadBtn.innerHTML = '<i class="fa-solid fa-download"></i> Import';
+            downloadBtn.innerHTML = ("<i class=\"fa-solid fa-download\"></i>" + " " + clLocaleMarkup("ui.import", []) + "");
             downloadBtn.classList.add('primary');
             downloadBtn.classList.remove('secondary', 'warning');
         }
@@ -2953,7 +2956,7 @@ async function openBotbooruCharPreview(post, { discovery = false } = {}) {
         examplesSection.style.display = 'none';
         firstMsgSection.style.display = 'none';
         if (defLoading) {
-            defLoading.innerHTML = '<em style="color: var(--text-secondary, #888)">Could not load the full card. It can still be imported.</em>';
+            defLoading.innerHTML = "<em data-cl-i18n-text=\"ui.could-not-load-the-full-card-fd0735fd\" style=\"color: var(--text-secondary, #888)\">Could not load the full card. It can still be imported.</em>";
             defLoading.style.display = 'block';
         }
         return;
@@ -2971,7 +2974,7 @@ async function openBotbooruCharPreview(post, { discovery = false } = {}) {
         const creatorEl = document.getElementById('botbooruCharCreator');
         if (creatorEl) {
             creatorEl.textContent = writerTag;
-            creatorEl.title = "Search this writer's cards";
+            creatorEl.title = clLocaleText("ui.search-this-writer-s-cards-acac59fb");
             creatorEl.style.cursor = 'pointer';
             creatorEl.onclick = () => {
                 closeBotbooruCharPreview();
@@ -2984,7 +2987,7 @@ async function openBotbooruCharPreview(post, { discovery = false } = {}) {
         const uploaderEl = document.getElementById('botbooruCharUploader');
         if (uploaderEl) {
             uploaderEl.textContent = d.uploader_name;
-            uploaderEl.title = "Show this uploader's cards";
+            uploaderEl.title = clLocaleText("ui.show-this-uploader-s-cards-35d1c5a4");
             uploaderEl.style.cursor = 'pointer';
             uploaderEl.onclick = () => {
                 closeBotbooruCharPreview();
@@ -3008,7 +3011,7 @@ async function openBotbooruCharPreview(post, { discovery = false } = {}) {
     if (originStat && (d.origin || d.sauce)) {
         const originLink = document.getElementById('botbooruCharOriginLink');
         if (originLink) {
-            originLink.textContent = d.origin ? `Origin: ${d.origin}` : 'Origin';
+            originLink.textContent = d.origin ? clLocaleText("ui.origin-b3fcc182", { p0: (d.origin) }) : clLocaleText("ui.origin-0804a466");
             if (typeof d.sauce === 'string' && /^https?:\/\//i.test(d.sauce)) {
                 originLink.href = d.sauce;
                 originLink.style.pointerEvents = '';
@@ -3049,7 +3052,7 @@ async function openBotbooruCharPreview(post, { discovery = false } = {}) {
         const galleryLabel = document.getElementById('botbooruCharGalleryLabel');
         if (galleryLabel) galleryLabel.textContent = `(${galleryImages.length})`;
         galleryGrid.innerHTML = galleryImages.map(img =>
-            `<div class="browse-gallery-cell"><img class="browse-gallery-thumb" src="${escapeHtml(BOTBOORU_BASE + img.preview_url)}" data-full="${escapeHtml(BOTBOORU_BASE + (img.main_view_url || img.preview_url))}" alt="Gallery image" title="Gallery image" loading="lazy" onload="this.parentElement.classList.add('loaded')" onerror="this.parentElement.classList.add('load-failed')"></div>`
+            `<div class="browse-gallery-cell"><img data-cl-i18n-alt="ui.gallery-image-ad79a321" data-cl-i18n-title="ui.gallery-image-ad79a321" class="browse-gallery-thumb" src="${escapeHtml(BOTBOORU_BASE + img.preview_url)}" data-full="${escapeHtml(BOTBOORU_BASE + (img.main_view_url || img.preview_url))}" alt="Gallery image" title="Gallery image" loading="lazy" onload="this.parentElement.classList.add('loaded')" onerror="this.parentElement.classList.add('load-failed')"></div>`
         ).join('');
     }
 
@@ -3127,15 +3130,15 @@ async function updateBotbooruFavoriteButton(post) {
     btn.querySelector('i').className = 'fa-regular fa-heart';
 
     if (!getSetting('botbooruToken')) {
-        btn.title = 'Login to Botbooru to add favorites';
+        btn.title = clLocaleText("ui.login-to-botbooru-to-add-favorites-e8d2f82a");
         return;
     }
-    btn.title = 'Add to favorites on Botbooru';
+    btn.title = clLocaleText("ui.add-to-favorites-on-botbooru");
 
     const applyFavorited = () => {
         btn.classList.add('favorited');
         btn.querySelector('i').className = 'fa-solid fa-heart';
-        btn.title = 'Remove from favorites on Botbooru';
+        btn.title = clLocaleText("ui.remove-from-favorites-on-botbooru-ea8c9660");
     };
 
     if (post._isFavorited === true) { applyFavorited(); return; }
@@ -3158,7 +3161,7 @@ async function toggleBotbooruCharFavorite() {
     const post = bbSelectedPost;
     if (!post) return;
     if (!getSetting('botbooruToken')) {
-        showToast('Login to Botbooru to add favorites', 'info');
+        showToast(clLocaleText("ui.login-to-botbooru-to-add-favorites-e8d2f82a"), 'info');
         openBotbooruLoginModal();
         return;
     }
@@ -3170,7 +3173,7 @@ async function toggleBotbooruCharFavorite() {
     const data = await toggleBotbooruFavorite(post.id);
     if (!data) {
         btn.classList.remove('loading');
-        showToast('Failed to update favorite', 'error');
+        showToast(clLocaleText("ui.failed-to-update-favorite-650ad39c"), 'error');
         return;
     }
 
@@ -3182,10 +3185,10 @@ async function toggleBotbooruCharFavorite() {
     btn.classList.remove('loading');
     btn.classList.toggle('favorited', data.favorited);
     btn.querySelector('i').className = data.favorited ? 'fa-solid fa-heart' : 'fa-regular fa-heart';
-    btn.title = data.favorited ? 'Remove from favorites on Botbooru' : 'Add to favorites on Botbooru';
+    btn.title = data.favorited ? clLocaleText("ui.remove-from-favorites-on-botbooru-ea8c9660") : clLocaleText("ui.add-to-favorites-on-botbooru");
     const countEl = document.getElementById('botbooruCharFavoriteCount');
     if (countEl) countEl.textContent = formatNumber(data.count || 0);
-    showToast(data.favorited ? 'Added to Botbooru favorites!' : 'Removed from Botbooru favorites', data.favorited ? 'success' : 'info');
+    showToast(data.favorited ? clLocaleText("ui.added-to-botbooru-favorites-1c42e535") : clLocaleText("ui.removed-from-botbooru-favorites-bf077e5a"), data.favorited ? 'success' : 'info');
 }
 
 // ========================================
@@ -3200,7 +3203,7 @@ async function downloadBotbooruCharacter() {
 
     const downloadBtn = document.getElementById('botbooruDownloadBtn');
     const originalHtml = downloadBtn.innerHTML;
-    downloadBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Checking...';
+    downloadBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.checking", []) + "");
     downloadBtn.disabled = true;
 
     try {
@@ -3211,7 +3214,7 @@ async function downloadBotbooruCharacter() {
         if (!await reviewOnlineImport(botbooruSmartCard(post, detail))) return;
         // === END DUPLICATE CHECK ===
 
-        downloadBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Downloading...';
+        downloadBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.downloading-a1dc6a6c", []) + "");
 
         const provider = CoreAPI.getProvider('botbooru');
         if (!provider?.importCharacter) throw new Error('Botbooru provider not available');
@@ -3229,7 +3232,7 @@ async function downloadBotbooruCharacter() {
             view.buildLocalLibraryLookup();
             view.refreshInLibraryBadges();
             if (bbSelectedPost === post) closeBotbooruCharPreview();
-            showToast(`Updated "${result.characterName}" in place`, 'success');
+            showToast(clLocaleText("ui.updated-in-place-6c737cd1", { p0: (result.characterName) }), 'success');
             return;
         }
         const mediaUrls = result.embeddedMediaUrls || [];
@@ -3273,7 +3276,7 @@ async function downloadBotbooruCharacter() {
     } catch (e) {
         if (!controller.signal.aborted) {
             console.error('[BotbooruDownload] Download error:', e);
-            showToast('Import failed: ' + e.message, 'error');
+            showToast((clLocaleText("ui.import-failed-81669373") + " ") + e.message, 'error');
         }
     } finally {
         if (!bbPreviewImport || bbPreviewImport === controller) {

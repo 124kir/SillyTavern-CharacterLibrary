@@ -1,3 +1,6 @@
+import { markupText as clLocaleMarkup } from './i18n.js';
+import { t as clLocaleText } from './i18n.js';
+import { t as clText } from './i18n.js';
 import * as CoreAPI from './core-api.js';
 // Chat messages are third-party content (a card's first_mes / AI output can carry crafted HTML), so
 // preview rendering goes through the same safePurify gate + config as the browse views, never raw.
@@ -112,7 +115,7 @@ async function fetchCharacterChats(char) {
         });
 
         if (!response.ok) {
-            chatsList.innerHTML = '<div class="no-chats"><i class="fa-solid fa-exclamation-circle"></i><p>Failed to load chats</p></div>';
+            chatsList.innerHTML = "<div class=\"no-chats\"><i class=\"fa-solid fa-exclamation-circle\"></i><p data-cl-i18n-text=\"ui.failed-to-load-chats-f4918a17\">Failed to load chats</p></div>";
             return;
         }
 
@@ -121,9 +124,9 @@ async function fetchCharacterChats(char) {
         if (chats.error || !chats.length) {
             CoreAPI.renderEmptyState(chatsList, {
                 icon: 'fa-solid fa-comments',
-                title: 'No chats yet',
-                hint: `Start your first conversation with ${char.name || 'this character'}.`,
-                actionLabel: 'Start a chat',
+                title: clLocaleText("ui.no-chats-yet-c9632e5d"),
+                hint: clLocaleText("ui.start-your-first-conversation-with-4fcfb889", { p0: char.name || clLocaleText("ui.this-character-13d3e2ec") }),
+                actionLabel: clLocaleText("ui.start-a-chat-a2200766"),
                 actionIcon: 'fa-solid fa-comment-dots',
                 onAction: () => createNewChat(char),
             });
@@ -154,7 +157,7 @@ async function fetchCharacterChats(char) {
             const chatName = chat.file_name.replace('.jsonl', '');
             const boundWorld = getChatBoundWorld(chat);
             const lorePill = boundWorld
-                ? `<span class="chat-lore-pill" title="Lorebook bound to this chat: ${CoreAPI.escapeHtml(boundWorld)}"><i class="fa-solid fa-book-atlas"></i> ${CoreAPI.escapeHtml(boundWorld)}</span>`
+                ? `<span class="chat-lore-pill" title="${clLocaleMarkup("ui.lorebook-bound-to-this-chat-e19051cf", [(CoreAPI.escapeHtml(boundWorld))])}"><i class="fa-solid fa-book-atlas"></i> ${CoreAPI.escapeHtml(boundWorld)}</span>`
                 : '';
 
             return `
@@ -166,23 +169,23 @@ async function fetchCharacterChats(char) {
                         <div class="chat-item-name">${CoreAPI.escapeHtml(chatName)}</div>
                         <div class="chat-item-meta">
                             <span><i class="fa-solid fa-calendar"></i> ${lastDate}</span>
-                            <span><i class="fa-solid fa-comment"></i> ${messageCount} messages</span>
-                            ${isActive ? '<span style="color: var(--accent);"><i class="fa-solid fa-check-circle"></i> Current</span>' : ''}
+                            <span><i class="fa-solid fa-comment"></i> ${clLocaleMarkup("ui.messages-e858a14c", [(messageCount)])}</span>
+                            ${isActive ? "<span data-cl-i18n-text=\"ui.current-e5c23f85\" style=\"color: var(--accent);\"><i class=\"fa-solid fa-check-circle\"></i> Current</span>" : ''}
                             ${lorePill}
                         </div>
                     </div>
-                    <button class="chat-item-kebab" aria-label="Chat actions" title="Actions"><i class="fa-solid fa-ellipsis-vertical"></i></button>
+                    <button data-cl-i18n-aria-label="ui.chat-actions-a096468a" data-cl-i18n-title="ui.actions-b1f4d2df" class="chat-item-kebab" aria-label="Chat actions" title="Actions"><i class="fa-solid fa-ellipsis-vertical"></i></button>
                     <div class="chat-item-actions">
-                        <button class="chat-action-btn" title="${boundWorld ? 'Change bound lorebook' : 'Bind a lorebook to this chat'}" data-action="lore"><i class="fa-solid fa-book-atlas"></i></button>
-                        <button class="chat-action-btn" title="Open chat" data-action="open"><i class="fa-solid fa-arrow-right"></i></button>
-                        <button class="chat-action-btn danger" title="Delete chat" data-action="delete"><i class="fa-solid fa-trash"></i></button>
+                        <button class="chat-action-btn" title="${boundWorld ? clLocaleMarkup("ui.change-bound-lorebook-17e4dade", []) : clLocaleMarkup("ui.bind-a-lorebook-to-this-chat-35e470d8", [])}" data-action="lore"><i class="fa-solid fa-book-atlas"></i></button>
+                        <button data-cl-i18n-title="ui.open-chat-4fee15fb" class="chat-action-btn" title="Open chat" data-action="open"><i class="fa-solid fa-arrow-right"></i></button>
+                        <button data-cl-i18n-title="ui.delete-chat-fd31e7bd" class="chat-action-btn danger" title="Delete chat" data-action="delete"><i class="fa-solid fa-trash"></i></button>
                     </div>
                 </div>
             `;
         }).join('');
 
     } catch (e) {
-        chatsList.innerHTML = `<div class="no-chats"><i class="fa-solid fa-exclamation-triangle"></i><p>Error: ${CoreAPI.escapeHtml(e.message)}</p></div>`;
+        chatsList.innerHTML = `<div class="no-chats"><i class="fa-solid fa-exclamation-triangle"></i><p>${clLocaleMarkup("ui.error-76cdcc51", [(CoreAPI.escapeHtml(e.message))])}</p></div>`;
     }
 }
 
@@ -190,7 +193,7 @@ async function openChat(char, chatFile) {
     try {
         const chatName = chatFile.replace('.jsonl', '');
 
-        CoreAPI.showToast("Opening chat...", "success");
+        CoreAPI.showToast(clLocaleText("ui.opening-chat-77ab13de"), "success");
 
         // Close any open modals
         CoreAPI.hideModal('chatPreviewModal');
@@ -244,7 +247,7 @@ async function openChat(char, chatFile) {
         }
 
         // Fallback: open in main window
-        CoreAPI.showToast("Opening in main window...", "info");
+        CoreAPI.showToast(clLocaleText("ui.opening-in-main-window-62108a09"), "info");
         const fallbackHost = CoreAPI.getHostWindow();
         if (fallbackHost) {
             fallbackHost.location.href = `/?character=${encodeURIComponent(char.avatar)}`;
@@ -252,12 +255,12 @@ async function openChat(char, chatFile) {
         }
     } catch (e) {
         console.error('openChat error:', e);
-        CoreAPI.showToast("Could not open chat: " + e.message, "error");
+        CoreAPI.showToast((clLocaleText("ui.could-not-open-chat-8c0465ec") + " ") + e.message, "error");
     }
 }
 
 async function deleteChat(char, chatFile) {
-    if (!confirm(`Are you sure you want to delete this chat?\n\n${chatFile}\n\nThis cannot be undone!`)) {
+    if (!confirm(clLocaleText("ui.are-you-sure-you-want-to-a38138b5", { p0: (chatFile) }))) {
         return;
     }
 
@@ -268,13 +271,13 @@ async function deleteChat(char, chatFile) {
         });
 
         if (response.ok) {
-            CoreAPI.showToast("Chat deleted", "success");
+            CoreAPI.showToast(clText("ui.chat-deleted"), "success");
             fetchCharacterChats(char); // Refresh list
         } else {
-            CoreAPI.showToast("Failed to delete chat", "error");
+            CoreAPI.showToast(clLocaleText("ui.failed-to-delete-chat-9bfd44ab"), "error");
         }
     } catch (e) {
-        CoreAPI.showToast("Error deleting chat: " + e.message, "error");
+        CoreAPI.showToast((clLocaleText("ui.error-deleting-chat-408f3725") + " ") + e.message, "error");
     }
 }
 
@@ -290,10 +293,10 @@ async function createNewChat(char) {
             }
         } catch (_) {}
         if (await CoreAPI.loadCharInMain(char, hasExistingChats)) {
-            CoreAPI.showToast("Creating new chat...", "success");
+            CoreAPI.showToast(clLocaleText("ui.creating-new-chat-9a058c6d"), "success");
         }
     } catch (e) {
-        CoreAPI.showToast("Could not create new chat: " + e.message, "error");
+        CoreAPI.showToast((clLocaleText("ui.could-not-create-new-chat-a70a9c37") + " ") + e.message, "error");
     }
 }
 
@@ -612,7 +615,7 @@ function showRefreshIndicator(show) {
             indicator = document.createElement('div');
             indicator.id = 'chatsRefreshIndicator';
             indicator.className = 'chats-refresh-indicator';
-            indicator.innerHTML = '<i class="fa-solid fa-sync fa-spin"></i> Checking for updates...';
+            indicator.innerHTML = ("<i class=\"fa-solid fa-sync fa-spin\"></i>" + " " + clLocaleMarkup("ui.checking-for-updates-a37074e5", []) + "");
             document.getElementById('chatsView')?.prepend(indicator);
         }
     } else {
@@ -743,9 +746,9 @@ async function fetchFreshChats(isBackground = false) {
             if (isMobile) {
                 CoreAPI.renderEmptyState(chatsGrid, {
                     icon: 'fa-solid fa-ghost',
-                    title: 'No chats yet',
-                    hint: 'Start a conversation with any character to see it here. Open a character from the Characters tab and send your first message.',
-                    actionLabel: 'Browse characters',
+                    title: clLocaleText("ui.no-chats-yet-c9632e5d"),
+                    hint: clLocaleText("ui.start-a-conversation-with-any-character-3e300f13"),
+                    actionLabel: clLocaleText("ui.browse-characters-c4ed6c29"),
                     actionIcon: 'fa-solid fa-users',
                     onAction: () => CoreAPI.switchView?.('characters'),
                 });
@@ -753,8 +756,8 @@ async function fetchFreshChats(isBackground = false) {
                 chatsGrid.innerHTML = `
                     <div class="chats-empty">
                         <i class="fa-solid fa-comments"></i>
-                        <h3>No Chats Found</h3>
-                        <p>Start a conversation with a character to see it here.</p>
+                        <h3 data-cl-i18n-text="ui.no-chats-found-4e6c1dad">No Chats Found</h3>
+                        <p data-cl-i18n-text="ui.start-a-conversation-with-a-character-e309ba9b">Start a conversation with a character to see it here.</p>
                     </div>
                 `;
             }
@@ -771,7 +774,7 @@ async function fetchFreshChats(isBackground = false) {
             chatsGrid.innerHTML = `
                 <div class="chats-empty">
                     <i class="fa-solid fa-exclamation-triangle"></i>
-                    <h3>Error Loading Chats</h3>
+                    <h3 data-cl-i18n-text="ui.error-loading-chats-56ee6c3c">Error Loading Chats</h3>
                     <p>${CoreAPI.escapeHtml(e.message)}</p>
                 </div>
             `;
@@ -804,7 +807,7 @@ function updateChatCardPreview(chat) {
             if (chat.preview) {
                 previewEl.innerHTML = CoreAPI.safePurify(CoreAPI.formatRichText(closePreviewMarkers(chat.preview), chat.charName || '', true));
             } else {
-                previewEl.innerHTML = '<span style="opacity: 0.5;">No messages</span>';
+                previewEl.innerHTML = "<span data-cl-i18n-text=\"ui.no-messages-773f354a\" style=\"opacity: 0.5;\">No messages</span>";
             }
         }
         if (chat.models && !card.querySelector('.chat-model-badge')) {
@@ -821,7 +824,7 @@ function updateChatCardPreview(chat) {
             if (chat.preview) {
                 previewEl.innerHTML = CoreAPI.safePurify(CoreAPI.formatRichText(closePreviewMarkers(chat.preview), chat.charName || '', true));
             } else {
-                previewEl.innerHTML = '<span class="no-preview">No messages</span>';
+                previewEl.innerHTML = "<span data-cl-i18n-text=\"ui.no-messages-773f354a\" class=\"no-preview\">No messages</span>";
             }
         }
         if (chat.models && !groupItem.querySelector('.chat-model-badge')) {
@@ -924,8 +927,8 @@ function renderFlatChats(chats) {
         chatsGrid.innerHTML = `
             <div class="chats-empty">
                 <i class="fa-solid fa-search"></i>
-                <h3>No Matching Chats</h3>
-                <p>Try a different search term.</p>
+                <h3 data-cl-i18n-text="ui.no-matching-chats-e4cfedb3">No Matching Chats</h3>
+                <p data-cl-i18n-text="ui.try-a-different-search-term-95255116">Try a different search term.</p>
             </div>
         `;
         return;
@@ -977,8 +980,8 @@ function renderGroupedChats(chats) {
         groupedView.innerHTML = `
             <div class="chats-empty">
                 <i class="fa-solid fa-search"></i>
-                <h3>No Matching Chats</h3>
-                <p>Try a different search term.</p>
+                <h3 data-cl-i18n-text="ui.no-matching-chats-e4cfedb3">No Matching Chats</h3>
+                <p data-cl-i18n-text="ui.try-a-different-search-term-95255116">Try a different search term.</p>
             </div>
         `;
         return;
@@ -999,7 +1002,7 @@ function renderGroupedChats(chats) {
             avatarHtml = avatarUrl
                 ? `<div class="chat-avatar-wrap chat-group-avatar-size"><img src="${avatarUrl}" alt="${CoreAPI.escapeHtml(char.name)}" class="chat-group-avatar" onload="this.parentElement.classList.add('loaded')" onerror="this.src='/img/ai4.png'"></div>`
                 : `<div class="chat-group-avatar-fallback"><i class="fa-solid fa-user"></i></div>`;
-            nameHtml = `<div class="chat-group-name clickable-char-name" data-char-avatar="${CoreAPI.escapeHtml(char.avatar)}" title="View character details">${CoreAPI.escapeHtml(char.name)}</div>`;
+            nameHtml = `<div data-cl-i18n-title="ui.view-character-details-c32c0064" class="chat-group-name clickable-char-name" data-char-avatar="${CoreAPI.escapeHtml(char.avatar)}" title="View character details">${CoreAPI.escapeHtml(char.name)}</div>`;
             groupDataAttr = `data-char-avatar="${CoreAPI.escapeHtml(char.avatar)}"`;
         }
 
@@ -1009,7 +1012,7 @@ function renderGroupedChats(chats) {
                     ${avatarHtml}
                     <div class="chat-group-info">
                         ${nameHtml}
-                        <div class="chat-group-count">${entity.chats.length} chat${entity.chats.length !== 1 ? 's' : ''}</div>
+                        <div class="chat-group-count">${clLocaleMarkup("ui.chats-fa72084e", [(entity.chats.length)])}</div>
                     </div>
                     <i class="fa-solid fa-chevron-down chat-group-toggle"></i>
                 </div>
@@ -1289,11 +1292,11 @@ function createChatCard(chat) {
 
     let previewHtml;
     if (chat.preview === null) {
-        previewHtml = '<span style="opacity: 0.5;">Loading preview...</span>';
+        previewHtml = "<span data-cl-i18n-text=\"ui.loading-preview-6258091d\" style=\"opacity: 0.5;\">Loading preview...</span>";
     } else if (chat.preview) {
         previewHtml = CoreAPI.safePurify(CoreAPI.formatRichText(closePreviewMarkers(chat.preview), chat.charName || '', true));
     } else {
-        previewHtml = '<span style="opacity: 0.5;">No messages</span>';
+        previewHtml = "<span data-cl-i18n-text=\"ui.no-messages-773f354a\" style=\"opacity: 0.5;\">No messages</span>";
     }
 
     let avatarHtml, displayName, nameAttrs, isActive;
@@ -1314,7 +1317,7 @@ function createChatCard(chat) {
         isActive = char.chat === chatName;
     }
 
-    const groupBadge = chat.isGroup ? '<span class="chat-group-badge"><i class="fa-solid fa-users"></i> Group</span>' : '';
+    const groupBadge = chat.isGroup ? "<span data-cl-i18n-text=\"ui.group-62e7e82e\" class=\"chat-group-badge\"><i class=\"fa-solid fa-users\"></i> Group</span>" : '';
 
     return `
         <div class="chat-card ${isActive ? 'active' : ''} ${chat.isGroup ? 'group-chat' : ''}" ${chatDataAttrs(chat)}${needsPreview ? ' data-needs-preview="1"' : ''}>
@@ -1336,10 +1339,10 @@ function createChatCard(chat) {
                     ${buildChatLoreButtonHtml(chat)}
                 </div>
                 <div class="chat-card-actions">
-                    <button class="chat-card-action" data-action="open" title="Open in SillyTavern">
+                    <button data-cl-i18n-title="ui.open-in-sillytavern" class="chat-card-action" data-action="open" title="Open in SillyTavern">
                         <i class="fa-solid fa-arrow-up-right-from-square"></i>
                     </button>
-                    <button class="chat-card-action danger" data-action="delete" title="Delete chat">
+                    <button data-cl-i18n-title="ui.delete-chat-fd31e7bd" class="chat-card-action danger" data-action="delete" title="Delete chat">
                         <i class="fa-solid fa-trash"></i>
                     </button>
                 </div>
@@ -1356,11 +1359,11 @@ function createGroupedChatItem(chat) {
 
     let previewText;
     if (chat.preview === null) {
-        previewText = '<span style="opacity: 0.5;">Loading...</span>';
+        previewText = "<span data-cl-i18n-text=\"ui.loading\" style=\"opacity: 0.5;\">Loading...</span>";
     } else if (chat.preview) {
         previewText = CoreAPI.safePurify(CoreAPI.formatRichText(closePreviewMarkers(chat.preview), chat.charName || '', true));
     } else {
-        previewText = '<span class="no-preview">No messages</span>';
+        previewText = "<span data-cl-i18n-text=\"ui.no-messages-773f354a\" class=\"no-preview\">No messages</span>";
     }
 
     return `
@@ -1377,10 +1380,10 @@ function createGroupedChatItem(chat) {
                 </div>
             </div>
             <div class="chat-group-item-actions">
-                <button class="chat-card-action" data-action="open" title="Open in SillyTavern">
+                <button data-cl-i18n-title="ui.open-in-sillytavern" class="chat-card-action" data-action="open" title="Open in SillyTavern">
                     <i class="fa-solid fa-arrow-up-right-from-square"></i>
                 </button>
-                <button class="chat-card-action danger" data-action="delete" title="Delete chat">
+                <button data-cl-i18n-title="ui.delete-chat-fd31e7bd" class="chat-card-action danger" data-action="delete" title="Delete chat">
                     <i class="fa-solid fa-trash"></i>
                 </button>
             </div>
@@ -1436,7 +1439,7 @@ async function openChatPreview(chat) {
         title.textContent = chatName;
         charName.textContent = chat.character.name;
         charName.className = 'clickable-char-name';
-        charName.title = 'View character details';
+        charName.title = clLocaleText("ui.view-character-details-c32c0064");
         charName.style.cursor = 'pointer';
         charName.onclick = (e) => {
             e.preventDefault();
@@ -1445,7 +1448,7 @@ async function openChatPreview(chat) {
     }
 
     messageCount.textContent = chat.chat_items || chat.mes_count || '?';
-    date.textContent = chat.last_mes ? new Date(chat.last_mes).toLocaleDateString() : 'Unknown';
+    date.textContent = chat.last_mes ? new Date(chat.last_mes).toLocaleDateString() : clText("ui.unknown");
 
     let modelsContainer = document.getElementById('chatPreviewModels');
     if (!modelsContainer) {
@@ -1503,7 +1506,7 @@ async function openChatPreview(chat) {
         messagesContainer.innerHTML = `
             <div class="chats-empty">
                 <i class="fa-solid fa-exclamation-triangle"></i>
-                <h3>Could Not Load Chat</h3>
+                <h3 data-cl-i18n-text="ui.could-not-load-chat-de2a59a0">Could Not Load Chat</h3>
                 <p>${CoreAPI.escapeHtml(e.message)}</p>
             </div>
         `;
@@ -1517,8 +1520,8 @@ function renderChatMessages(messages, character, isGroupChat = false) {
         container.innerHTML = `
             <div class="chats-empty">
                 <i class="fa-solid fa-inbox"></i>
-                <h3>Empty Chat</h3>
-                <p>This chat has no messages.</p>
+                <h3 data-cl-i18n-text="ui.empty-chat-597bed6b">Empty Chat</h3>
+                <p data-cl-i18n-text="ui.this-chat-has-no-messages-800d31da">This chat has no messages.</p>
             </div>
         `;
         currentChatMessages = [];
@@ -1553,10 +1556,10 @@ function renderChatMessages(messages, character, isGroupChat = false) {
         const isMetadata = msg.chat_metadata !== undefined;
         const actionButtons = isMetadata ? '' : `
             <div class="chat-message-actions">
-                <button class="chat-msg-action-btn" data-action="edit" data-index="${index}" title="Edit message">
+                <button data-cl-i18n-title="ui.edit-message-1eeb1f83" class="chat-msg-action-btn" data-action="edit" data-index="${index}" title="Edit message">
                     <i class="fa-solid fa-pen"></i>
                 </button>
-                <button class="chat-msg-action-btn danger" data-action="delete" data-index="${index}" title="Delete message">
+                <button data-cl-i18n-title="ui.delete-message-6305562e" class="chat-msg-action-btn danger" data-action="delete" data-index="${index}" title="Delete message">
                     <i class="fa-solid fa-trash"></i>
                 </button>
             </div>
@@ -1775,24 +1778,24 @@ async function openGroupChat(groupId, chatFile) {
     try {
         const chatId = chatFile.replace('.jsonl', '');
 
-        CoreAPI.showToast('Opening group chat...', 'success');
+        CoreAPI.showToast(clLocaleText("ui.opening-group-chat-fd8376e9"), 'success');
         CoreAPI.hideModal('chatPreviewModal');
 
         const host = CoreAPI.getHostWindow();
         if (!host) {
-            CoreAPI.showToast('Could not access SillyTavern window', 'error');
+            CoreAPI.showToast(clLocaleText("ui.could-not-access-sillytavern-window-fb684c7c"), 'error');
             return;
         }
 
         const context = host.SillyTavern?.getContext?.();
         if (!context?.openGroupChat) {
-            CoreAPI.showToast('SillyTavern context API not available', 'error');
+            CoreAPI.showToast(clLocaleText("ui.sillytavern-context-api-not-available-b0ce3316"), 'error');
             return;
         }
 
         const group = context.groups?.find(g => g.id === groupId);
         if (!group) {
-            CoreAPI.showToast('Group not found in SillyTavern', 'error');
+            CoreAPI.showToast(clLocaleText("ui.group-not-found-in-sillytavern-9d39ecbc"), 'error');
             return;
         }
 
@@ -1815,12 +1818,12 @@ async function openGroupChat(groupId, chatFile) {
         }
     } catch (e) {
         console.error('openGroupChat error:', e);
-        CoreAPI.showToast('Could not open group chat: ' + e.message, 'error');
+        CoreAPI.showToast((clLocaleText("ui.could-not-open-group-chat-a5ceafa2") + " ") + e.message, 'error');
     }
 }
 
 async function deleteChatFromView(chat) {
-    if (!confirm(`Delete this chat?\n\n${chat.file_name}\n\nThis cannot be undone!`)) {
+    if (!confirm(clLocaleText("ui.delete-this-chat-this-cannot-be-e6e839ba", { p0: (chat.file_name) }))) {
         return;
     }
 
@@ -1838,7 +1841,7 @@ async function deleteChatFromView(chat) {
         }
 
         if (response.ok) {
-            CoreAPI.showToast('Chat deleted', 'success');
+            CoreAPI.showToast(clText("ui.chat-deleted"), 'success');
 
             const idx = chat.isGroup
                 ? allChats.findIndex(c => c.file_name === chat.file_name && c.isGroup && c.groupId === chat.groupId)
@@ -1853,10 +1856,10 @@ async function deleteChatFromView(chat) {
 
             renderChats();
         } else {
-            CoreAPI.showToast('Failed to delete chat', 'error');
+            CoreAPI.showToast(clLocaleText("ui.failed-to-delete-chat-9bfd44ab"), 'error');
         }
     } catch (e) {
-        CoreAPI.showToast('Error: ' + e.message, 'error');
+        CoreAPI.showToast((clLocaleText("ui.error-8fd3a900") + " ") + e.message, 'error');
     }
 }
 
@@ -1877,7 +1880,7 @@ function openCharacterDetailsFromChats(char) {
 
 async function editChatMessage(messageIndex) {
     if (!currentPreviewChat || !currentChatMessages[messageIndex]) {
-        CoreAPI.showToast('Message not found', 'error');
+        CoreAPI.showToast(clLocaleText("ui.message-not-found-f46f5899"), 'error');
         return;
     }
 
@@ -1888,18 +1891,18 @@ async function editChatMessage(messageIndex) {
         <div id="editMessageModal" class="modal-overlay">
             <div class="modal-glass" style="max-width: calc(600px * var(--modal-scale, 1)); width: 90%;">
                 <div class="modal-header">
-                    <h2><i class="fa-solid fa-pen"></i> Edit Message</h2>
+                    <h2 data-cl-i18n-text="ui.edit-message-67fa53b8"><i class="fa-solid fa-pen"></i> Edit Message</h2>
                     <button class="close-btn" id="editMessageClose">&times;</button>
                 </div>
                 <div style="padding: 20px;">
                     <div class="edit-message-info" style="margin-bottom: 15px; font-size: 0.85rem; color: var(--text-secondary);">
-                        <span><strong>${CoreAPI.escapeHtml(msg.name || (msg.is_user ? 'User' : currentPreviewChar?.name || 'Character'))}</strong></span>
+                        <span><strong>${CoreAPI.escapeHtml(msg.name || (msg.is_user ? clLocaleText("ui.user-6f8ce2fc") : currentPreviewChar?.name || clLocaleText("ui.character-3dbc743c")))}</strong></span>
                         ${msg.send_date ? `<span> \u2022 ${new Date(msg.send_date).toLocaleString()}</span>` : ''}
                     </div>
                     <textarea id="editMessageText" class="glass-input" style="width: 100%; min-height: 200px; resize: vertical;" autocomplete="one-time-code">${CoreAPI.escapeHtml(currentText)}</textarea>
                     <div style="display: flex; gap: 10px; margin-top: 15px; justify-content: flex-end;">
-                        <button id="editMessageCancel" class="action-btn secondary">Cancel</button>
-                        <button id="editMessageSave" class="action-btn primary"><i class="fa-solid fa-save"></i> Save</button>
+                        <button data-cl-i18n-text="ui.cancel" id="editMessageCancel" class="action-btn secondary">Cancel</button>
+                        <button data-cl-i18n-text="ui.save" id="editMessageSave" class="action-btn primary"><i class="fa-solid fa-save"></i> Save</button>
                     </div>
                 </div>
             </div>
@@ -1937,7 +1940,7 @@ async function editChatMessage(messageIndex) {
             const success = await saveChatToServer(currentPreviewChat, currentChatMessages);
 
             if (success) {
-                CoreAPI.showToast('Message updated', 'success');
+                CoreAPI.showToast(clLocaleText("ui.message-updated-b25b66f1"), 'success');
                 closeEditModal();
                 renderChatMessages(currentChatMessages, currentPreviewChat.isGroup ? null : currentPreviewChat.character, currentPreviewChat.isGroup);
                 clearChatCache();
@@ -1946,33 +1949,33 @@ async function editChatMessage(messageIndex) {
                 if (msg.swipes?.length > 1) {
                     msg.swipes[msg.swipe_id ?? 0] = currentText;
                 }
-                CoreAPI.showToast('Failed to save changes', 'error');
+                CoreAPI.showToast(clLocaleText("ui.failed-to-save-changes-3e0ac80a"), 'error');
             }
         } catch (e) {
             currentChatMessages[messageIndex].mes = currentText;
             if (msg.swipes?.length > 1) {
                 msg.swipes[msg.swipe_id ?? 0] = currentText;
             }
-            CoreAPI.showToast('Error: ' + e.message, 'error');
+            CoreAPI.showToast((clLocaleText("ui.error-8fd3a900") + " ") + e.message, 'error');
         }
     };
 }
 
 async function deleteChatMessage(messageIndex) {
     if (!currentPreviewChat || !currentChatMessages[messageIndex]) {
-        CoreAPI.showToast('Message not found', 'error');
+        CoreAPI.showToast(clLocaleText("ui.message-not-found-f46f5899"), 'error');
         return;
     }
 
     if (messageIndex === 0 && currentChatMessages[0]?.chat_metadata) {
-        CoreAPI.showToast('Cannot delete chat metadata header', 'error');
+        CoreAPI.showToast(clLocaleText("ui.cannot-delete-chat-metadata-header-3bfed182"), 'error');
         return;
     }
 
     const msg = currentChatMessages[messageIndex];
     const previewText = (msg.mes || '').substring(0, 100) + (msg.mes?.length > 100 ? '...' : '');
 
-    if (!confirm(`Delete this message?\n\n"${previewText}"\n\nThis cannot be undone!`)) {
+    if (!confirm(clLocaleText("ui.delete-this-message-this-cannot-be-43bea4cb", { p0: (previewText) }))) {
         return;
     }
 
@@ -1983,7 +1986,7 @@ async function deleteChatMessage(messageIndex) {
         const success = await saveChatToServer(currentPreviewChat, currentChatMessages);
 
         if (success) {
-            CoreAPI.showToast('Message deleted', 'success');
+            CoreAPI.showToast(clLocaleText("ui.message-deleted-60c3cca0"), 'success');
             renderChatMessages(currentChatMessages, currentPreviewChat.isGroup ? null : currentPreviewChat.character, currentPreviewChat.isGroup);
 
             const countEl = document.getElementById('chatPreviewMessageCount');
@@ -1994,10 +1997,10 @@ async function deleteChatMessage(messageIndex) {
             clearChatCache();
         } else {
             currentChatMessages.splice(messageIndex, 0, deletedMsg);
-            CoreAPI.showToast('Failed to delete message', 'error');
+            CoreAPI.showToast(clLocaleText("ui.failed-to-delete-message-7b782ffe"), 'error');
         }
     } catch (e) {
-        CoreAPI.showToast('Error: ' + e.message, 'error');
+        CoreAPI.showToast((clLocaleText("ui.error-8fd3a900") + " ") + e.message, 'error');
     }
 }
 
@@ -2074,13 +2077,13 @@ function buildChatLoreButtonHtml(chat) {
     if (chat.isGroup) {
         if (!world) return '';
         const safe = CoreAPI.escapeHtml(world);
-        return `<span class="chat-lore-btn chat-lore-bound chat-lore-readonly" title="Lorebook: ${safe} (group chat, manage in SillyTavern)" aria-label="Lorebook: ${safe}">${icon}</span>`;
+        return `<span class="chat-lore-btn chat-lore-bound chat-lore-readonly" title="${clLocaleMarkup("ui.lorebook-group-chat-manage-in-sillytavern-977ce01b", [(safe)])}" aria-label="${clLocaleMarkup("ui.lorebook-f950641f", [(safe)])}">${icon}</span>`;
     }
     if (world) {
         const safe = CoreAPI.escapeHtml(world);
-        return `<button class="chat-lore-btn chat-lore-bound" data-action="lore" title="Lorebook: ${safe} (click to change)" aria-label="Lorebook: ${safe} (click to change)">${icon}</button>`;
+        return `<button class="chat-lore-btn chat-lore-bound" data-action="lore" title="${clLocaleMarkup("ui.lorebook-click-to-change-5f4dbdbd", [(safe)])}" aria-label="${clLocaleMarkup("ui.lorebook-click-to-change-5f4dbdbd", [(safe)])}">${icon}</button>`;
     }
-    return `<button class="chat-lore-btn" data-action="lore" title="Bind a lorebook to this chat" aria-label="Bind a lorebook to this chat">${icon}</button>`;
+    return `<button data-cl-i18n-title="ui.bind-a-lorebook-to-this-chat-35e470d8" data-cl-i18n-aria-label="ui.bind-a-lorebook-to-this-chat-35e470d8" class="chat-lore-btn" data-action="lore" title="Bind a lorebook to this chat" aria-label="Bind a lorebook to this chat">${icon}</button>`;
 }
 
 // Cheap content signature of a loaded chat (message count + last message's timestamp/text),
@@ -2139,7 +2142,7 @@ async function setChatBoundWorld(char, chatFile, worldName) {
 
     // Guard 1: never rewrite the chat ST is actively appending to.
     if (isActiveChat(char, fileName)) {
-        CoreAPI.showToast('This chat is currently open in SillyTavern. Close or switch away from it before changing its lorebook.', 'warning', 6000);
+        CoreAPI.showToast(clLocaleText("ui.this-chat-is-currently-open-in-7efe51ea"), 'warning', 6000);
         return false;
     }
 
@@ -2162,7 +2165,7 @@ async function setChatBoundWorld(char, chatFile, worldName) {
         const header = messages[0];
         if (!header || typeof header !== 'object' || !header.chat_metadata) {
             // v1 does not synthesize a header for headerless chats.
-            CoreAPI.showToast('This chat has no metadata header; cannot bind a lorebook to it.', 'warning');
+            CoreAPI.showToast(clLocaleText("ui.this-chat-has-no-metadata-header-b3c55bc5"), 'warning');
             return false;
         }
 
@@ -2174,7 +2177,7 @@ async function setChatBoundWorld(char, chatFile, worldName) {
         const sigBefore = chatSignature(messages);
         const fresh = await getChat();
         if (!fresh || chatSignature(fresh) !== sigBefore) {
-            CoreAPI.showToast('This chat changed while updating its lorebook; nothing was written. Try again.', 'warning', 6000);
+            CoreAPI.showToast(clLocaleText("ui.this-chat-changed-while-updating-its-f81ada79"), 'warning', 6000);
             return false;
         }
 
@@ -2277,19 +2280,19 @@ function buildChatLoreModal() {
     <div id="chatLoreModal" class="cl-modal cl-modal-drawer cl-drawer-partial">
         <div class="cl-modal-content chat-lore-modal-content">
             <div class="cl-modal-header">
-                <h3><i class="fa-solid fa-book-atlas cl-modal-header-icon"></i> Chat Lorebook</h3>
-                <button class="cl-modal-close" id="chatLoreCloseBtn" title="Close"><i class="fa-solid fa-xmark"></i></button>
+                <h3 data-cl-i18n-text="ui.chat-lorebook-a7798b24"><i class="fa-solid fa-book-atlas cl-modal-header-icon"></i> Chat Lorebook</h3>
+                <button data-cl-i18n-title="ui.close" class="cl-modal-close" id="chatLoreCloseBtn" title="Close"><i class="fa-solid fa-xmark"></i></button>
             </div>
             <div class="cl-modal-body chat-lore-body">
                 <div class="chat-lore-subhead" id="chatLoreSubhead"></div>
                 <div class="chat-lore-search-wrap">
                     <i class="fa-solid fa-magnifying-glass"></i>
-                    <input type="search" id="chatLoreSearch" class="cl-input chat-lore-search" placeholder="Search lorebooks..." autocomplete="off">
+                    <input data-cl-i18n-placeholder="ui.search-lorebooks" type="search" id="chatLoreSearch" class="cl-input chat-lore-search" placeholder="Search lorebooks..." autocomplete="off">
                 </div>
                 <div class="chat-lore-list" id="chatLoreList"></div>
             </div>
             <div class="cl-modal-footer chat-lore-footer">
-                <button class="cl-btn cl-btn-danger" id="chatLoreClearBtn"><i class="fa-solid fa-link-slash"></i> Clear binding</button>
+                <button data-cl-i18n-text="ui.clear-binding-ef8e59af" class="cl-btn cl-btn-danger" id="chatLoreClearBtn"><i class="fa-solid fa-link-slash"></i> Clear binding</button>
             </div>
         </div>
     </div>`;
@@ -2340,7 +2343,7 @@ function renderChatLoreList() {
     // Match + display by file_id (filename): ST identifies world files by filename, not the internal JSON "name".
     const worlds = (_chatLoreWorlds || []).filter(w => !q || w.file_id.toLowerCase().includes(q));
     if (!worlds.length) {
-        listEl.innerHTML = `<div class="chat-lore-empty">${(_chatLoreWorlds || []).length ? 'No matches.' : 'No lorebooks found.'}</div>`;
+        listEl.innerHTML = `<div class="chat-lore-empty">${(_chatLoreWorlds || []).length ? clLocaleMarkup("ui.no-matches-a51efeb6", []) : clLocaleMarkup("ui.no-lorebooks-found-7f221c65", [])}</div>`;
         return;
     }
     listEl.innerHTML = worlds.map(w => {
@@ -2362,7 +2365,7 @@ async function applyChatLore(worldName) {
     if ((getChatBoundWorld(chat) || '') === (target || '')) { closeChatLorePicker(); return; }
 
     const ok = await setChatBoundWorld(char, chat.file_name, target);
-    if (!ok) { CoreAPI.showToast('Failed to update chat lorebook', 'error'); return; }
+    if (!ok) { CoreAPI.showToast(clLocaleText("ui.failed-to-update-chat-lorebook-a507f15f"), 'error'); return; }
 
     // Keep the in-memory list entry in sync so the row + future opens reflect it without a refetch.
     if (chat.chat_metadata) {
@@ -2387,7 +2390,7 @@ async function applyChatLore(worldName) {
         saveChatCacheDebounced();
     }
     CoreAPI.showToast(
-        target ? `Bound "${target}" to this chat. Reopen the chat in ST to apply.` : 'Lorebook unbound from this chat. Reopen the chat in ST to apply.',
+        target ? clLocaleText("ui.bound-to-this-chat-reopen-the-b73ae639", { p0: (target) }) : clLocaleText("ui.lorebook-unbound-from-this-chat-reopen-71b0ef7b"),
         'success', 5000,
     );
 }

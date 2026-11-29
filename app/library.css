@@ -4374,7 +4374,7 @@ input[type="search"]::-webkit-search-results-decoration {
 }
 
 .tags-container:empty::before {
-    content: 'No tags';
+    content: var(--cl-label-no-tags, 'No tags');
     color: var(--text-secondary);
     font-size: var(--font-md);
     font-style: italic;

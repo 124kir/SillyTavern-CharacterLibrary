@@ -1,3 +1,5 @@
+import { t as clLocaleText } from '../i18n.js';
+import { number, t } from '../i18n.js';
 import CoreAPI from '../core-api.js';
 import { compareCards, generateSideBySideDiff } from '../card-updates.js';
 import { CL_HELPER_PLUGIN_BASE } from './provider-utils.js';
@@ -10,6 +12,9 @@ const fields = {
     group_only_greetings:'Group greetings', creator_notes:'Creator notes', nickname:'Nickname',
     character_book:'Embedded lorebook',
 };
+const fieldLabel = key => t('smart.field.' + key);
+const sideLabels = { Local:'smart.local', Online:'smart.online', Primary:'smart.primary', 'Other card':'smart.other' };
+const sideLabel = label => Object.hasOwn(sideLabels, label) ? t(sideLabels[label]) : label;
 const tokenGroups = {
     'Persistent context':['description', 'personality', 'scenario', 'system_prompt', 'post_history_instructions'],
     'Dialogue examples':['mes_example'],
@@ -65,7 +70,7 @@ export async function reviewOnlineImport(online) {
 export async function openLocalComparison(online) {
     const candidates = await CoreAPI.checkCharacterForDuplicatesAsync(online);
     if (!candidates.length) {
-        CoreAPI.showToast('No local candidates found.', 'info');
+        CoreAPI.showToast(clLocaleText("ui.no-local-candidates-found-59f7f827"), 'info');
         return { choice:'skip' };
     }
     return CoreAPI.showPreImportDuplicateWarning(online, candidates, { preview:true });
@@ -76,7 +81,7 @@ export function attachLocalComparison(modal, anchorId, getOnline) {
     if (!anchor) return;
     modal.querySelector('.cl-smart-preview')?.remove();
     const section = element('span', null, 'cl-smart-preview');
-    const compare = button('Compare with local');
+    const compare = button(clLocaleText("ui.compare-with-local"));
     const presence = element('small');
     section.append(compare, presence);
     section.hidden = true;
@@ -86,7 +91,7 @@ export function attachLocalComparison(modal, anchorId, getOnline) {
         const candidates = await CoreAPI.checkCharacterForDuplicatesAsync(online);
         if (!section.isConnected) return;
         section.hidden = !candidates.length;
-        presence.textContent = candidates.some(candidate => candidate.exactSource) ? 'Linked' : '';
+        presence.textContent = candidates.some(candidate => candidate.exactSource) ? t("ui.linked") : '';
     };
     compare.onclick = async () => {
         compare.disabled = true;
@@ -178,17 +183,17 @@ export async function localTokenCounts(local, online, signal) {
 }
 
 export function candidateReason(candidate, online, local = candidate.char) {
-    if (candidate.exactSource) return 'Exact source ID';
+    if (candidate.exactSource) return t('smart.match.exact');
     if (!local._slim) {
         const data = localFields(local);
         const all = definitionFields.every(key => online.fields[key] !== undefined && equal(data[key], online.fields[key]));
         const substantial = definitionFields.some(key => typeof online.fields[key] === 'string' && online.fields[key].trim().length >= 40);
-        if (all && substantial) return 'Matching definition content';
+        if (all && substantial) return t('smart.match.definition');
         const matched = definitionFields.filter(key => !empty(online.fields[key]) && online.fields[key] !== absent
             && online.fields[key] !== undefined && equal(data[key], online.fields[key]));
-        if (matched.length) return 'Matching fields · ' + matched.map(key => fields[key]).join(', ');
+        if (matched.length) return t('smart.match.fields', { fields:matched.map(fieldLabel).join(', ') });
     }
-    return candidate.matchReason ? 'Possible match · ' + candidate.matchReason : 'Possible match';
+    return candidate.matchReason ? t('smart.match.reason', { reason:candidate.matchReason }) : t('smart.match.possible');
 }
 
 const endpoint = CL_HELPER_PLUGIN_BASE + '/character-link';
@@ -199,10 +204,10 @@ export async function loadLocalCard(avatar) {
 async function requestLink(body) {
     const response = await CoreAPI.apiRequest(endpoint, 'POST', body, { signal:AbortSignal.timeout(15000) });
     if (response.status === 404 && !(response.headers.get('content-type') || '').includes('json')) {
-        throw new Error('Smart Import needs cl-helper 1.12.7 or later.');
+        throw new Error(t("ui.smart-import-needs-cl-helper-1-12"));
     }
     const result = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(result.error || 'The saved character could not be accessed.');
+    if (!response.ok) throw new Error(result.error || t("ui.the-saved-character-could-not-be-accessed"));
     return result;
 }
 
@@ -217,28 +222,28 @@ function linkState(card, online, registry) {
     const links = providers.map(source => ({ source, link:source.getLinkInfo(card) }));
     const existing = links.find(entry => entry.link);
     if (links.some(({ source, link }) => source === provider && sourceKey(source.id, link) === expected && expected)) {
-        return { status:'linked', label:'Already linked', provider };
+        return { status:'linked', label:t("ui.already-linked"), provider };
     }
     const unknown = [namespace, card.extensions].some(ext => ext && providers.some(source => {
         const value = ext[source.id];
         return value != null && (!object(value) || Object.keys(value).length > 0);
     }));
-    if (existing || unknown) return { status:'conflict', label:'Conflicting source · ' + (existing?.source.name || 'unrecognized source metadata'), provider };
-    return canLink ? { status:'available', label:'Unlinked', provider }
-        : { status:'unsupported', label:'This source cannot be linked safely', provider };
+    if (existing || unknown) return { status:'conflict', label:t("ui.conflicting-source-3e896643", { p0: existing?.source.name || t("ui.unrecognized-source-metadata-23d855a9") }), provider };
+    return canLink ? { status:'available', label:t("ui.unlinked"), provider }
+        : { status:'unsupported', label:t("ui.this-source-cannot-be-linked-safely"), provider };
 }
 
 const pending = new Set();
 export async function linkExistingCard(review, online, registry = window.ProviderRegistry) {
     const { avatar } = review.card;
-    if (pending.has(avatar)) throw new Error('A link is already being saved for this character.');
+    if (pending.has(avatar)) throw new Error(t("ui.a-link-is-already-being-saved-for"));
     pending.add(avatar);
     try {
         const current = await loadLocalCard(avatar);
         const state = linkState(current.card, online, registry);
         if (state.status === 'linked') return { ...current, choice:'already-linked' };
         if (state.status !== 'available') throw new Error(state.label);
-        if (current.revision !== review.revision) throw new Error('The character changed. Reopen the comparison and review the saved card.');
+        if (current.revision !== review.revision) throw new Error(t("ui.the-character-changed-reopen-the-comparison-and"));
 
         const draft = structuredClone(current.card);
         const provider = state.provider;
@@ -246,7 +251,7 @@ export async function linkExistingCard(review, online, registry = window.Provide
         const metadata = draft.data.extensions?.[provider.id];
         const expected = sourceKey(provider.id, online.link);
         if (!metadata || sourceKey(provider.id, provider.getLinkInfo(draft)) !== expected) {
-            throw new Error('This source cannot be linked safely.');
+            throw new Error(t("ui.this-source-cannot-be-linked-safely-2"));
         }
 
         await requestLink({ avatar, expected:current.revision, provider:provider.id, metadata });
@@ -254,7 +259,7 @@ export async function linkExistingCard(review, online, registry = window.Provide
         const actual = saved.card.data?.extensions?.[provider.id];
         if (sourceKey(provider.id, provider.getLinkInfo(saved.card)) !== expected
             || !actual || Object.entries(metadata).some(([key, value]) => !equal(actual[key], value))) {
-            throw new Error('The saved link could not be verified. Reopen the comparison to check the character.');
+            throw new Error(t("ui.the-saved-link-could-not-be-verified"));
         }
         return { ...saved, choice:'linked' };
     } finally {
@@ -285,7 +290,7 @@ function imageUrl(value) {
 
 function summary(label, data, image, source, tokens) {
     const side = element('section', null, 'cl-smart-side');
-    side.append(element('h3', label));
+    side.append(element('h3', sideLabel(label)));
     const identity = element('div', null, 'cl-smart-identity');
     const avatar = element('img');
     avatar.src = imageUrl(image);
@@ -293,62 +298,64 @@ function summary(label, data, image, source, tokens) {
     avatar.referrerPolicy = 'no-referrer';
     avatar.addEventListener('error', () => { avatar.src = '/img/ai4.png'; }, { once:true });
     const title = element('div');
-    title.append(element('strong', string(data.name) || 'Unnamed character'), element('span', string(data.creator) || 'Author unknown'));
+    title.append(element('strong', string(data.name) || t("ui.unnamed-character")), element('span', string(data.creator) || t("ui.author-unknown")));
     identity.append(avatar, title);
-    side.append(identity, element('p', source), element('p', 'Version · ' + (string(data.character_version) || display(data.character_version))),
+    side.append(identity, element('p', source), element('p', t('smart.version', { value:string(data.character_version) || display(data.character_version) })),
         element('p', tokens, 'cl-smart-token-total'));
     return side;
 }
 
 function display(value) {
-    if (value === undefined) return 'Unknown';
-    if (value === absent) return 'Absent';
-    if (empty(value)) return 'Empty';
-    return text(value) ?? 'Unknown';
+    if (value === undefined) return t("ui.unknown");
+    if (value === absent) return t("ui.absent");
+    if (empty(value)) return t("ui.empty");
+    return text(value) ?? t("ui.unknown");
 }
 
 export function renderTokens(container, tokens, { left = 'Local', right = 'Online' } = {}) {
     const table = element('table');
     const head = element('thead'), body = element('tbody'), header = element('tr');
-    for (const value of ['Field or group', left, right]) header.append(element('th', value));
+    for (const value of [t('ui.field-or-group'), sideLabel(left), sideLabel(right)]) header.append(element('th', value));
     head.append(header);
     const approximation = tokens.exact ? '' : '~';
-    const renderCount = count => count === undefined ? 'Unknown' : approximation + count.toLocaleString();
+    const renderCount = count => count === undefined ? t("ui.unknown") : approximation + number(count);
     for (const group of tokens.groups) {
         const items = tokens.rows.filter(row => tokenGroups[group.group].includes(row.key));
         if (items.length > 1) {
             const row = element('tr', null, 'cl-smart-token-group');
             const remote = items.some(item => item.remote !== undefined) ? group.remote : undefined;
-            row.append(element('th', group.group), element('td', renderCount(group.local)),
-                element('td', renderCount(remote) + (remote !== undefined && group.partial ? ' (partial)' : '')));
+            row.append(element('th', t('smart.group.' + Object.keys(tokenGroups).indexOf(group.group))), element('td', renderCount(group.local)),
+                element('td', renderCount(remote) + (remote !== undefined && group.partial ? ' ' + t('smart.partial') : '')));
             body.append(row);
         }
         for (const item of items) {
             const row = element('tr');
-            row.append(element('th', items.length === 1 ? group.group : fields[item.key]),
+            row.append(element('th', items.length === 1 ? t('smart.group.' + Object.keys(tokenGroups).indexOf(group.group)) : fieldLabel(item.key)),
                 element('td', renderCount(item.local)), element('td', renderCount(item.remote)));
             body.append(row);
         }
     }
     table.append(head, body);
-    const estimate = element('p', tokens.exact ? 'Local GPT-2 tokenizer · Sum of field counts.' : 'Estimated locally at 4 characters per token.');
+    const estimate = element('p', tokens.exact ? t("ui.local-gpt-2-tokenizer-sum-of-field") : t("ui.estimated-locally-at-4-characters-per-token"));
     const comparison = tokens.comparable
-        ? (tokens.partial ? 'Comparable fields only · ' : '') + 'Absolute difference ' + approximation + Math.abs(tokens.delta).toLocaleString()
-            + ' tokens · ' + right + ' vs. ' + left.toLowerCase() + ' ' + (tokens.percent == null ? 'percentage unavailable (local estimate is zero)'
-                : new Intl.NumberFormat(undefined, { signDisplay:'exceptZero', maximumFractionDigits:1 }).format(tokens.percent) + '%')
-        : 'Difference unavailable. There are no comparable token fields.';
+        ? (tokens.partial ? t('smart.comparableFields') + ' · ' : '') + t('smart.tokenDifference', {
+            estimate:approximation + number(Math.abs(tokens.delta)), right:sideLabel(right), left:sideLabel(left).toLowerCase(),
+            percentage:tokens.percent == null ? t('smart.percentageUnavailable')
+                : new Intl.NumberFormat(document.documentElement.lang || undefined, { signDisplay:'exceptZero', style:'percent', maximumFractionDigits:1 }).format(tokens.percent / 100),
+        })
+        : t("ui.difference-unavailable-there-are-no-comparable-token");
     container.append(estimate, element('p', comparison), table);
 }
 
 export function renderFields(container, rows, differenceOnly, selected, { left: leftLabel = 'Local', right: rightLabel = 'Online' } = {}) {
     container.replaceChildren();
     const visible = rows.filter(row => !differenceOnly || row.different);
-    if (!visible.length) container.append(element('p', 'No known differences.'));
+    if (!visible.length) container.append(element('p', t("ui.no-known-differences")));
     for (const row of visible) {
         const section = element('section', null, 'cl-smart-field');
-        const unknown = rightLabel === 'Online' ? 'Unknown online' : 'Unknown · ' + rightLabel;
-        const status = row.online === undefined ? unknown : row.different ? 'Different' : 'Same';
-        const label = row.label + ' · ' + status;
+        const unknown = rightLabel === 'Online' ? t('ui.unknown-online') : t('smart.unknownSide', { side:sideLabel(rightLabel) });
+        const status = row.online === undefined ? unknown : row.different ? t("ui.different") : t("ui.same");
+        const label = (Object.hasOwn(fields, row.key) ? fieldLabel(row.key) : row.label) + ' · ' + status;
         if (selected?.has(row.key)) {
             const choice = element('label');
             const checkbox = element('input');
@@ -356,7 +363,7 @@ export function renderFields(container, rows, differenceOnly, selected, { left: 
             checkbox.value = row.key;
             checkbox.checked = selected.get(row.key);
             checkbox.onchange = () => selected.set(row.key, checkbox.checked);
-            choice.append(checkbox, document.createTextNode(' Apply ' + label));
+            choice.append(checkbox, document.createTextNode(' ' + t('smart.applyField', { field:label })));
             section.append(choice);
         } else {
             section.append(element('h4', label));
@@ -367,7 +374,7 @@ export function renderFields(container, rows, differenceOnly, selected, { left: 
             ? generateSideBySideDiff(row.local, row.online) : null;
         for (const [index, value] of [left, right].entries()) {
             const col = element('div', null, 'cl-smart-value');
-            col.append(element('small', index ? rightLabel : leftLabel));
+            col.append(element('small', sideLabel(index ? rightLabel : leftLabel)));
             const body = element('div', value);
             if (diff && !empty(index ? row.online : row.local)) body.innerHTML = index ? diff.remoteHtml : diff.localHtml;
             col.append(body);
@@ -386,16 +393,16 @@ export async function reviewSmartImport(online, candidates, options = {}) {
     dialog.id = 'preImportDuplicateModal';
     dialog.classList.add('visible');
     dialog.setAttribute('aria-labelledby', 'clSmartImportTitle');
-    const heading = element('h2', options.preview ? 'Compare with local character' : 'Review possible duplicates');
+    const heading = element('h2', options.preview ? t("ui.compare-with-local-character") : t("ui.review-possible-duplicates"));
     heading.id = 'clSmartImportTitle';
     const header = element('header');
-    const close = button('Close');
+    const close = button(t("ui.close"));
     header.append(heading, close);
     const body = element('div', null, 'cl-smart-content');
-    const pickerLabel = element('label', 'Local character', 'cl-smart-picker');
+    const pickerLabel = element('label', t("ui.local-character"), 'cl-smart-picker');
     const picker = element('select');
     for (const [index, candidate] of candidates.entries()) {
-        const name = candidate.char.data?.name || candidate.char.name || 'Unnamed character';
+        const name = candidate.char.data?.name || candidate.char.name || t("ui.unnamed-character");
         picker.append(new Option(name + ' · ' + candidate.char.avatar, String(index)));
     }
     pickerLabel.append(picker);
@@ -404,26 +411,26 @@ export async function reviewSmartImport(online, candidates, options = {}) {
     const status = element('p', null, 'cl-smart-status');
     status.setAttribute('role', 'status');
     const details = element('details');
-    details.append(element('summary', 'Token breakdown'));
+    details.append(element('summary', t("ui.token-breakdown")));
     const tokenContent = element('div');
     details.append(tokenContent);
     const compare = element('details');
-    compare.append(element('summary', 'Compare card fields'));
+    compare.append(element('summary', t("ui.compare-card-fields")));
     const choiceLabel = element('label', null, 'cl-smart-filter');
     const filter = element('input');
     filter.type = 'checkbox';
-    choiceLabel.append(filter, document.createTextNode(' Only differences'));
+    choiceLabel.append(filter, document.createTextNode(t("ui.only-differences")));
     const differences = element('div');
     compare.append(choiceLabel, differences);
     body.append(pickerLabel, pairs, reason, status, details, compare);
     const footer = element('footer');
-    const skip = button(options.preview ? 'Done' : 'Skip');
+    const skip = button(options.preview ? t("ui.done") : t("ui.skip"));
     skip.id = 'preImportSkipBtn';
-    const separate = button('Import as separate character');
+    const separate = button(t("ui.import-as-separate-character"));
     separate.id = 'preImportAnyway';
     separate.hidden = !!options.preview || online.allowImport === false;
-    const update = button('Update existing character');
-    const link = button('Link existing character', 'primary');
+    const update = button(t("ui.update-existing-character"));
+    const link = button(t("ui.link-existing-character"), 'primary');
     footer.append(skip, separate, update, link);
     dialog.append(header, body, footer);
 
@@ -432,9 +439,9 @@ export async function reviewSmartImport(online, candidates, options = {}) {
         let tokenController;
         const finish = answer => { choice = answer; dialog.close(); };
         const tokenSummary = (tokens, side) => {
-            if (side === 'online' && !tokens.rows.some(row => row.remote !== undefined)) return 'Tokens unknown';
-            return (tokens.exact ? '' : '~') + tokens[side].toLocaleString() + ' tokens'
-                + (side === 'online' && tokens.partial ? ' (available fields)' : '');
+            if (side === 'online' && !tokens.rows.some(row => row.remote !== undefined)) return t("ui.tokens-unknown");
+            return t('smart.tokenCount', { count:tokens[side], estimate:tokens.exact ? '' : '~' })
+                + (side === 'online' && tokens.partial ? ' ' + t('smart.availableFields') : '');
         };
         const showTokens = (card, exact) => {
             const totals = compareTokens(card, online, options.estimate, exact);
@@ -462,7 +469,7 @@ export async function reviewSmartImport(online, candidates, options = {}) {
             saved = null;
             updateSelection = null;
             tokensAndFields(null);
-            status.textContent = 'Reading saved character…';
+            status.textContent = t("ui.reading-saved-character");
             try {
                 const snapshot = await loadLocalCard(candidate.char.avatar);
                 if (seq !== generation || !dialog.open) return;
@@ -480,20 +487,20 @@ export async function reviewSmartImport(online, candidates, options = {}) {
         };
         function tokensAndFields(card) {
             const state = card ? linkState(card, online, registry) : null;
-            const source = state?.provider?.name || registry?.getProvider(online.provider)?.name || 'Online';
+            const source = state?.provider?.name || registry?.getProvider(online.provider)?.name || t('smart.online');
             const localSource = card && registry?.getCharacterProvider(card)?.provider?.name;
             const totals = compareTokens(card || {}, online, options.estimate, card ? saved?.counts : null);
             pairs.replaceChildren(
                 summary('Local', (card || selected.char).data || selected.char, CoreAPI.getCharacterAvatarStThumbUrl(selected.char.avatar),
-                    localSource || 'Local library', card ? tokenSummary(totals, 'local') : 'Tokens unknown'),
+                    localSource || t("ui.local-library"), card ? tokenSummary(totals, 'local') : t("ui.tokens-unknown")),
                 summary('Online', online.fields, online.avatarUrl, source, tokenSummary(totals, 'online')),
             );
             reason.textContent = candidateReason(card
                 ? { ...selected, exactSource:state.status === 'linked' } : selected, online, card || selected.char);
             status.textContent = state?.label || '';
-            link.textContent = state?.status === 'linked' ? 'Already linked' : 'Link existing character';
+            link.textContent = state?.status === 'linked' ? t("ui.already-linked") : t("ui.link-existing-character");
             link.disabled = state?.status !== 'available';
-            update.textContent = 'Update existing character';
+            update.textContent = t("ui.update-existing-character");
             rows = card ? comparisonRows(card, online) : [];
             const known = new Set(rows.filter(row => row.online !== undefined && row.online !== null && row.online !== absent
                 && row.key !== 'character_book' && row.key !== 'character_version').map(row => row.key));
@@ -508,12 +515,12 @@ export async function reviewSmartImport(online, candidates, options = {}) {
         link.onclick = async () => {
             if (busy || !saved) return;
             setBusy(true);
-            status.textContent = 'Saving source link…';
+            status.textContent = t("ui.saving-source-link");
             try {
                 const result = await linkExistingCard(saved, online, registry);
                 try { options.onLink?.(result.card, online.provider); }
                 catch (error) { console.warn('[Smart Import] Saved link could not be displayed immediately.', error); }
-                CoreAPI.showToast(result.choice === 'linked' ? 'Source linked' : 'Already linked', 'success');
+                CoreAPI.showToast(result.choice === 'linked' ? t("ui.source-linked") : t("ui.already-linked"), 'success');
                 finish(result.choice);
             } catch (error) {
                 setBusy(false);
@@ -529,33 +536,33 @@ export async function reviewSmartImport(online, candidates, options = {}) {
                 compare.open = true;
                 filter.checked = true;
                 paintRows();
-                update.textContent = 'Apply selected fields';
-                status.textContent = 'Choose the differences to apply.';
+                update.textContent = t("ui.apply-selected-fields");
+                status.textContent = t("ui.choose-the-differences-to-apply");
                 compare.scrollIntoView({ block:'nearest' });
                 return;
             }
             const changes = Object.fromEntries([...updateSelection].filter(([, checked]) => checked).map(([key]) => [key, online.fields[key]]));
             if (!Object.keys(changes).length) {
-                status.textContent = 'Choose at least one field.';
+                status.textContent = t("ui.choose-at-least-one-field");
                 return;
             }
             setBusy(true);
             try {
                 const current = await loadLocalCard(saved.card.avatar);
-                if (current.revision !== saved.revision) throw new Error('The character changed. Reopen the comparison and review the saved card.');
-                if (current.card.data.extensions?.update_locked) throw new Error('Updates are locked for this character.');
+                if (current.revision !== saved.revision) throw new Error(t("ui.the-character-changed-reopen-the-comparison-and"));
+                if (current.card.data.extensions?.update_locked) throw new Error(t("ui.updates-are-locked-for-this-character"));
                 const versions = CoreAPI.getModule('character-versions');
                 if (current.card.data.extensions?.version_uid) await versions?.autoSnapshotBeforeChange?.(current.card, 'update');
                 const verify = async () => {
                     const { card } = await loadLocalCard(current.card.avatar);
                     if (Object.entries(changes).some(([key, value]) => !equal(card.data[key], value))) {
-                        throw new Error('The selected updates could not be verified.');
+                        throw new Error(t("ui.the-selected-updates-could-not-be-verified"));
                     }
                 };
                 if (!await CoreAPI.applyCardFieldUpdates(current.card.avatar, changes, { surgical:true, verify })) {
-                    throw new Error('The selected updates could not be saved.');
+                    throw new Error(t("ui.the-selected-updates-could-not-be-saved"));
                 }
-                CoreAPI.showToast('Selected fields updated', 'success');
+                CoreAPI.showToast(t("ui.selected-fields-updated"), 'success');
                 finish('updated');
             } catch (error) {
                 setBusy(false);

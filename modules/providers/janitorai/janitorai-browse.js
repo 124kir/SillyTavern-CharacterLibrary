@@ -1,3 +1,6 @@
+import { t as clLocaleLabel } from '../../i18n.js';
+import { markupText as clLocaleMarkup } from '../../i18n.js';
+import { t as clLocaleText } from '../../i18n.js';
 import { attachLocalComparison, onlineCard, reviewOnlineImport, publicCardFields } from '../smart-import.js';
 
 import { BrowseView } from '../browse-view.js';
@@ -129,7 +132,7 @@ function createCard(hit) {
 
     const badges = [];
     if (inLibrary) {
-        badges.push('<span class="browse-feature-badge in-library" title="In Your Library"><i class="fa-solid fa-check"></i></span>');
+        badges.push('<span data-cl-i18n-title="ui.in-your-library" class="browse-feature-badge in-library" title="In Your Library"><i class="fa-solid fa-check"></i></span>');
     } else if (possibleMatch) {
         badges.push(`<span class="browse-feature-badge possible-library pl-${possibleTier.tier}" title="${possibleTier.tooltip}"><i class="fa-solid fa-check"></i></span>`);
     }
@@ -143,18 +146,18 @@ function createCard(hit) {
             <div class="browse-card-image">
                 <img data-src="${escapeHtml(avatarUrl)}" src="${IMG_PLACEHOLDER}" alt="${escapeHtml(name)}" decoding="async" fetchpriority="low" onerror="this.dataset.failed='1';this.src='/img/ai4.png'">
                 ${badges.length ? `<div class="browse-feature-badges">${badges.join('')}</div>` : ''}
-                ${hit.is_nsfw ? '<span class="browse-nsfw-badge">NSFW</span>' : ''}
+                ${hit.is_nsfw ? '<span data-cl-i18n-text="ui.nsfw" class="browse-nsfw-badge">NSFW</span>' : ''}
             </div>
             <div class="browse-card-body">
                 <div class="browse-card-name">${escapeHtml(name)}</div>
-                ${creatorName ? `<span class="browse-card-creator-link" data-creator-id="${escapeHtml(hit.creator_id || '')}" data-creator-name="${escapeHtml(creatorName)}" title="Click to see all characters by ${escapeHtml(creatorName)}">${escapeHtml(creatorName)}</span>` : ''}
+                ${creatorName ? `<span class="browse-card-creator-link" data-creator-id="${escapeHtml(hit.creator_id || '')}" data-creator-name="${escapeHtml(creatorName)}" title="${clLocaleMarkup("ui.click-to-see-all-characters-by-adeb0408", [(escapeHtml(creatorName))])}">${escapeHtml(creatorName)}</span>` : ''}
                 <div class="browse-card-tags">
                     ${tags.map(t => `<span class="browse-card-tag" title="${escapeHtml(t)}">${escapeHtml(t)}</span>`).join('')}
                 </div>
             </div>
             <div class="browse-card-footer">
-                <span class="browse-card-stat" title="Chats"><i class="fa-solid fa-comments"></i> ${formatNumber(hit.chat_count || 0)}</span>
-                <span class="browse-card-stat" title="Messages"><i class="fa-solid fa-envelope"></i> ${formatNumber(hit.message_count || 0)}</span>
+                <span data-cl-i18n-title="ui.chats" class="browse-card-stat" title="Chats"><i class="fa-solid fa-comments"></i> ${formatNumber(hit.chat_count || 0)}</span>
+                <span data-cl-i18n-title="ui.messages" class="browse-card-stat" title="Messages"><i class="fa-solid fa-envelope"></i> ${formatNumber(hit.message_count || 0)}</span>
                 ${dateInfo}
             </div>
         </div>
@@ -236,10 +239,10 @@ function renderQueueBanner(grid, err, waitMinutes, { expired = false } = {}) {
     renderBrowseError(grid, {
         provider: 'janitorai',
         error: err,
-        title: 'JanitorAI queue is active',
+        title: clLocaleText("ui.janitorai-queue-is-active-cc5215aa"),
         message: expired
-            ? `JanitorAI's waiting room is still up after ${elapsedMin} minutes, so automatic checking stopped. Press Retry to check again (it re-enters the queue).`
-            : `JanitorAI put visitors in a waiting room (high load or maintenance). Character Library is holding your place in the queue and checks every 20 seconds; the grid loads by itself the moment you are through.${est}${waited}${stalled}`,
+            ? clLocaleText("ui.janitorai-s-waiting-room-is-still-ffcafc4c", { p0: (elapsedMin) })
+            : clLocaleText("ui.janitorai-put-visitors-in-a-waiting-495ebdec", { p0: (est), p1: (waited), p2: (stalled) }),
         view: jaMode,
         flags: { nsfw: jaNsfwEnabled, following: jaMode === 'following', managedBrowser: getBrowserMode() === 'managed', hasEndpoint: !!getBrowserEndpoint() },
         retry: () => loadCharacters(false),
@@ -298,7 +301,7 @@ async function loadCharacters(append = false) {
     }
     if (loadMoreBtn) {
         loadMoreBtn.disabled = true;
-        loadMoreBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Loading...';
+        loadMoreBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.loading", []) + "");
     }
 
     try {
@@ -370,8 +373,8 @@ async function loadCharacters(append = false) {
             grid.innerHTML = `
                 <div style="grid-column: 1 / -1; padding: 40px; text-align: center; color: var(--text-muted);">
                     <i class="fa-solid fa-ghost" style="font-size: 2rem; opacity: 0.5;"></i>
-                    <p style="margin-top: 12px; font-weight: 600;">No characters found</p>
-                    <p style="margin-top: 8px; font-size: 0.9em;">Try a different search term or relax your tag filters.</p>
+                    <p data-cl-i18n-text="ui.no-characters-found-2" style="margin-top: 12px; font-weight: 600;">No characters found</p>
+                    <p data-cl-i18n-text="ui.try-a-different-search-term-or-e86e5e3b" style="margin-top: 8px; font-size: 0.9em;">Try a different search term or relax your tag filters.</p>
                 </div>
             `;
         }
@@ -388,7 +391,7 @@ async function loadCharacters(append = false) {
             jaIsLoading = false;
             if (loadMoreBtn) {
                 loadMoreBtn.disabled = false;
-                loadMoreBtn.innerHTML = '<i class="fa-solid fa-plus"></i> Load More';
+                loadMoreBtn.innerHTML = ("<i class=\"fa-solid fa-plus\"></i>" + " " + clLocaleMarkup("ui.load-more", []) + "");
             }
         }
     }
@@ -402,7 +405,7 @@ function handleLoadError(err, append, grid) {
         startQueueWatch();
         if (append) {
             jaCurrentPage = Math.max(1, jaCurrentPage - 1);
-            showToast('JanitorAI queue is active. Holding your place; the grid refreshes once you are through.', 'info', 8000);
+            showToast(clLocaleText("ui.janitorai-queue-is-active-holding-your-798a7140"), 'info', 8000);
             return;
         }
         renderQueueBanner(grid, err, err?.queueWaitMinutes);
@@ -417,25 +420,25 @@ function handleLoadError(err, append, grid) {
         jaHasMore = false;
         updateLoadMore();
         showToast(code === 'HAMPTER_TOKEN_EXPIRED'
-            ? 'Your JanitorAI session expired. Re-paste your token in Settings to keep browsing.'
-            : 'JanitorAI serves only the first page without a login. Add your JanitorAI session in Settings for more.', 'info', 7000);
+            ? clLocaleText("ui.your-janitorai-session-expired-re-paste-b32ed502")
+            : clLocaleText("ui.janitorai-serves-only-the-first-page-7fc87c1d"), 'info', 7000);
         return;
     }
     if (code === 'HAMPTER_RATE_LIMITED' && append) {
         jaCurrentPage = Math.max(1, jaCurrentPage - 1);
-        showToast('JanitorAI is rate limiting. Give it a moment, then load more.', 'warning', 6000);
+        showToast(clLocaleText("ui.janitorai-is-rate-limiting-give-it-082adf0d"), 'warning', 6000);
         return;
     }
     if (code === 'HAMPTER_BLOCKED' && append) {
         jaCurrentPage = Math.max(1, jaCurrentPage - 1);
         showToast(err?.browserError
-            ? 'The browser endpoint did not answer, so this page could not load. Check it under Settings > Online > JanitorAI and press Test.'
-            : 'Cloudflare blocked this page load. Check the browser under Settings > Online > JanitorAI: press Test there to see what is failing.', 'warning', 6000);
+            ? clLocaleText("ui.the-browser-endpoint-did-not-answer-dc77bac8")
+            : clLocaleText("ui.cloudflare-blocked-this-page-load-check-c979a3d9"), 'warning', 6000);
         return;
     }
 
     if (code === 'HAMPTER_RATE_LIMITED') {
-        showToast('JanitorAI is rate limiting. Wait a moment and try again.', 'warning', 7000);
+        showToast(clLocaleText("ui.janitorai-is-rate-limiting-wait-a-7697900d"), 'warning', 7000);
         if (!append && grid) grid.innerHTML = '';
         return;
     }
@@ -446,8 +449,8 @@ function handleLoadError(err, append, grid) {
             grid.innerHTML = `
                 <div style="grid-column: 1 / -1; padding: 40px; text-align: center; color: var(--text-muted); max-width: 560px; margin: 0 auto;">
                     <i class="fa-solid fa-user-lock" style="font-size: 2rem; color: #f5a623;"></i>
-                    <p style="margin-top: 12px; color: var(--text-primary);"><strong>${expired ? 'Your JanitorAI session expired' : 'JanitorAI requires an account for this request'}</strong></p>
-                    <p style="margin-top: 8px; font-size: 0.9em;">Add your JanitorAI session in Settings &gt; Online &gt; JanitorAI to browse past the first page.</p>
+                    <p style="margin-top: 12px; color: var(--text-primary);"><strong>${expired ? clLocaleMarkup("ui.your-janitorai-session-expired-7f60400c", []) : clLocaleMarkup("ui.janitorai-requires-an-account-for-2e0dfb2c", [])}</strong></p>
+                    <p data-cl-i18n-text="ui.add-your-janitorai-session-in-settings-7f2ab0e2" style="margin-top: 8px; font-size: 0.9em;">Add your JanitorAI session in Settings &gt; Online &gt; JanitorAI to browse past the first page.</p>
                 </div>
             `;
             return;
@@ -458,22 +461,22 @@ function handleLoadError(err, append, grid) {
         renderBrowseError(grid, {
             provider: 'janitorai',
             error: err,
-            title: endpointDown ? 'Could not reach the browser' : (noBrowser ? 'JanitorAI needs a browser' : undefined),
+            title: endpointDown ? clLocaleText("ui.could-not-reach-the-browser-ff71b986") : (noBrowser ? clLocaleText("ui.janitorai-needs-a-browser-9c229339") : undefined),
             message: endpointDown
-                ? `The browser endpoint in Settings did not answer (${err.browserError}), so this fell back to a direct request, which Cloudflare refused. Start the built-in browser or fix the endpoint, then press Test.`
+                ? clLocaleText("ui.the-browser-endpoint-in-settings-did-78418a48", { p0: (err.browserError) })
                 : noBrowser
-                    ? 'Cloudflare refuses every request that is not a real browser. Start the built-in browser under Settings > Online > JanitorAI, or point Character Library at one you run yourself.'
-                    : `Load failed: ${err.message}`,
+                    ? clLocaleText("ui.cloudflare-refuses-every-request-that-is-1411c8d9")
+                    : clLocaleText("ui.load-failed-3d24a10f", { p0: (err.message) }),
             view: jaMode,
             flags: { nsfw: jaNsfwEnabled, following: jaMode === 'following', managedBrowser: getBrowserMode() === 'managed', hasEndpoint: !!getBrowserEndpoint() },
             help: (endpointDown || noBrowser)
-                ? { label: 'How the JanitorAI browser works', section: 'providers', anchor: 'helpJanitorai' }
+                ? { get label() { return clLocaleLabel("ui.how-the-janitorai-browser-works-c1b74e08"); }, section: 'providers', anchor: 'helpJanitorai' }
                 : undefined,
             retry: () => loadCharacters(false),
         });
         return;
     }
-    showToast(`JanitorAI load failed: ${err.message}`, 'error');
+    showToast(clLocaleText("ui.janitorai-load-failed-b0cf67ff", { p0: (err.message) }), 'error');
 }
 
 function renderEmptyFollowing(grid) {
@@ -481,8 +484,8 @@ function renderEmptyFollowing(grid) {
     grid.innerHTML = `
         <div style="grid-column: 1 / -1; padding: 40px; text-align: center; color: var(--text-muted);">
             <i class="fa-solid fa-user-group" style="font-size: 2rem; opacity: 0.5;"></i>
-            <p style="margin-top: 12px; font-weight: 600;">You are not following anyone</p>
-            <p style="margin-top: 8px; font-size: 0.9em;">Follow creators on janitorai.com, or use the manager below to add them.</p>
+            <p data-cl-i18n-text="ui.you-are-not-following-anyone-c254ac0b" style="margin-top: 12px; font-weight: 600;">You are not following anyone</p>
+            <p data-cl-i18n-text="ui.follow-creators-on-janitorai-com-or-9dfc710d" style="margin-top: 8px; font-size: 0.9em;">Follow creators on janitorai.com, or use the manager below to add them.</p>
         </div>
     `;
     updateLoadMore();
@@ -549,7 +552,7 @@ function openPreviewModal(hit) {
     BrowseView.adjustPortraitPosition(avatarImg);
     document.getElementById('janitoraiCharName').textContent = name;
     const creatorEl = document.getElementById('janitoraiCharCreator');
-    creatorEl.textContent = hit.creator_name || 'Unknown';
+    creatorEl.textContent = hit.creator_name || clLocaleText("ui.unknown");
     creatorEl.dataset.creatorId = hit.creator_id || '';
     document.getElementById('janitoraiOpenInBrowserBtn').href = janitoraiCharacterUrl(charId, name);
 
@@ -557,7 +560,7 @@ function openPreviewModal(hit) {
     document.getElementById('janitoraiCharMessages').textContent = formatNumber(hit.message_count || 0);
     document.getElementById('janitoraiCharDate').textContent = hit.created_at
         ? new Date(hit.created_at).toLocaleDateString()
-        : 'Unknown';
+        : clLocaleText("ui.unknown");
     setTokenStat(hit.total_tokens || 0);
     setHiddenNotice(null);
 
@@ -616,7 +619,7 @@ function setImportButtonState(inLibrary, possibleMatch, state = 'ready') {
     if (!importBtn) return;
     importBtn.title = '';
     if (inLibrary) {
-        importBtn.innerHTML = '<i class="fa-solid fa-check"></i> In Library';
+        importBtn.innerHTML = ("<i class=\"fa-solid fa-check\"></i>" + " " + clLocaleMarkup("ui.in-library-c6672811", []) + "");
         importBtn.classList.add('secondary');
         importBtn.classList.remove('primary', 'warning');
         importBtn.disabled = false;
@@ -626,22 +629,22 @@ function setImportButtonState(inLibrary, possibleMatch, state = 'ready') {
     // (the listing's showdefinition lies), so the button stays off until that truth lands.
     if (state === 'pending' || state === 'unavailable') {
         importBtn.innerHTML = state === 'pending'
-            ? '<i class="fa-solid fa-spinner fa-spin"></i> Import'
-            : '<i class="fa-solid fa-download"></i> Import';
+            ? ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.import", []) + "")
+            : ("<i class=\"fa-solid fa-download\"></i>" + " " + clLocaleMarkup("ui.import", []) + "");
         importBtn.classList.add('primary');
         importBtn.classList.remove('secondary', 'warning');
         importBtn.disabled = true;
         importBtn.title = state === 'pending'
-            ? 'Waiting for character details'
-            : 'Character details could not be loaded; importing needs the same request';
+            ? clLocaleText("ui.waiting-for-character-details-74b8632d")
+            : clLocaleText("ui.character-details-could-not-be-loaded-f02d907f");
         return;
     }
     if (possibleMatch) {
-        importBtn.innerHTML = '<i class="fa-solid fa-download"></i> Import (Possible Match)';
+        importBtn.innerHTML = ("<i class=\"fa-solid fa-download\"></i>" + " " + clLocaleMarkup("ui.import-possible-match-6c8c9a87", []) + "");
         importBtn.classList.add('warning');
         importBtn.classList.remove('primary', 'secondary');
     } else {
-        importBtn.innerHTML = '<i class="fa-solid fa-download"></i> Import';
+        importBtn.innerHTML = ("<i class=\"fa-solid fa-download\"></i>" + " " + clLocaleMarkup("ui.import", []) + "");
         importBtn.classList.add('primary');
         importBtn.classList.remove('secondary', 'warning');
     }
@@ -673,22 +676,22 @@ function setHiddenNotice(tokens, noProxy = false) {
     if (noProxy) {
         el.innerHTML = buildProviderNotice({
             kind: 'error',
-            title: `Locked definition, no proxy${size}.`,
+            title: clLocaleText("ui.locked-definition-no-proxy-60dc37c6", { p0: (size) }),
             message: configured
-                ? 'The creator turned off proxy access, so it cannot be extracted normally. Character Library can ask the JanitorAI model to repeat it, which usually works but is not guaranteed to be exact.'
-                : 'The creator turned off proxy access. Set up a browser in Settings to try recovering it anyway.',
-            actions: configured ? [{ key: 'tryanyway', label: 'Try anyway', icon: 'fa-solid fa-wand-magic-sparkles' }] : [],
+                ? clLocaleText("ui.the-creator-turned-off-proxy-access-55a38c0f")
+                : clLocaleText("ui.the-creator-turned-off-proxy-access-85d6a5e8"),
+            actions: configured ? [{ key: 'tryanyway', get label() { return clLocaleLabel("ui.try-anyway-06ddd612"); }, icon: 'fa-solid fa-wand-magic-sparkles' }] : [],
         });
         return;
     }
     // No browser means no definition and no greetings, so say so plainly.
     el.innerHTML = buildProviderNotice({
         kind: 'hidden',
-        title: `Hidden definition${size}.`,
+        title: clLocaleText("ui.hidden-definition-3f04e18e", { p0: (size) }),
         message: configured
-            ? 'Importing extracts it first, so it takes longer than usual. Or use the button to preview it now.'
-            : 'Set up a browser in Settings to extract it. Importing now gets you no definition and no greetings.',
-        actions: configured ? [{ key: 'recover', label: 'Extract now', icon: 'fa-solid fa-unlock' }] : [],
+            ? clLocaleText("ui.importing-extracts-it-first-so-it-a4475b3b")
+            : clLocaleText("ui.set-up-a-browser-in-settings-1da8cf14"),
+        actions: configured ? [{ key: 'recover', get label() { return clLocaleLabel("ui.extract-now-f4bcbfac"); }, icon: 'fa-solid fa-unlock' }] : [],
     });
 }
 
@@ -734,7 +737,7 @@ function setRecoverProgress(text) {
         tmp.innerHTML = buildProviderNotice({
             kind: 'info',
             icon: 'fa-solid fa-spinner fa-spin',
-            title: 'Extracting, this can take a few minutes',
+            title: clLocaleText("ui.extracting-this-can-take-a-few-aef07a79"),
             message: line,
         });
         bar = tmp.firstElementChild;
@@ -766,7 +769,7 @@ async function recoverDefinitionIntoPreview() {
     const charId = hit?.character_id || hit?.id;
     if (!charId) return;
     const btn = document.querySelector('#janitoraiHiddenNotice [data-notice-action="recover"]');
-    if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Extracting...'; }
+    if (btn) { btn.disabled = true; btn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.extracting-f065fc61", []) + ""); }
     // No phases here, so it stays static; otherwise a multi-minute wait signals only a spinner.
     setRecoverProgress('Reading the assembled prompt from JanitorAI.');
 
@@ -790,13 +793,13 @@ async function recoverDefinitionIntoPreview() {
                 (el, text) => { el.dataset.fullContent = text; });
         }
         setHiddenNotice(null);
-        showToast('Definition and greeting recovered', 'success');
+        showToast(clLocaleText("ui.definition-and-greeting-recovered-d30c5ffd"), 'success');
     } catch (err) {
         if (err?.cancelled || !isRecoverRunLive(run)) return;
         endRecoverRun(run);
         clearRecoverProgress();
-        showToast(`Could not extract this character: ${err.message}`, 'error', 8000);
-        if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-unlock"></i> Extract now'; }
+        showToast(clLocaleText("ui.could-not-extract-this-character-ce97afda", { p0: (err.message) }), 'error', 8000);
+        if (btn) { btn.disabled = false; btn.innerHTML = ("<i class=\"fa-solid fa-unlock\"></i>" + " " + clLocaleMarkup("ui.extract-now-f4bcbfac", []) + ""); }
     }
 }
 
@@ -835,14 +838,14 @@ async function recoverLockedIntoPreview() {
                 (el, text) => { el.dataset.fullContent = text; });
         }
         setHiddenNotice(null);
-        showToast('Recovered from the model. Check it before relying on it: this is not the creator file.', 'warning', 9000);
+        showToast(clLocaleText("ui.recovered-from-the-model-check-it-299391f2"), 'warning', 9000);
     } catch (err) {
         // A cancel is the reader closing the card, which needs no error about it.
         if (err?.cancelled || !isRecoverRunLive(run)) return;
         endRecoverRun(run);
         clearRecoverProgress();
-        showToast(`Could not recover this character: ${err.message}`, 'error', 8000);
-        if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles"></i> Try anyway'; }
+        showToast(clLocaleText("ui.could-not-recover-this-character-8a39f768", { p0: (err.message) }), 'error', 8000);
+        if (btn) { btn.disabled = false; btn.innerHTML = ("<i class=\"fa-solid fa-wand-magic-sparkles\"></i>" + " " + clLocaleMarkup("ui.try-anyway-06ddd612", []) + ""); }
     }
 }
 
@@ -886,7 +889,7 @@ async function fetchAndPopulateDetails(hit, token) {
                             : failBrowserError
                                 ? 'The browser endpoint did not answer, so the definition could not be fetched. Check it under Settings > Online > JanitorAI and press Test.'
                                 : 'Cloudflare blocked the definition fetch. Check the browser under Settings > Online > JanitorAI: press Test there to see what is failing.';
-                descEl.innerHTML = `<em style="color: var(--text-secondary, #888)">${msg}${limited ? '' : ' Importing uses the same request, so it will not work until this does.'}</em>`;
+                descEl.innerHTML = `<em style="color: var(--text-secondary, #888)">${msg}${limited ? '' : (" " + clLocaleMarkup("ui.importing-uses-the-same-request-9e764c40", []))}</em>`;
             }
             hideSections(['janitoraiCharScenarioSection', 'janitoraiCharFirstMsgSection', 'janitoraiCharExamplesSection', 'janitoraiCharLorebookSection']);
             setImportButtonState(isCharInLocalLibrary(hit), false, 'unavailable');
@@ -946,7 +949,7 @@ async function fetchAndPopulateDetails(hit, token) {
         debugLog('[JanitoraiBrowse] Detail error:', err);
         if (token === jaDetailToken) {
             const descEl = document.getElementById('janitoraiCharDescription');
-            if (descEl) descEl.innerHTML = '<em style="color: var(--text-secondary, #888)">Could not load the character definition. Importing uses the same request, so it will not work until this does.</em>';
+            if (descEl) descEl.innerHTML = "<em data-cl-i18n-text=\"ui.could-not-load-the-character-definition-1ad59fb2\" style=\"color: var(--text-secondary, #888)\">Could not load the character definition. Importing uses the same request, so it will not work until this does.</em>";
             setImportButtonState(isCharInLocalLibrary(hit), false, 'unavailable');
         }
     }
@@ -1127,17 +1130,17 @@ function renderLorebookSummary(detail) {
     const bookCount = Math.max(listed.length, book ? 1 : 0);
     if (stat && statCount) {
         statCount.textContent = String(bookCount);
-        stat.innerHTML = `<i class="fa-solid fa-book"></i> <span id="janitoraiCharLorebookCount">${bookCount}</span> lorebook${bookCount === 1 ? '' : 's'}`;
+        stat.innerHTML = `<i class="fa-solid fa-book"></i> <span id="janitoraiCharLorebookCount">${bookCount}</span> ${clLocaleMarkup("ui.lorebook-6c0e9420", [(bookCount === 1 ? '' : 's')])}`;
         stat.style.display = 'flex';
     }
 
     section.style.display = 'block';
     if (!book) {
-        el.innerHTML = `<em style="color: var(--text-secondary, #888)">${listed.length} lorebook${listed.length === 1 ? '' : 's'} listed, but the creator kept the contents private.</em>`;
+        el.innerHTML = `<em style="color: var(--text-secondary, #888)">${clLocaleMarkup("ui.lorebooks-listed-the-creator-kept-the-07bf7970", [(listed.length)])}</em>`;
         return;
     }
     // Deferred: a large book is a lot of markup and the section is usually collapsed.
-    const header = `<div class="janitorai-lorebook-head">${escapeHtml(book.name)} &middot; ${book.entries.length} ${book.entries.length === 1 ? 'entry' : 'entries'}</div>`;
+    const header = `<div class="janitorai-lorebook-head">${escapeHtml(book.name)} &middot; ${escapeHtml(clLocaleText('ui.entry-count', { count: book.entries.length }))}</div>`;
     deferRender(el, () => header + CoreAPI.renderLorebookEntriesHtml(book.entries));
 }
 
@@ -1180,7 +1183,7 @@ async function importCharacter(hit) {
     const importBtn = document.getElementById('janitoraiImportBtn');
     if (importBtn) {
         importBtn.disabled = true;
-        importBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Checking...';
+        importBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.checking", []) + "");
     }
 
     try {
@@ -1202,7 +1205,7 @@ async function importCharacter(hit) {
         const setBtn = (html) => { if (importBtn) importBtn.innerHTML = html; };
         setBtn(willRecover
             ? `<i class="fa-solid fa-spinner fa-spin"></i> ${recoverPhaseLabel('setup')}`
-            : '<i class="fa-solid fa-spinner fa-spin"></i> Importing...');
+            : ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.importing-89a91ff8", []) + ""));
         if (willRecover) setRecoverProgress(recoverProgressText('setup'));
         // Owns the banner so a stale run cannot paint over this one, and carries the signal that
         // lets closing the card reach the server.
@@ -1256,10 +1259,10 @@ async function importCharacter(hit) {
     } catch (err) {
         clearRecoverProgress();
         console.error('[JanitoraiBrowse] Import failed:', err);
-        showToast(`Import failed: ${err.message}`, 'error');
+        showToast(clLocaleText("ui.import-failed-6b6cfa63", { p0: (err.message) }), 'error');
         if (importBtn) {
             importBtn.disabled = false;
-            importBtn.innerHTML = '<i class="fa-solid fa-download"></i> Import';
+            importBtn.innerHTML = ("<i class=\"fa-solid fa-download\"></i>" + " " + clLocaleMarkup("ui.import", []) + "");
         }
     }
 }
@@ -1285,7 +1288,7 @@ function markCardAsImported(charId) {
         if (badgesEl) {
             badgesEl.querySelector('.possible-library')?.remove();
             if (!badgesEl.querySelector('.in-library')) {
-                badgesEl.insertAdjacentHTML('afterbegin', '<span class="browse-feature-badge in-library" title="In Your Library"><i class="fa-solid fa-check"></i></span>');
+                badgesEl.insertAdjacentHTML('afterbegin', '<span data-cl-i18n-title="ui.in-your-library" class="browse-feature-badge in-library" title="In Your Library"><i class="fa-solid fa-check"></i></span>');
             }
         }
     }
@@ -1307,7 +1310,7 @@ function renderTagsList(filter = '') {
     if (!container) return;
 
     if (!jaTagCatalogue.length) {
-        container.innerHTML = '<div class="browse-tags-loading"><i class="fa-solid fa-spinner fa-spin"></i> Loading tags...</div>';
+        container.innerHTML = '<div data-cl-i18n-text="ui.loading-tags" class="browse-tags-loading"><i class="fa-solid fa-spinner fa-spin"></i> Loading tags...</div>';
         return;
     }
 
@@ -1317,7 +1320,7 @@ function renderTagsList(filter = '') {
         : jaTagCatalogue;
 
     if (!filtered.length) {
-        container.innerHTML = '<div class="browse-tags-empty">No matching tags</div>';
+        container.innerHTML = '<div data-cl-i18n-text="ui.no-matching-tags" class="browse-tags-empty">No matching tags</div>';
         return;
     }
 
@@ -1369,7 +1372,7 @@ function updateFiltersButton() {
     const count = [jaFilterHideOwned, jaFilterHidePossible, jaFilterHideNoProxy].filter(Boolean).length;
     btn.classList.toggle('has-filters', count > 0);
     const span = btn.querySelector('span');
-    if (span) span.textContent = count > 0 ? `Features (${count})` : 'Features';
+    if (span) span.textContent = count > 0 ? clLocaleText("ui.features-a644e97c", { p0: (count) }) : clLocaleText("ui.features");
 }
 
 function updateNsfwToggle() {
@@ -1377,12 +1380,12 @@ function updateNsfwToggle() {
     if (!btn) return;
     if (jaNsfwEnabled) {
         btn.classList.add('active');
-        btn.innerHTML = '<i class="fa-solid fa-fire"></i> <span>NSFW On</span>';
-        btn.title = 'NSFW content enabled - click to show SFW only';
+        btn.innerHTML = '<i class="fa-solid fa-fire"></i> <span data-cl-i18n-text="ui.nsfw-on">NSFW On</span>';
+        btn.title = clLocaleText("ui.nsfw-content-enabled-click-to-show-db9465a4");
     } else {
         btn.classList.remove('active');
-        btn.innerHTML = '<i class="fa-solid fa-shield-halved"></i> <span>SFW Only</span>';
-        btn.title = 'Showing SFW only - click to include NSFW';
+        btn.innerHTML = '<i class="fa-solid fa-shield-halved"></i> <span data-cl-i18n-text="ui.sfw-only">SFW Only</span>';
+        btn.title = clLocaleText("ui.showing-sfw-only-click-to-include-b641aa98");
     }
 }
 
@@ -1484,9 +1487,9 @@ function syncCreatorFollowBtn() {
     btn.disabled = false;
     btn.classList.toggle('following', jaFollowingCurrentCreator);
     btn.innerHTML = jaFollowingCurrentCreator
-        ? '<i class="fa-solid fa-heart"></i> <span>Following</span>'
-        : '<i class="fa-solid fa-heart"></i> <span>Follow</span>';
-    btn.title = jaFollowingCurrentCreator ? 'Unfollow this creator on JanitorAI' : 'Follow this creator on JanitorAI';
+        ? '<i class="fa-solid fa-heart"></i> <span data-cl-i18n-text="ui.following">Following</span>'
+        : '<i class="fa-solid fa-heart"></i> <span data-cl-i18n-text="ui.follow">Follow</span>';
+    btn.title = jaFollowingCurrentCreator ? clLocaleText("ui.unfollow-this-creator-on-janitorai-1103cf19") : clLocaleText("ui.follow-this-creator-on-janitorai");
 }
 
 function syncBannerFollowState(creatorId, following) {
@@ -1519,18 +1522,18 @@ async function toggleCreatorFollow() {
         await setJanitoraiFollow(jaCreatorFilter.id, next);
         jaFollowingCurrentCreator = next;
         jaFollowedLoaded = false;   // the manager list is now stale
-        showToast(next ? `Now following ${jaCreatorFilter.name}` : `Unfollowed ${jaCreatorFilter.name}`, next ? 'success' : 'info');
+        showToast(next ? clLocaleText("ui.now-following-e4fb10f7", { p0: (jaCreatorFilter.name) }) : clLocaleText("ui.unfollowed-c5acf82c", { p0: (jaCreatorFilter.name) }), next ? 'success' : 'info');
     } catch (e) {
         const code = e?.code;
         if (code === 'HAMPTER_TOKEN_EXPIRED') {
-            showToast('Your JanitorAI session expired. Re-paste your token in Settings to follow creators.', 'warning', 7000);
+            showToast(clLocaleText("ui.your-janitorai-session-expired-re-paste-81e61a2e"), 'warning', 7000);
         } else if (code === 'HAMPTER_LOGIN_REQUIRED') {
-            showToast('Add your JanitorAI session in Settings to follow creators.', 'warning', 7000);
+            showToast(clLocaleText("ui.add-your-janitorai-session-in-settings-13bbaeee"), 'warning', 7000);
         } else if (code === 'HAMPTER_BLOCKED' && !hasBrowserEndpoint()) {
             // Without a browser the write hits the Cloudflare-blocked direct leg; name the fix.
-            showToast('Following needs the browser under Settings > Online > JanitorAI. Start it there, or follow on janitorai.com.', 'warning', 9000);
+            showToast(clLocaleText("ui.following-needs-the-browser-under-settings-96ad66bb"), 'warning', 9000);
         } else {
-            showToast(`Could not update follow: ${e.message}`, 'error', 7000);
+            showToast(clLocaleText("ui.could-not-update-follow-0ca0725b", { p0: (e.message) }), 'error', 7000);
         }
     } finally {
         syncCreatorFollowBtn();
@@ -1539,7 +1542,7 @@ async function toggleCreatorFollow() {
 
 function filterByCreator(creatorId, creatorName) {
     if (!creatorId) {
-        showToast('That card did not carry a creator id', 'warning');
+        showToast(clLocaleText("ui.that-card-did-not-carry-a-ec3c06e3"), 'warning');
         return;
     }
     jaCreatorFilter = { id: creatorId, name: creatorName || 'Creator' };
@@ -1560,7 +1563,7 @@ function filterByCreator(creatorId, creatorName) {
     const banner = document.getElementById('janitoraiCreatorBanner');
     const bannerName = document.getElementById('janitoraiCreatorBannerName');
     if (banner && bannerName) {
-        bannerName.textContent = creatorName || 'Creator';
+        bannerName.textContent = creatorName || clLocaleText("ui.creator");
         banner.classList.remove('hidden');
         refreshCreatorFollowState();
         window.pushOverlayGuard?.();
@@ -1592,7 +1595,7 @@ async function resolveCreatorInput(raw) {
         return null;
     }
     if (!results.length) {
-        showToast(`No JanitorAI creator found matching "${query}".`, 'warning', 6000);
+        showToast(clLocaleText("ui.no-janitorai-creator-found-matching-089af142", { p0: (query) }), 'warning', 6000);
         return null;
     }
     const lower = query.toLowerCase();
@@ -1937,18 +1940,18 @@ class JanitoraiBrowseView extends BrowseView {
     getSettingsConfig() {
         return {
             browseSortOptions: [
-                { value: 'popular', label: 'Popular' },
-                { value: 'trending', label: 'Trending' },
-                { value: 'trending24', label: 'Trending (24h)' },
-                { value: 'latest', label: 'Latest' },
-                { value: 'relevance', label: 'Relevance' },
+                { value: 'popular', get label() { return clLocaleLabel("ui.popular-2a7deddb"); } },
+                { value: 'trending', get label() { return clLocaleLabel("ui.trending-ddfe68ad"); } },
+                { value: 'trending24', get label() { return clLocaleLabel("ui.trending-24h-fcb6ae96"); } },
+                { value: 'latest', get label() { return clLocaleLabel("ui.latest-74aca8d4"); } },
+                { value: 'relevance', get label() { return clLocaleLabel("ui.relevance-e8c671d6"); } },
             ],
             // Empty: the following feed accepts no sort.
             followingSortOptions: [],
             // Populated so the "Default view" select appears; library.js gates it on viewModes.length.
             viewModes: [
-                { value: 'browse', label: 'Browse' },
-                { value: 'following', label: 'Following' },
+                { value: 'browse', get label() { return clLocaleLabel("ui.browse-d64fe04c"); } },
+                { value: 'following', get label() { return clLocaleLabel("ui.following"); } },
             ],
         };
     }
@@ -1997,8 +2000,8 @@ class JanitoraiBrowseView extends BrowseView {
     getFollowingManagerSortOptions() {
         // Values must match the base's vocabulary; _sortCreators silently disables sorting on unknowns.
         return [
-            { value: 'name_asc', label: 'Name A-Z' },
-            { value: 'name_desc', label: 'Name Z-A' },
+            { value: 'name_asc', get label() { return clLocaleLabel("ui.name-a-z-aa3c75d2"); } },
+            { value: 'name_desc', get label() { return clLocaleLabel("ui.name-z-a-058e9db5"); } },
         ];
     }
 
@@ -2014,7 +2017,7 @@ class JanitoraiBrowseView extends BrowseView {
                     <i class="fa-solid fa-compass"></i> <span>Browse</span>
                 </button>
                 <button class="chub-view-btn" data-janitorai-view="following" title="New from creators you follow (requires login)">
-                    <i class="fa-solid fa-users"></i> <span>Following</span>
+                    <i class="fa-solid fa-users"></i> <span data-cl-i18n-text="ui.following">Following</span>
                 </button>
             </div>
 
@@ -2036,12 +2039,12 @@ class JanitoraiBrowseView extends BrowseView {
 
             <div class="browse-tags-dropdown-container" style="position: relative;">
                 <button id="janitoraiTagsBtn" class="glass-btn" title="Tag filters">
-                    <i class="fa-solid fa-tags"></i> <span id="janitoraiTagsBtnLabel">Tags</span>
+                    <i class="fa-solid fa-tags"></i> <span data-cl-i18n-text="ui.tags" id="janitoraiTagsBtnLabel">Tags</span>
                 </button>
                 <div id="janitoraiTagsDropdown" class="dropdown-menu browse-tags-dropdown hidden">
                     <div class="browse-tags-search-row">
                         <input type="search" id="janitoraiTagsSearchInput" placeholder="Search tags..." autocomplete="one-time-code">
-                        <button id="janitoraiTagsClearBtn" class="glass-btn icon-only" title="Clear all tag filters">
+                        <button data-cl-i18n-title="ui.clear-all-tag-filters" id="janitoraiTagsClearBtn" class="glass-btn icon-only" title="Clear all tag filters">
                             <i class="fa-solid fa-rotate-left"></i>
                         </button>
                     </div>
@@ -2051,7 +2054,7 @@ class JanitoraiBrowseView extends BrowseView {
 
             <div class="browse-more-filters" style="position: relative;">
                 <button id="janitoraiFiltersBtn" class="glass-btn" title="Additional filters">
-                    <i class="fa-solid fa-sliders"></i> <span>Features</span>
+                    <i class="fa-solid fa-sliders"></i> <span data-cl-i18n-text="ui.features">Features</span>
                 </button>
                 <div id="janitoraiFiltersDropdown" class="dropdown-menu browse-features-dropdown hidden" style="width: 260px;">
                     <div class="dropdown-section-title">Library:</div>
@@ -2063,10 +2066,10 @@ class JanitoraiBrowseView extends BrowseView {
             </div>
 
             <button id="janitoraiNsfwToggle" class="glass-btn nsfw-toggle" title="Toggle NSFW content">
-                <i class="fa-solid fa-shield-halved"></i> <span>SFW Only</span>
+                <i class="fa-solid fa-shield-halved"></i> <span data-cl-i18n-text="ui.sfw-only">SFW Only</span>
             </button>
 
-            <button id="janitoraiRefreshBtn" class="glass-btn icon-only" title="Refresh">
+            <button data-cl-i18n-title="ui.refresh" id="janitoraiRefreshBtn" class="glass-btn icon-only" title="Refresh">
                 <i class="fa-solid fa-sync"></i>
             </button>
         `;
@@ -2080,8 +2083,8 @@ class JanitoraiBrowseView extends BrowseView {
                 <div class="browse-search-bar">
                     <div class="browse-search-input-wrapper">
                         <i class="fa-solid fa-search"></i>
-                        <input type="search" id="janitoraiSearchInput" placeholder="Search JanitorAI characters..." autocomplete="one-time-code">
-                        <button id="janitoraiClearSearchBtn" class="browse-search-clear hidden" title="Clear search">
+                        <input data-cl-i18n-placeholder="ui.search-janitorai-characters-bac53d3a" type="search" id="janitoraiSearchInput" placeholder="Search JanitorAI characters..." autocomplete="one-time-code">
+                        <button data-cl-i18n-title="ui.clear-search" id="janitoraiClearSearchBtn" class="browse-search-clear hidden" title="Clear search">
                             <i class="fa-solid fa-xmark"></i>
                         </button>
                         <button id="janitoraiSearchBtn" class="browse-search-submit">
@@ -2091,8 +2094,8 @@ class JanitoraiBrowseView extends BrowseView {
                     <div class="browse-creator-search">
                         <div class="browse-creator-search-wrapper">
                             <i class="fa-solid fa-user-pen"></i>
-                            <input type="search" id="janitoraiCreatorSearchInput" placeholder="Creator name or profile URL..." autocomplete="one-time-code">
-                            <button id="janitoraiCreatorSearchBtn" class="browse-search-submit" title="Browse a creator's characters">
+                            <input data-cl-i18n-placeholder="ui.creator-name-or-profile-url-e4ce1549" type="search" id="janitoraiCreatorSearchInput" placeholder="Creator name or profile URL..." autocomplete="one-time-code">
+                            <button data-cl-i18n-title="ui.browse-a-creator-s-characters-d320b977" id="janitoraiCreatorSearchBtn" class="browse-search-submit" title="Browse a creator's characters">
                                 <i class="fa-solid fa-arrow-right"></i>
                             </button>
                         </div>
@@ -2102,19 +2105,19 @@ class JanitoraiBrowseView extends BrowseView {
                 <div id="janitoraiCreatorBanner" class="browse-author-banner hidden">
                     <div class="browse-author-banner-content">
                         <i class="fa-solid fa-user-pen"></i>
-                        <span>Characters by <strong id="janitoraiCreatorBannerName">Creator</strong></span>
+                        <span data-cl-i18n-text="ui.characters-by-8e8f0610">Characters by <strong data-cl-i18n-text="ui.creator" id="janitoraiCreatorBannerName">Creator</strong></span>
                     </div>
                     <div class="browse-author-banner-actions">
-                        <select id="janitoraiCreatorSortSelect" class="glass-select" title="Sort this creator's characters">
-                            <option value="latest">Newest</option>
-                            <option value="popular">Popular</option>
-                            <option value="trending">Trending</option>
-                            <option value="trending24">Trending (24h)</option>
+                        <select data-cl-i18n-title="ui.sort-this-creator-s-characters-0a199a75" id="janitoraiCreatorSortSelect" class="glass-select" title="Sort this creator's characters">
+                            <option data-cl-i18n-text="ui.newest-f286119e" value="latest">Newest</option>
+                            <option data-cl-i18n-text="ui.popular-2a7deddb" value="popular">Popular</option>
+                            <option data-cl-i18n-text="ui.trending-ddfe68ad" value="trending">Trending</option>
+                            <option data-cl-i18n-text="ui.trending-24h-fcb6ae96" value="trending24">Trending (24h)</option>
                         </select>
-                        <button id="janitoraiFollowCreatorBtn" class="glass-btn browse-author-follow-btn" title="Follow this creator on JanitorAI" style="display: none;">
-                            <i class="fa-solid fa-heart"></i> <span>Follow</span>
+                        <button data-cl-i18n-title="ui.follow-this-creator-on-janitorai" id="janitoraiFollowCreatorBtn" class="glass-btn browse-author-follow-btn" title="Follow this creator on JanitorAI" style="display: none;">
+                            <i class="fa-solid fa-heart"></i> <span data-cl-i18n-text="ui.follow">Follow</span>
                         </button>
-                        <button id="janitoraiClearCreatorBtn" class="glass-btn icon-only" title="Clear creator filter">
+                        <button data-cl-i18n-title="ui.clear-creator-filter" id="janitoraiClearCreatorBtn" class="glass-btn icon-only" title="Clear creator filter">
                             <i class="fa-solid fa-times"></i>
                         </button>
                     </div>
@@ -2123,7 +2126,7 @@ class JanitoraiBrowseView extends BrowseView {
                 <div id="janitoraiGrid" class="browse-grid"></div>
 
                 <div class="browse-load-more" id="janitoraiLoadMore" style="display: none;">
-                    <button id="janitoraiLoadMoreBtn" class="glass-btn">
+                    <button data-cl-i18n-text="ui.load-more" id="janitoraiLoadMoreBtn" class="glass-btn">
                         <i class="fa-solid fa-plus"></i> Load More
                     </button>
                 </div>
@@ -2132,11 +2135,11 @@ class JanitoraiBrowseView extends BrowseView {
             <div id="janitoraiFollowingSection" class="browse-section hidden">
                 <div class="chub-timeline-header">
                     <div class="chub-timeline-header-left">
-                        <h3><i class="fa-solid fa-user-group"></i> Following</h3>
-                        <p>Characters from creators you follow</p>
+                        <h3 data-cl-i18n-text="ui.following"><i class="fa-solid fa-user-group"></i> Following</h3>
+                        <p data-cl-i18n-text="ui.characters-from-creators-you-follow-d0490663">Characters from creators you follow</p>
                     </div>
                     <div class="chub-timeline-header-right">
-                        <button class="follow-mgr-toggle-btn glass-btn" id="janitoraiFollowMgrToggle" title="Manage followed creators">
+                        <button data-cl-i18n-title="ui.manage-followed-creators" data-cl-i18n-text="ui.manage" class="follow-mgr-toggle-btn glass-btn" id="janitoraiFollowMgrToggle" title="Manage followed creators">
                             <i class="fa-solid fa-users-gear"></i> Manage
                         </button>
                     </div>
@@ -2146,7 +2149,7 @@ class JanitoraiBrowseView extends BrowseView {
                 <div id="janitoraiFollowingGrid" class="browse-grid"></div>
 
                 <div class="browse-load-more" id="janitoraiFollowingLoadMore" style="display: none;">
-                    <button id="janitoraiFollowingLoadMoreBtn" class="glass-btn">
+                    <button data-cl-i18n-text="ui.load-more" id="janitoraiFollowingLoadMoreBtn" class="glass-btn">
                         <i class="fa-solid fa-plus"></i> Load More
                     </button>
                 </div>
@@ -2164,17 +2167,17 @@ class JanitoraiBrowseView extends BrowseView {
                 <div class="browse-char-header-info">
                     <img id="janitoraiCharAvatar" src="/img/ai4.png" alt="" class="browse-char-avatar">
                     <div>
-                        <h2 id="janitoraiCharName">Character Name</h2>
-                        <p class="browse-char-meta">
-                            by <a id="janitoraiCharCreator" href="#" class="creator-link browse-meta-identity" title="Click to see all characters by this creator">Creator</a>
+                        <h2 data-cl-i18n-text="ui.character-name" id="janitoraiCharName">Character Name</h2>
+                        <p data-cl-i18n-text="ui.by-0d5228c8" class="browse-char-meta">
+                            by <a data-cl-i18n-title="ui.click-to-see-all-characters-by-4151a157" data-cl-i18n-text="ui.creator" id="janitoraiCharCreator" href="#" class="creator-link browse-meta-identity" title="Click to see all characters by this creator">Creator</a>
                         </p>
                     </div>
                 </div>
                 <div class="modal-controls">
-                    <a id="janitoraiOpenInBrowserBtn" href="#" target="_blank" class="action-btn secondary" title="Open on JanitorAI">
+                    <a data-cl-i18n-title="ui.open-on-janitorai" data-cl-i18n-text="ui.open" id="janitoraiOpenInBrowserBtn" href="#" target="_blank" class="action-btn secondary" title="Open on JanitorAI">
                         <i class="fa-solid fa-external-link"></i> Open
                     </a>
-                    <button id="janitoraiImportBtn" class="action-btn primary" title="Download to SillyTavern">
+                    <button data-cl-i18n-title="ui.download-to-sillytavern" data-cl-i18n-text="ui.import" id="janitoraiImportBtn" class="action-btn primary" title="Download to SillyTavern">
                         <i class="fa-solid fa-download"></i> Import
                     </button>
                     <button class="close-btn" id="janitoraiCharClose">&times;</button>
@@ -2183,29 +2186,29 @@ class JanitoraiBrowseView extends BrowseView {
             <div class="browse-char-body">
                 <div class="browse-char-meta-grid">
                     <div class="browse-char-stats">
-                        <div class="browse-stat">
+                        <div data-cl-i18n-text="ui.chats-7827098c" class="browse-stat">
                             <i class="fa-solid fa-comments"></i>
                             <span id="janitoraiCharChats">0</span> chats
                         </div>
-                        <div class="browse-stat">
+                        <div data-cl-i18n-text="ui.messages-462bbae6" class="browse-stat">
                             <i class="fa-solid fa-envelope"></i>
                             <span id="janitoraiCharMessages">0</span> messages
                         </div>
-                        <div class="browse-stat" id="janitoraiCharTokensStat" style="display: none;">
+                        <div data-cl-i18n-text="ui.tokens-77a66397" class="browse-stat" id="janitoraiCharTokensStat" style="display: none;">
                             <i class="fa-solid fa-font"></i>
                             <span id="janitoraiCharTokens">0</span> tokens
                         </div>
-                        <div class="browse-stat" id="janitoraiCharGreetingsStat" style="display: none;">
+                        <div data-cl-i18n-text="ui.greetings-a3661db7" class="browse-stat" id="janitoraiCharGreetingsStat" style="display: none;">
                             <i class="fa-solid fa-comment-dots"></i>
                             <span id="janitoraiCharGreetingsCount">0</span> greetings
                         </div>
-                        <div class="browse-stat" id="janitoraiCharLorebookStat" style="display: none;">
+                        <div data-cl-i18n-text="ui.lorebook-2" class="browse-stat" id="janitoraiCharLorebookStat" style="display: none;">
                             <i class="fa-solid fa-book"></i>
                             <span id="janitoraiCharLorebookCount">0</span> lorebook
                         </div>
                         <div class="browse-stat">
                             <i class="fa-solid fa-calendar"></i>
-                            <span id="janitoraiCharDate">Unknown</span>
+                            <span data-cl-i18n-text="ui.unknown" id="janitoraiCharDate">Unknown</span>
                         </div>
                     </div>
                     <div class="browse-char-tags" id="janitoraiCharTags"></div>
@@ -2214,50 +2217,50 @@ class JanitoraiBrowseView extends BrowseView {
                 <div id="janitoraiHiddenNotice" style="display: none;"></div>
 
                 <div class="browse-char-section" id="janitoraiCharCreatorNotesSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="janitoraiCharCreatorNotes" data-label="Creator's Notes" data-icon="fa-solid fa-feather-pointed" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="ui.creator-s-notes" class="browse-section-title" data-section="janitoraiCharCreatorNotes" data-label="Creator's Notes" data-icon="fa-solid fa-feather-pointed" title="Click to expand">
                         <i class="fa-solid fa-feather-pointed"></i> Creator's Notes
                     </h3>
                     <div id="janitoraiCharCreatorNotes" class="scrolling-text"></div>
                 </div>
 
                 <div class="browse-char-section" id="janitoraiCharDescriptionSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="janitoraiCharDescription" data-label="Description" data-icon="fa-solid fa-scroll" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="smart.field.description" class="browse-section-title" data-section="janitoraiCharDescription" data-label="Description" data-icon="fa-solid fa-scroll" title="Click to expand">
                         <i class="fa-solid fa-scroll"></i> Description
                     </h3>
                     <div id="janitoraiCharDescription" class="scrolling-text"></div>
                 </div>
 
                 <div class="browse-char-section" id="janitoraiCharScenarioSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="janitoraiCharScenario" data-label="Scenario" data-icon="fa-solid fa-theater-masks" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="smart.field.scenario" class="browse-section-title" data-section="janitoraiCharScenario" data-label="Scenario" data-icon="fa-solid fa-theater-masks" title="Click to expand">
                         <i class="fa-solid fa-theater-masks"></i> Scenario
                     </h3>
                     <div id="janitoraiCharScenario" class="scrolling-text"></div>
                 </div>
 
                 <div class="browse-char-section browse-section-collapsed" id="janitoraiCharExamplesSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="janitoraiCharExamples" data-label="Example Dialogs" data-icon="fa-solid fa-comments" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="ui.example-dialogs" class="browse-section-title" data-section="janitoraiCharExamples" data-label="Example Dialogs" data-icon="fa-solid fa-comments" title="Click to expand">
                         <i class="fa-solid fa-comments"></i> Example Dialogs
-                        <span class="browse-section-inline-toggle" title="Toggle inline"><i class="fa-solid fa-chevron-down"></i></span>
+                        <span data-cl-i18n-title="ui.toggle-inline" class="browse-section-inline-toggle" title="Toggle inline"><i class="fa-solid fa-chevron-down"></i></span>
                     </h3>
                     <div id="janitoraiCharExamples" class="scrolling-text"></div>
                 </div>
 
                 <div class="browse-char-section" id="janitoraiCharFirstMsgSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="janitoraiCharFirstMsg" data-label="First Message" data-icon="fa-solid fa-message" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="ui.first-message" class="browse-section-title" data-section="janitoraiCharFirstMsg" data-label="First Message" data-icon="fa-solid fa-message" title="Click to expand">
                         <i class="fa-solid fa-message"></i> First Message
                     </h3>
                     <div id="janitoraiCharFirstMsg" class="scrolling-text first-message-preview"></div>
                 </div>
 
                 <div class="browse-char-section" id="janitoraiCharAltGreetingsSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="browseAltGreetings" data-label="Alternate Greetings" data-icon="fa-solid fa-comments" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="ui.alternate-greetings" class="browse-section-title" data-section="browseAltGreetings" data-label="Alternate Greetings" data-icon="fa-solid fa-comments" title="Click to expand">
                         <i class="fa-solid fa-comments"></i> Alternate Greetings <span class="browse-section-count" id="janitoraiCharAltGreetingsCount"></span>
                     </h3>
                     <div id="janitoraiCharAltGreetings" class="browse-alt-greetings-list"></div>
                 </div>
 
                 <div class="browse-char-section" id="janitoraiCharLorebookSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="janitoraiCharLorebook" data-label="Lorebook" data-icon="fa-solid fa-book" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="ui.lorebook" class="browse-section-title" data-section="janitoraiCharLorebook" data-label="Lorebook" data-icon="fa-solid fa-book" title="Click to expand">
                         <i class="fa-solid fa-book"></i> Lorebook
                     </h3>
                     <div id="janitoraiCharLorebook" class="scrolling-text"></div>

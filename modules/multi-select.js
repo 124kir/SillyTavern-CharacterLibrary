@@ -1,3 +1,4 @@
+import { t as clLocaleText } from './i18n.js';
 
 
 import * as CoreAPI from './core-api.js';
@@ -129,8 +130,8 @@ function updateFavoriteToggleState() {
     const selected = MultiSelect.getSelected();
     if (selected.length === 0) {
         // No selection - show default "Favorite" state
-        btn.innerHTML = '<i class="fa-solid fa-star"></i><span>Favorite</span>';
-        btn.title = 'Add all to favorites';
+        btn.innerHTML = "<i class=\"fa-solid fa-star\"></i><span data-cl-i18n-text=\"ui.favorite\">Favorite</span>";
+        btn.title = clLocaleText("ui.add-all-to-favorites-8f8f9a7d");
         btn.classList.remove('ms-btn-ghost');
         return;
     }
@@ -139,13 +140,13 @@ function updateFavoriteToggleState() {
 
     if (allFavorited) {
         // All are favorited - show "Unfavorite" state
-        btn.innerHTML = '<i class="fa-regular fa-star"></i><span>Unfavorite</span>';
-        btn.title = 'Remove all from favorites';
+        btn.innerHTML = "<i class=\"fa-regular fa-star\"></i><span data-cl-i18n-text=\"ui.unfavorite-7595075f\">Unfavorite</span>";
+        btn.title = clLocaleText("ui.remove-all-from-favorites-3f64beb9");
         btn.classList.add('ms-btn-ghost');
     } else {
         // Some or none are favorited - show "Favorite" state
-        btn.innerHTML = '<i class="fa-solid fa-star"></i><span>Favorite</span>';
-        btn.title = 'Add all to favorites';
+        btn.innerHTML = "<i class=\"fa-solid fa-star\"></i><span data-cl-i18n-text=\"ui.favorite\">Favorite</span>";
+        btn.title = clLocaleText("ui.add-all-to-favorites-8f8f9a7d");
         btn.classList.remove('ms-btn-ghost');
     }
 }
@@ -164,48 +165,48 @@ function injectMultiSelectToolbar() {
                 <i class="fa-solid fa-layer-group"></i>
                 <span id="multiSelectCount">0</span>
             </div>
-            <span class="multi-select-label">characters selected</span>
+            <span data-cl-i18n-text="ui.characters-selected-327b44f0" class="multi-select-label">characters selected</span>
         </div>
 
         <div class="multi-select-actions">
-            <button id="multiSelectAllBtn" class="ms-btn ms-btn-ghost" title="Select all filtered characters">
+            <button data-cl-i18n-title="ui.select-all-filtered-characters-8b855897" id="multiSelectAllBtn" class="ms-btn ms-btn-ghost" title="Select all filtered characters">
                 <i class="fa-solid fa-check-double"></i>
-                <span>Select All</span>
+                <span data-cl-i18n-text="ui.select-all">Select All</span>
             </button>
 
             <div class="ms-divider"></div>
 
-            <button id="multiSelectBatchTagBtn" class="ms-btn" title="Edit tags on selected characters">
+            <button data-cl-i18n-title="ui.edit-tags-on-selected-characters-f7cb9d71" id="multiSelectBatchTagBtn" class="ms-btn" title="Edit tags on selected characters">
                 <i class="fa-solid fa-tags"></i>
-                <span>Tags</span>
+                <span data-cl-i18n-text="ui.tags">Tags</span>
             </button>
-            <button id="multiSelectFavToggleBtn" class="ms-btn" title="Toggle favorites">
+            <button data-cl-i18n-title="ui.toggle-favorites-0398fab9" id="multiSelectFavToggleBtn" class="ms-btn" title="Toggle favorites">
                 <i class="fa-solid fa-star"></i>
-                <span>Favorite</span>
+                <span data-cl-i18n-text="ui.favorite">Favorite</span>
             </button>
-            <button id="multiSelectExportBtn" class="ms-btn" title="Export all selected characters">
+            <button data-cl-i18n-title="ui.export-all-selected-characters-609204e3" id="multiSelectExportBtn" class="ms-btn" title="Export all selected characters">
                 <i class="fa-solid fa-download"></i>
-                <span>Export</span>
+                <span data-cl-i18n-text="ui.export">Export</span>
             </button>
-            <button id="multiSelectCheckUpdatesBtn" class="ms-btn" title="Check selected characters for updates from linked providers">
+            <button data-cl-i18n-title="ui.check-selected-characters-for-updates-from-d0bbc419" id="multiSelectCheckUpdatesBtn" class="ms-btn" title="Check selected characters for updates from linked providers">
                 <i class="fa-solid fa-arrows-rotate"></i>
-                <span>Updates</span>
+                <span data-cl-i18n-text="ui.updates-e4a3c395">Updates</span>
             </button>
-            <button id="multiSelectPlaylistBtn" class="ms-btn" title="Add selected characters to a playlist">
+            <button data-cl-i18n-title="ui.add-selected-characters-to-a-playlist-53099fba" id="multiSelectPlaylistBtn" class="ms-btn" title="Add selected characters to a playlist">
                 <i class="fa-solid fa-list-ul"></i>
-                <span>Playlist</span>
+                <span data-cl-i18n-text="ui.playlist-ed4a7047">Playlist</span>
             </button>
 
             <div class="ms-divider"></div>
 
-            <button id="multiSelectDeleteBtn" class="ms-btn ms-btn-danger" title="Delete all selected characters">
+            <button data-cl-i18n-title="ui.delete-all-selected-characters-fb35dae7" id="multiSelectDeleteBtn" class="ms-btn ms-btn-danger" title="Delete all selected characters">
                 <i class="fa-solid fa-trash"></i>
-                <span>Delete</span>
+                <span data-cl-i18n-text="ui.delete">Delete</span>
             </button>
         </div>
 
         <div class="multi-select-right">
-            <button id="multiSelectExitBtn" class="ms-btn ms-btn-exit" title="Exit multi-select mode (Esc)">
+            <button data-cl-i18n-title="ui.exit-multi-select-mode-esc-a4a71869" id="multiSelectExitBtn" class="ms-btn ms-btn-exit" title="Exit multi-select mode (Esc)">
                 <i class="fa-solid fa-arrow-right-from-bracket"></i>
             </button>
         </div>
@@ -277,7 +278,7 @@ function injectMultiSelectToggle() {
     if (document.getElementById('multiSelectToggleBtn')) return;
 
     const toggleHtml = `
-    <button id="multiSelectToggleBtn" class="glass-btn icon-only" title="Multi-select mode (Space to toggle, Esc to exit)">
+    <button data-cl-i18n-title="ui.multi-select-mode-space-to-toggle-d77718a1" id="multiSelectToggleBtn" class="glass-btn icon-only" title="Multi-select mode (Space to toggle, Esc to exit)">
         <i class="fa-solid fa-object-group"></i>
     </button>`;
 

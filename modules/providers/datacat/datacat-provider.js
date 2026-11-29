@@ -1,3 +1,4 @@
+import { t as clLocaleLabel } from '../../i18n.js';
 // DataCat Provider - implementation for datacat.run character source
 //
 // DataCat aggregates JanitorAI characters with its own REST API layer
@@ -59,8 +60,8 @@ class DatacatProvider extends ProviderBase {
 
     get linkStatFields() {
         return {
-            stat1: { icon: 'fa-solid fa-comments', label: 'Chats' },
-            stat2: { icon: 'fa-solid fa-envelope', label: 'Messages' },
+            stat1: { icon: 'fa-solid fa-comments', get label() { return clLocaleLabel("ui.chats"); } },
+            stat2: { icon: 'fa-solid fa-envelope', get label() { return clLocaleLabel("ui.messages"); } },
             stat3: null,
         };
     }

@@ -1,3 +1,4 @@
+import { t as clLocaleText } from './i18n.js';
 import { defaultPrimaryRules, primaryRules, suggestPrimary } from './duplicate-review-engine.js';
 
 const FILE = '_cl_duplicate_review.json';
@@ -54,21 +55,21 @@ export async function saveReview(api, snapshot, plan, fetchFile = fetch) {
     try {
         response = await api.apiRequest(endpoint, 'POST', { expected:snapshot.raw, data, cards:plan.cards });
     } catch {
-        return { status:'unknown', message:'No write receipt. Reload saved review to check whether the batch was applied.' };
+        return { status:'unknown', message:clLocaleText("ui.no-write-receipt-reload-saved-review-7aa605b9") };
     }
     if (response.status === 409) {
         const result = await response.json().catch(() => ({}));
         return { status:'conflict', cards:result.conflicts || [] };
     }
-    if (response.status === 404) return { status:'failed', message:'Batch review needs cl-helper 1.12.8 or newer.' };
-    if (response.status === 413) return { status:'failed', message:'The saved review would exceed the profile storage limit.' };
-    if (response.status >= 500) return { status:'unknown', message:'No reliable write receipt. Reload saved review to check the batch.' };
-    if (!response.ok) return { status:'failed', message:'Review storage rejected the batch (' + response.status + ').' };
+    if (response.status === 404) return { status:'failed', message:clLocaleText("ui.batch-review-needs-cl-helper-1-b13792f7") };
+    if (response.status === 413) return { status:'failed', message:clLocaleText("ui.the-saved-review-would-exceed-the-3247111d") };
+    if (response.status >= 500) return { status:'unknown', message:clLocaleText("ui.no-reliable-write-receipt-reload-saved-9d469621") };
+    if (!response.ok) return { status:'failed', message:clLocaleText("ui.review-storage-rejected-the-batch-c8ae2102", { p0: String(response.status) }) };
     try {
         const saved = await readReview(fetchFile);
         if (saved.raw === data) return { status:'saved', snapshot:saved };
     } catch { /* A successful HTTP response alone cannot verify the stored batch. */ }
-    return { status:'unknown', message:'The batch could not be verified. Reload saved review to see the current state.' };
+    return { status:'unknown', message:clLocaleText("ui.the-batch-could-not-be-verified-04535dfb") };
 }
 
 function units(group) {
