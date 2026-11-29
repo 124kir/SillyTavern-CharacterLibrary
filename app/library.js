@@ -9829,6 +9829,7 @@ function renderSidebarPlaylists(avatar) {
     }).join('') + '<button class="pl-chip pl-chip-add" title="Add to playlist"><i class="fa-solid fa-plus"></i></button>';
 
     container.onclick = (e) => {
+        if (qualityEditorReadOnly()) return;
         const addBtn = e.target.closest('.pl-chip-add');
         if (addBtn) {
             window.openPlaylistPicker?.([avatar]);
@@ -10549,6 +10550,8 @@ let activeChar = null;
 let modalNavList = null;
 const getModalNavList = () => modalNavList ?? currentCharsList;
 let _modalOpenGen = 0;
+// Quality navigation displays card fields without loading linked books or remote media.
+let _qualityLocalOnlyOpen = false;
 
 // Cached tab element references - these are static DOM nodes, queried once
 let _cachedTabButtons = null;
@@ -11630,6 +11633,9 @@ async function openModal(char, { navList } = {}) {
     if (vtContent) vtContent.innerHTML = '';
 
     const gen = ++_modalOpenGen;
+    _qualityLocalOnlyOpen = char?._qualityLocalOnly === true;
+    modal.classList.toggle('lq-local-only', _qualityLocalOnlyOpen);
+    modal.classList.toggle('lq-read-only', qualityEditorReadOnly());
     activeChar = char;
     updateCharModalNavState();
 
@@ -11743,15 +11749,21 @@ async function openModal(char, { navList } = {}) {
         // Store raw content for fullscreen expand feature
         window.currentCreatorNotesContent = creatorNotes;
         // Use the shared secure rendering function
-        renderCreatorNotesSecure(creatorNotes, char.name, notesContainer);
+        if (_qualityLocalOnlyOpen) {
+            cleanupCreatorNotesContainer(notesContainer);
+            notesContainer.textContent = creatorNotes;
+            window.currentCreatorNotesContent = null;
+        } else {
+            renderCreatorNotesSecure(creatorNotes, char.name, notesContainer);
+        }
         initCreatorNotesHandlers();
         // Show/hide expand button based on content length
         const expandBtn = document.getElementById('creatorNotesExpandBtn');
         if (expandBtn) {
             const lineCount = (creatorNotes.match(/\n/g) || []).length + 1;
             const charCount = creatorNotes.length;
-            const showExpand = lineCount >= CreatorNotesConfig.MIN_LINES_FOR_EXPAND || 
-                               charCount >= CreatorNotesConfig.MIN_CHARS_FOR_EXPAND;
+            const showExpand = !_qualityLocalOnlyOpen && (lineCount >= CreatorNotesConfig.MIN_LINES_FOR_EXPAND ||
+                               charCount >= CreatorNotesConfig.MIN_CHARS_FOR_EXPAND);
             expandBtn.style.display = showExpand ? 'flex' : 'none';
         }
     } else if (notesBox) {
@@ -11807,6 +11819,7 @@ async function openModal(char, { navList } = {}) {
     const galleryTabBtn = document.querySelector('.tab-btn[data-tab="gallery"]');
     if (galleryTabBtn) {
         galleryTabBtn.onclick = () => {
+            if (_qualityLocalOnlyOpen) return;
              // Switch tabs
             deactivateAllTabs();
             galleryTabBtn.classList.add('active');
@@ -11833,6 +11846,7 @@ async function openModal(char, { navList } = {}) {
     const chatsTabBtn = document.querySelector('.tab-btn[data-tab="chats"]');
     if (chatsTabBtn) {
         chatsTabBtn.onclick = () => {
+            if (_qualityLocalOnlyOpen) return;
             // Switch tabs
             deactivateAllTabs();
             chatsTabBtn.classList.add('active');
@@ -11847,6 +11861,7 @@ async function openModal(char, { navList } = {}) {
     const relatedTabBtn = document.querySelector('.tab-btn[data-tab="related"]');
     if (relatedTabBtn) {
         relatedTabBtn.onclick = () => {
+            if (_qualityLocalOnlyOpen) return;
             // Switch tabs
             deactivateAllTabs();
             relatedTabBtn.classList.add('active');
@@ -11860,6 +11875,7 @@ async function openModal(char, { navList } = {}) {
     // Versions tab
     const versionsTabBtn = document.getElementById('versionsTabBtn');
     const openVersionsTab = () => {
+        if (qualityEditorReadOnly()) return;
         deactivateAllTabs();
         if (versionsTabBtn) versionsTabBtn.classList.add('active');
         document.getElementById('pane-versions').classList.add('active');
@@ -11883,6 +11899,7 @@ async function openModal(char, { navList } = {}) {
         }
         
         infoTabBtn.onclick = async () => {
+            if (_qualityLocalOnlyOpen) return;
             // Switch tabs
             deactivateAllTabs();
             infoTabBtn.classList.add('active');
@@ -12056,7 +12073,7 @@ async function populateEditPane() {
     populateAltGreetingsEditor(altGreetings);
 
     // Populate lorebook editor
-    const characterBook = char.character_book || (char.data ? char.data.character_book : null);
+    const characterBook = _qualityLocalOnlyOpen ? null : (char.character_book || (char.data ? char.data.character_book : null));
     populateLorebookEditor(characterBook);
 
     // Store raw data for cancel/restore
@@ -12124,6 +12141,7 @@ function refreshSaveButtonState() {
 }
 
 function handlePendingAvatarSelected(file) {
+    if (qualityEditorReadOnly()) return;
     if (!file || !activeChar) return;
     if (!/^image\/(png|jpe?g|webp)$/i.test(file.type)) {
         showToast('Unsupported image type. Use PNG, JPEG, or WebP.', 'error');
@@ -12152,6 +12170,8 @@ function handlePendingAvatarSelected(file) {
 function closeModal() {
     modal.classList.add('hidden');
     _modalOpenGen++;
+    _qualityLocalOnlyOpen = false;
+    modal.classList.remove('lq-local-only', 'lq-read-only');
     activeChar = null;
 
     // Clear avatar so stale image doesn't flash on next open
@@ -13714,8 +13734,14 @@ function truncateText(text, maxLength) {
     return text.substring(0, maxLength) + '...';
 }
 
+// Quality navigation must not save while connected to a host: host refresh reads chat sizes.
+function qualityEditorReadOnly() {
+    return _qualityLocalOnlyOpen && (isEmbedded || !!getHostWindow());
+}
+
 // Show confirmation modal with diff
 function showSaveConfirmation() {
+    if (qualityEditorReadOnly()) { showToast('Quality is read-only while connected to SillyTavern. Open the regular editor to make changes.', 'warning'); return; }
     if (!activeChar) return;
     
     const currentValues = collectEditValues();
@@ -13748,6 +13774,19 @@ function showSaveConfirmation() {
         [`extensions.${activeNs}.pageName`]: currentValues.listingName ?? '',
     };
     
+    // Only send fields represented in the confirmed diff. In particular, an
+    // untouched book or source metadata must survive an unrelated field edit.
+    const changedLabels = new Set(changes.map(change => change.field));
+    const updateLabels = {
+        name: 'Character Name', description: 'Description', first_mes: 'First Message',
+        personality: 'Personality', scenario: 'Scenario', mes_example: 'Example Dialogue',
+        system_prompt: 'System Prompt', post_history_instructions: 'Post-History Instructions',
+        creator_notes: "Creator's Notes", creator: 'Creator', character_version: 'Version',
+        tags: 'Tags', alternate_greetings: 'Alternate Greetings', character_book: 'Embedded Lorebook',
+        [`extensions.${activeNs}.tagline`]: 'Tagline', [`extensions.${activeNs}.pageName`]: 'Listing Name',
+    };
+    for (const [key, label] of Object.entries(updateLabels)) if (!changedLabels.has(label)) delete pendingUpdates[key];
+
     // Build diff HTML
     const diffContainer = document.getElementById('changesDiff');
     const diffEntries = [...changes];
@@ -13773,6 +13812,7 @@ function showSaveConfirmation() {
 
 // Actually perform the save
 async function performSave() {
+    if (qualityEditorReadOnly()) { showToast('Quality is read-only while connected to SillyTavern. Open the regular editor to make changes.', 'warning'); return; }
     if (!activeChar || !pendingUpdates) return;
 
     if (activeChar._slim) {
@@ -13896,9 +13936,9 @@ async function performSave() {
             // without requiring a tab refresh. Best-effort, non-blocking.
             notifySTCharacterEdited(activeChar.avatar);
 
-            // Fetch from server for full sync (in background)
-            // forceRefresh avoids stale opener data overwriting recent changes
-            fetchCharacters(true);
+            // The quality editor already synchronizes the changed card in memory.
+            // A full reload here would unnecessarily ask ST to process every chat size.
+            if (!_qualityLocalOnlyOpen) fetchCharacters(true);
         } else {
             const err = writeResult.response ? await writeResult.response.text().catch(() => '') : '';
             showToast("Error saving: " + (err || 'unknown'), "error");
@@ -13917,6 +13957,27 @@ function paintModalHeavyContent(char, creatorNotes, gen) {
     // Description/First Message
     const desc = char.description || (char.data ? char.data.description : "") || "";
     const firstMes = char.first_mes || (char.data ? char.data.first_mes : "") || "";
+
+    const altExpand = document.getElementById('altGreetingsExpandBtn');
+    if (altExpand) altExpand.style.display = _qualityLocalOnlyOpen ? 'none' : '';
+    if (_qualityLocalOnlyOpen) {
+        // Treat all card text as plain text: rich rendering can fetch remote URLs.
+        document.getElementById('modalDescription').textContent = desc;
+        document.getElementById('modalFirstMes').textContent = firstMes;
+        const greetings = char.alternate_greetings || char.data?.alternate_greetings || [];
+        const values = Array.isArray(greetings) ? greetings : [];
+        const altBox = document.getElementById('modalAltGreetingsBox');
+        if (altBox) {
+            document.getElementById('altGreetingsCount').textContent = values.length;
+            document.getElementById('modalAltGreetings').textContent = values.map((g, i) => `#${i + 1}: ${g || ''}`).join('\n\n');
+            altBox.style.display = values.length ? 'block' : 'none';
+        }
+        const lorebookBox = document.getElementById('modalLorebookBox');
+        if (lorebookBox) lorebookBox.style.display = 'none';
+        window.currentFirstMesContent = null;
+        window.currentAltGreetingsContent = null;
+        return;
+    }
 
     // Store raw content for fullscreen expand feature
     window.currentFirstMesContent = firstMes || null;
@@ -14000,15 +14061,21 @@ function refreshModalDisplay() {
         if (detailsEl) detailsEl.open = !!getSetting('expandCreatorNotes');
         // Store raw content for fullscreen expand feature
         window.currentCreatorNotesContent = creatorNotes;
-        renderCreatorNotesSecure(creatorNotes, char.name, notesContainer);
+        if (_qualityLocalOnlyOpen) {
+            cleanupCreatorNotesContainer(notesContainer);
+            notesContainer.textContent = creatorNotes;
+            window.currentCreatorNotesContent = null;
+        } else {
+            renderCreatorNotesSecure(creatorNotes, char.name, notesContainer);
+        }
         initCreatorNotesHandlers();
         // Show/hide expand button based on content length
         const expandBtn = document.getElementById('creatorNotesExpandBtn');
         if (expandBtn) {
             const lineCount = (creatorNotes.match(/\n/g) || []).length + 1;
             const charCount = creatorNotes.length;
-            const showExpand = lineCount >= CreatorNotesConfig.MIN_LINES_FOR_EXPAND || 
-                               charCount >= CreatorNotesConfig.MIN_CHARS_FOR_EXPAND;
+            const showExpand = !_qualityLocalOnlyOpen && (lineCount >= CreatorNotesConfig.MIN_LINES_FOR_EXPAND ||
+                               charCount >= CreatorNotesConfig.MIN_CHARS_FOR_EXPAND);
             expandBtn.style.display = showExpand ? 'flex' : 'none';
         }
     } else if (notesBox) {
@@ -14082,11 +14149,14 @@ function toggleEditFieldsExpand() {
 }
 
 function setEditLock(locked) {
+    const qualityReadOnly = qualityEditorReadOnly();
+    if (qualityReadOnly) locked = true;
     isEditLocked = locked;
     
     const lockHeader = document.querySelector('.edit-lock-header');
     const lockStatus = document.getElementById('editLockStatus');
     const toggleBtn = document.getElementById('toggleEditLockBtn');
+    if (toggleBtn) toggleBtn.disabled = qualityReadOnly;
     const saveBtn = document.getElementById('saveEditBtn');
     const cancelBtn = document.getElementById('cancelEditBtn');
     const addAltGreetingBtn = document.getElementById('addAltGreetingBtn');
@@ -14104,7 +14174,9 @@ function setEditLock(locked) {
     if (locked) {
         lockHeader?.classList.remove('unlocked');
         if (lockStatus) {
-            lockStatus.innerHTML = '<i class="fa-solid fa-lock"></i><span>Fields are locked. Click unlock to edit.</span>';
+            lockStatus.innerHTML = qualityReadOnly
+                ? '<i class="fa-solid fa-lock"></i><span>Quality is read-only while connected to SillyTavern. Use the regular editor to make changes.</span>'
+                : '<i class="fa-solid fa-lock"></i><span>Fields are locked. Click unlock to edit.</span>';
         }
         if (toggleBtn) {
             toggleBtn.innerHTML = '<i class="fa-solid fa-lock-open"></i> <span class="btn-label">Unlock Editing</span>';
@@ -14543,6 +14615,7 @@ function setTagsFromArray(tagsArray) {
  * Add a tag to the current character
  */
 function addTag(tag) {
+    if (qualityEditorReadOnly()) return;
     const trimmedTag = tag.trim();
     if (!trimmedTag) return;
     
@@ -14568,6 +14641,7 @@ function addTag(tag) {
  * Remove a tag from the current character
  */
 function removeTag(tag) {
+    if (qualityEditorReadOnly()) return;
     const currentTags = getCurrentTagsArray();
     const newTags = currentTags.filter(t => t !== tag);
     setTagsFromArray(newTags);
@@ -14770,6 +14844,7 @@ function initSectionExpandButtons() {
     const openLinkedBtn = document.getElementById('openLinkedLorebookBtn');
     if (openLinkedBtn) {
         openLinkedBtn.addEventListener('click', async (e) => {
+            if (_qualityLocalOnlyOpen) return;
             e.preventDefault();
             e.stopPropagation();
             const worldName = activeChar?.data?.extensions?.world;
@@ -14847,6 +14922,7 @@ function initSectionExpandButtons() {
  * Does NOT touch the embedded character_book or the world file itself.
  */
 async function unlinkLorebookFromCharacter() {
+    if (_qualityLocalOnlyOpen) return;
     if (!activeChar) return;
     const worldName = activeChar.data?.extensions?.world || '';
     if (!worldName) return;
@@ -14881,6 +14957,7 @@ let _linkLorebookAuxBooks = [];
  * @param {'primary'|'aux'} mode
  */
 async function openLinkLorebookPicker(mode = 'primary') {
+    if (_qualityLocalOnlyOpen) return;
     if (!activeChar) return;
     const gen = _modalOpenGen;
     _linkLorebookMode = mode === 'aux' ? 'aux' : 'primary';
@@ -14946,6 +15023,7 @@ function renderLinkLorebookList() {
  * Refreshes the same two surfaces the unlink path does.
  */
 async function linkLorebookToCharacter(fileId) {
+    if (_qualityLocalOnlyOpen) return;
     if (!activeChar || !fileId) return;
     const current = activeChar.data?.extensions?.world || '';
     if (current === fileId) { closeLinkLorebookPicker(); return; }
@@ -15000,6 +15078,7 @@ async function populateAuxLorebooksRow() {
  * @param {string} fileId
  */
 async function addAuxLorebookToCharacter(fileId) {
+    if (_qualityLocalOnlyOpen) return;
     if (!activeChar || !fileId) return;
     if (!window.canEditCharLore()) {
         showToast('Open the Library from SillyTavern to edit additional lorebooks', 'warning');
@@ -15022,6 +15101,7 @@ async function addAuxLorebookToCharacter(fileId) {
  * @param {string} fileId
  */
 async function removeAuxLorebookFromCharacter(fileId) {
+    if (_qualityLocalOnlyOpen) return;
     if (!activeChar || !fileId) return;
     if (!window.canEditCharLore()) {
         showToast('Open the Library from SillyTavern to edit additional lorebooks', 'warning');
@@ -15327,6 +15407,7 @@ function openGreetingsModal() {
  * Open full-screen modal for editing all lorebook entries
  */
 function openLorebookModal() {
+    if (_qualityLocalOnlyOpen) return;
     const lorebookContainer = document.getElementById('lorebookEntriesEdit');
     
     if (!lorebookContainer) {
@@ -17362,6 +17443,7 @@ function setupEventListeners() {
     const favoriteCharBtn = document.getElementById('favoriteCharBtn');
     if (favoriteCharBtn) {
         favoriteCharBtn.addEventListener('click', () => {
+            if (qualityEditorReadOnly()) return;
             if (activeChar) {
                 toggleCharacterFavorite(activeChar);
             }
@@ -17388,6 +17470,7 @@ function setupEventListeners() {
     const deleteCharBtn = document.getElementById('deleteCharBtn');
     if (deleteCharBtn) {
         deleteCharBtn.addEventListener('click', () => {
+            if (qualityEditorReadOnly()) return;
             if (activeChar) {
                 showDeleteConfirmation(activeChar);
             }
@@ -17405,6 +17488,7 @@ function setupEventListeners() {
     on('charModalNavNext', 'click', () => navigateModal(1));
     // View-mode hero avatar overlay (desktop only; sidebar is hidden on mobile): click opens it in the gallery viewer, gallery images follow as prev/next.
     on('portraitViewOverlay', 'click', () => {
+        if (_qualityLocalOnlyOpen) return;
         if (activeChar) openAvatarInGalleryViewer(activeChar);
     });
     // Hover preload: warm the sibling's hero (only useful when the grid shows thumbs, else already cached).
@@ -17443,6 +17527,8 @@ function setupEventListeners() {
     // Tabs
     getTabButtons().forEach(btn => {
         btn.addEventListener('click', () => {
+            if (_qualityLocalOnlyOpen && ['chats', 'gallery', 'related', 'info'].includes(btn.dataset.tab)) return;
+            if (qualityEditorReadOnly() && btn.dataset.tab === 'versions') return;
             deactivateAllTabs();
             
             btn.classList.add('active');
@@ -17459,6 +17545,7 @@ function setupEventListeners() {
     
     // Chat Button
     document.getElementById('modalChatBtn').onclick = async () => {
+        if (_qualityLocalOnlyOpen) return;
         if (activeChar) {
             // Pass the whole character object now, just in case we need the name for slash command
             if (await loadCharInMain(activeChar)) {
@@ -17535,11 +17622,13 @@ function setupEventListeners() {
     
     if (newChatBtn) {
         newChatBtn.onclick = () => {
+            if (_qualityLocalOnlyOpen) return;
             if (activeChar) window.createNewChat?.(activeChar);
         };
     }
     if (refreshChatsBtn) {
         refreshChatsBtn.onclick = () => {
+            if (_qualityLocalOnlyOpen) return;
             if (activeChar) window.fetchCharacterChats?.(activeChar);
         };
     }
@@ -17551,6 +17640,7 @@ function setupEventListeners() {
     const addAltGreetingBtn = document.getElementById('addAltGreetingBtn');
     if (addAltGreetingBtn) {
         addAltGreetingBtn.onclick = (e) => {
+            if (qualityEditorReadOnly()) return;
             e.preventDefault();
             e.stopPropagation();
             addAltGreetingField();
@@ -17561,6 +17651,7 @@ function setupEventListeners() {
     const addLorebookEntryBtn = document.getElementById('addLorebookEntryBtn');
     if (addLorebookEntryBtn) {
         addLorebookEntryBtn.onclick = (e) => {
+            if (_qualityLocalOnlyOpen) return;
             e.preventDefault();
             e.stopPropagation();
             addLorebookEntryField();
@@ -17697,6 +17788,14 @@ function getAltGreetingsFromEditor() {
 function populateLorebookEditor(characterBook) {
     const container = document.getElementById('lorebookEntriesEdit');
     const countEl = document.getElementById('lorebookEditCount');
+    const localSections = [document.getElementById('linkedLorebookEditRow'), document.querySelector('.lorebook-edit-section')];
+    for (const section of localSections) {
+        if (section) section.style.display = _qualityLocalOnlyOpen ? 'none' : '';
+    }
+    if (_qualityLocalOnlyOpen) {
+        if (container) container.textContent = '';
+        return;
+    }
 
     // The Linked Lorebook row is its own section (linked = a separate world file, embedded =
     // in-card entries). Always shown now: linked state shows the name + Change/Manage/Unlink, the
@@ -18071,7 +18170,8 @@ function renderProviderTaglineRow(char) {
     if (!taglineRow || !taglineEl) return;
     const providerTagline = getDisplayTagline(char);
     if (getSetting('showProviderTagline') !== false && providerTagline) {
-        taglineEl.innerHTML = sanitizeTaglineHtml(providerTagline, char.name);
+        if (_qualityLocalOnlyOpen) taglineEl.textContent = providerTagline;
+        else taglineEl.innerHTML = sanitizeTaglineHtml(providerTagline, char.name);
         taglineRow.style.display = 'block';
     } else {
         taglineEl.textContent = '';
@@ -18214,6 +18314,10 @@ async function populateLinkedLorebookBox(char) {
     // Reset like every async modal surface: hidden until this char's data lands, so a slow
     // no-opener settings fetch can't leave the previous character's box painted.
     box.style.display = 'none';
+    if (_qualityLocalOnlyOpen) {
+        ++_linkedBoxRunId;
+        return;
+    }
     const worldName = char?.data?.extensions?.world || '';
 
     const gen = _modalOpenGen;
@@ -18675,6 +18779,7 @@ function sanitizeTaglineStyles(html) {
 const toBase64 = file => file.arrayBuffer().then(buf => arrayBufferToBase64(buf));
 
 async function uploadImages(files) {
+    if (_qualityLocalOnlyOpen) return;
     if (!activeChar) {
         console.warn('[Gallery] No active character for image upload');
         showToast('No character selected', 'error');
@@ -19320,9 +19425,15 @@ function createTextChunk(keyword, text) {
  * Extract character card data from a PNG file
  * Reads the 'chara' tEXt/iTXt chunk and decodes the base64 JSON
  * @param {ArrayBuffer} pngBuffer - The PNG file data
+ * @param {{quiet?: boolean, preferV3?: boolean, validateCrc?: boolean, onIssue?: function(string)}} [options] - Optional quality-scan behavior
  * @returns {Object|null} The parsed character card object, or null if not found/invalid
  */
-function extractCharacterDataFromPng(pngBuffer) {
+function extractCharacterDataFromPng(pngBuffer, options = {}) {
+    const quiet = options?.quiet === true;
+    const preferV3 = options?.preferV3 === true;
+    const validateCrc = options?.validateCrc === true;
+    const log = (...args) => { if (!quiet) debugLog(...args); };
+    const issue = code => options?.onIssue?.(code);
     try {
         const bytes = new Uint8Array(pngBuffer);
         
@@ -19330,16 +19441,17 @@ function extractCharacterDataFromPng(pngBuffer) {
         const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
         for (let i = 0; i < 8; i++) {
             if (bytes[i] !== pngSignature[i]) {
-                debugLog('[PNG Extract] Invalid PNG signature');
+                log('[PNG Extract] Invalid PNG signature');
+                issue('invalid-image');
                 return null;
             }
         }
         
-        // Parse chunks looking for tEXt/iTXt with 'chara' keyword.
-        // We always read from the V2 'chara' chunk — it's the canonical source with
-        // complete field data. The V3 'ccv3' chunk is provider-dependent and may be
-        // incomplete. The embed function strips both chunks so ST reads our modified data.
+        // Existing callers default to V2. The quality scanner can request the V3
+        // chunk first, matching the host's read order, without logging card content.
         let pos = 8;
+        let v2Fallback = null;
+        let v2DecodeFailed = false;
         
         while (pos < bytes.length) {
             const view = new DataView(bytes.buffer, pos);
@@ -19347,6 +19459,7 @@ function extractCharacterDataFromPng(pngBuffer) {
             const typeBytes = bytes.slice(pos + 4, pos + 8);
             const type = String.fromCharCode(...typeBytes);
             const chunkEnd = pos + 12 + length;
+            if (validateCrc && chunkEnd > bytes.length) { issue('invalid-image'); return null; }
             
             if (type === 'tEXt' || type === 'iTXt') {
                 // Check keyword (null-terminated string at start of data)
@@ -19362,14 +19475,22 @@ function extractCharacterDataFromPng(pngBuffer) {
                     keyword += String.fromCharCode(bytes[i]);
                 }
                 
-                if (keyword.toLowerCase() === 'chara') {
-                    debugLog('[PNG Extract] Found chara chunk, type:', type);
+                const kind = keyword.toLowerCase();
+                if (kind === 'chara' || (preferV3 && kind === 'ccv3')) {
+                    if (validateCrc && crc32(bytes.subarray(pos + 4, pos + 8 + length)) !== view.getUint32(8 + length, false)) {
+                        issue('invalid-metadata');
+                        return null;
+                    }
+                    log('[PNG Extract] Found chara chunk, type:', type);
                     
                     // Extract the base64 data after the null terminator
                     let textStart = keywordEnd + 1;
                     
                     // For iTXt, skip compression flag, compression method, language tag, and translated keyword
                     if (type === 'iTXt') {
+                        // Compressed iTXt is not decoded here. In Quality it is
+                        // unavailable, rather than incorrectly reported corrupt.
+                        if (validateCrc && bytes[textStart] !== 0) { issue('unsupported-metadata'); return null; }
                         textStart += 2;
                         while (textStart < dataStart + length && bytes[textStart] !== 0) textStart++;
                         textStart++;
@@ -19389,14 +19510,17 @@ function extractCharacterDataFromPng(pngBuffer) {
                     try {
                         const jsonString = decodeURIComponent(escape(atob(base64Data)));
                         const cardData = JSON.parse(jsonString);
-                        debugLog('[PNG Extract] Successfully extracted card data:', {
+                        log('[PNG Extract] Successfully extracted card data:', {
                             spec: cardData.spec,
                             spec_version: cardData.spec_version,
                             name: cardData.data?.name
                         });
+                        if (preferV3 && kind === 'chara') { v2Fallback = cardData; pos = chunkEnd; continue; }
                         return cardData;
                     } catch (decodeError) {
-                        debugLog('[PNG Extract] Failed to decode chara data:', decodeError.message);
+                        log('[PNG Extract] Failed to decode card data:', decodeError.message);
+                        if (preferV3 && kind === 'chara') { v2DecodeFailed = true; pos = chunkEnd; continue; }
+                        issue('invalid-metadata');
                         return null;
                     }
                 }
@@ -19405,11 +19529,13 @@ function extractCharacterDataFromPng(pngBuffer) {
             pos = chunkEnd;
         }
         
-        debugLog('[PNG Extract] No chara chunk found in PNG');
-        return null;
+        log('[PNG Extract] No chara chunk found in PNG');
+        if (!v2Fallback) issue(v2DecodeFailed ? 'invalid-metadata' : 'metadata-missing');
+        return v2Fallback;
         
     } catch (error) {
-        debugLog('[PNG Extract] Error extracting character data:', error.message);
+        log('[PNG Extract] Error extracting character data:', error.message);
+        issue('invalid-image');
         return null;
     }
 }
@@ -21089,6 +21215,7 @@ async function downloadLinkedGallery() {
 
 // Provider Link Indicator — opens the appropriate provider's link UI
 on('providerLinkIndicator', 'click', () => {
+    if (qualityEditorReadOnly()) return;
     if (!activeChar) return;
     const indicator = document.getElementById('providerLinkIndicator');
     const linkedProviderId = indicator?.dataset?.providerId;
@@ -21108,6 +21235,7 @@ on('providerLinkIndicator', 'click', () => {
 });
 
 on('namePreferenceToggle', 'click', () => {
+    if (qualityEditorReadOnly()) return;
     if (activeChar) toggleCharNamePreference(activeChar);
 });
 
@@ -26190,6 +26318,24 @@ async function findCharacterDuplicates(forceRefresh = false) {
         statusEl.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Comparing characters (0%)...';
     }
     
+    // The index only skips pairs that cannot pass the existing name gate.
+    const { createDuplicateNameIndex } = await import('../modules/duplicate-name-index.js');
+    if (scanCancelled()) return null;
+    let candidateIndex = createDuplicateNameIndex(normalizedData);
+    // Common prefixes can make the index select almost everything. In that
+    // case retain the original loop instead of allocating and sorting sets
+    // for every reference. Sampling never changes which pairs are compared.
+    if (normalizedData.length > 100) {
+        let selected = 0, possible = 0;
+        for (const fraction of [0, 0.2, 0.4, 0.6, 0.8]) {
+            const i = Math.floor((normalizedData.length - 1) * fraction);
+            selected += candidateIndex.candidates(i).length;
+            possible += normalizedData.length - i - 1;
+        }
+        if (possible && selected / possible > 0.8) candidateIndex = null;
+    }
+    if (scanCancelled()) return null;
+
     // Phase 2: Compare characters in chunks
     const groups = [];
     const processed = new Set();
@@ -26201,7 +26347,9 @@ async function findCharacterDuplicates(forceRefresh = false) {
         
         const duplicates = [];
         
-        for (let j = i + 1; j < normalizedData.length; j++) {
+        const candidateList = candidateIndex?.candidates(i);
+        for (let k = candidateList ? 0 : i + 1; k < (candidateList ? candidateList.length : normalizedData.length); k++) {
+            const j = candidateList ? candidateList[k] : k;
             const normB = normalizedData[j];
             if (!normB || processed.has(normB.avatar)) continue;
             
@@ -27887,6 +28035,10 @@ async function closeCharDuplicatesModal() {
 }
 
 // Character Duplicates Modal Event Listeners
+on('libraryQualityBtn', 'click', async () => {
+    try { (await import('../modules/library-quality.js')).openModal(); }
+    catch (error) { showToast('Could not open Library Quality: ' + error.message, 'error'); }
+});
 on('checkDuplicatesBtn', 'click', () => openCharDuplicatesModal());
 
 document.getElementById('charDuplicatesResults')?.addEventListener('click', (e) => {

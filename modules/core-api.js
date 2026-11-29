@@ -1177,10 +1177,11 @@ export function openBulkAutoLinkModal() {
 /**
  * Extract character data from PNG buffer
  * @param {ArrayBuffer} pngBuffer - PNG file data
+ * @param {Object} [options] - Optional parser behavior
  * @returns {Object|null} Parsed character card or null
  */
-export function extractCharacterDataFromPng(pngBuffer) {
-    return window.extractCharacterDataFromPng?.(pngBuffer) || null;
+export function extractCharacterDataFromPng(pngBuffer, options) {
+    return window.extractCharacterDataFromPng?.(pngBuffer, options) || null;
 }
 
 /**
