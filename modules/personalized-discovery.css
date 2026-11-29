@@ -1,0 +1,101 @@
+
+.cl-personal {
+    width: min(1040px, 96vw);
+    max-width: 1040px;
+    max-height: 92dvh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+.cl-personal-header {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 18px 22px;
+    border-bottom: 1px solid var(--border-color, #41414b);
+}
+.cl-personal-header h2, .cl-personal h3 { margin: 0 0 6px; }
+.cl-personal-header p, .cl-personal p { margin: 0; overflow-wrap: anywhere; }
+.cl-personal-header h2 i { color: var(--accent-color, #9c83ff); }
+.cl-personal button { cursor: pointer; }
+.cl-personal button:disabled { cursor: default; opacity: .55; }
+.cl-personal button:focus-visible, .cl-personal input:focus-visible, .cl-personal summary:focus-visible {
+    outline: 2px solid var(--accent-color, #ad98ff);
+    outline-offset: 2px;
+}
+.cl-personal-body { padding: 16px 22px 22px; overflow: auto; display: grid; gap: 14px; }
+.cl-personal-actions, .cl-personal-feedback { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.cl-personal button {
+    background: var(--bg-tertiary, #292934);
+    color: var(--text-primary, #eee);
+    padding: 6px 10px;
+    min-height: 34px;
+    border: 1px solid var(--border-color, #484854);
+    border-radius: 7px;
+}
+.cl-personal button.primary { background: var(--accent-color, #6d57bb); color: white; }
+.cl-personal-header button { align-self: flex-start; font-size: 1.3rem; line-height: 1; }
+.cl-personal input:not([type="checkbox"]) {
+    width: 100%;
+    min-width: 0;
+    min-height: 34px;
+    color: var(--text-primary, #eee);
+    background: var(--bg-primary, #191920);
+    border: 1px solid var(--border-color, #484854);
+    border-radius: 6px;
+    padding: 5px 8px;
+}
+.cl-personal-search, .cl-personal-fields {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 8px;
+}
+.cl-personal label { display: grid; min-width: 0; gap: 4px; }
+.cl-personal details, .cl-personal-online {
+    border: 1px solid var(--border-color, #484854);
+    border-radius: 10px;
+    padding: 10px 12px;
+}
+.cl-personal details > p, .cl-personal details form > *, .cl-personal-online form { margin-top: 8px; }
+.cl-personal summary { cursor: pointer; font-weight: 600; }
+.cl-personal .cl-personal-check { display: flex; align-items: center; }
+.cl-personal-choice, .cl-personal-online form { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.cl-personal-online form { align-items: end; }
+.cl-personal-online form label { flex: 1 1 240px; }
+.cl-personal-choice span { flex: 1 1 160px; overflow-wrap: anywhere; }
+.cl-personal-shelf + .cl-personal-shelf { margin-top: 14px; }
+.cl-personal-shelf > p { margin-bottom: 6px; }
+.cl-personal-empty { color: var(--text-secondary, #bdbdc7); }
+.cl-personal-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.cl-personal-card {
+    display: grid;
+    gap: 8px;
+    align-content: start;
+    border: 1px solid var(--border-color, #484854);
+    border-radius: 10px;
+    background: var(--bg-secondary, #202028);
+    padding: 9px;
+}
+.cl-personal-card-head { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 7px; }
+.cl-personal-card-head img { width: 40px; height: 50px; object-fit: cover; border-radius: 5px; }
+.cl-personal-card-head button { padding: 0; border: 0; background: none; text-align: start; font-weight: 700; overflow-wrap: anywhere; }
+.cl-personal-card-head span { display: block; color: var(--text-secondary, #bdbdc7); overflow-wrap: anywhere; }
+.cl-personal-feedback button { padding-inline: 6px; font-size: .8rem; }
+.cl-personal [data-role="status"]:empty, .cl-personal [hidden] { display: none; }
+
+@media (max-width: 720px) {
+    .cl-personal-grid, .cl-personal-search, .cl-personal-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .cl-personal-search label:first-child { grid-column: 1 / -1; }
+}
+@media (max-width: 430px) {
+    .cl-personal-header, .cl-personal-body { padding: 12px; }
+    .cl-personal-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+body:has(#clPersonalDiscovery.visible, #recommenderModal.visible) #playlistPickerModal.visible {
+    z-index: 10001;
+}
+
+.cl-personal :is(p, li, h3, h4) { overflow-wrap: anywhere; }
+.cl-personal-body { overscroll-behavior: contain; min-height: 0; }

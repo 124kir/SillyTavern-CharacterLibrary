@@ -1,0 +1,12 @@
+{
+    "name": "cl-helper",
+    "version": "1.12.9",
+    "description": "Server-side helper plugin for SillyTavern Character Library. Provides local library storage, metadata and thumbnail operations.",
+    "repository": "https://github.com/124kir/SillyTavern-CharacterLibrary",
+    "characterLibraryVersion": "7.11.0",
+    "main": "index.js",
+    "type": "module",
+    "engines": {
+        "node": ">=22.15.0"
+    }
+}

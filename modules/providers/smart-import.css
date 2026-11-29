@@ -1,0 +1,80 @@
+dialog.cl-smart-import {
+    width: min(810px, calc(100% - 24px));
+    max-height: min(900px, calc(100dvh - 24px));
+    padding: 0;
+    margin: auto;
+    color: var(--text-primary, #eee);
+    background: var(--bg-primary, #171922);
+    border: 1px solid var(--glass-border, #545763);
+    border-radius: 14px;
+    box-shadow: 0 16px 60px #000a;
+    overflow: hidden;
+}
+dialog.cl-smart-import[open] { display: flex; flex-direction: column; }
+.cl-smart-import [hidden] { display: none; }
+.cl-smart-import::backdrop { background: #06080dd6; }
+.cl-smart-import > header, .cl-smart-import > footer {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    padding: 14px 18px;
+    background: inherit;
+}
+.cl-smart-import > header { justify-content: space-between; border-bottom: 1px solid var(--glass-border, #545763); }
+.cl-smart-import > footer { flex-wrap: wrap; justify-content: flex-end; border-top: 1px solid var(--glass-border, #545763); }
+.cl-smart-import > header h2 { font-size: 1.2rem; margin: 0; }
+.cl-smart-content { padding: 12px 18px; overflow: auto; min-height: 0; }
+.cl-smart-picker { display: grid; gap: 4px; margin-bottom: 12px; }
+.cl-smart-picker select { width: 100%; min-width: 0; padding: 6px; color: inherit; background: var(--bg-primary, #171922); }
+.cl-smart-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.cl-smart-side, .cl-smart-value {
+    min-width: 0;
+    padding: 10px;
+    border: 1px solid var(--glass-border, #545763);
+    border-radius: 8px;
+    overflow-wrap: anywhere;
+}
+.cl-smart-side h3, .cl-smart-field h4 { margin: 0 0 6px; font-size: 1rem; }
+.cl-smart-side p { margin: 4px 0 0; font-size: .9rem; }
+.cl-smart-identity { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.cl-smart-identity img { width: 52px; height: 58px; object-fit: cover; border-radius: 6px; }
+.cl-smart-identity span { display: block; font-size: .86rem; opacity: .85; }
+.cl-smart-reason, .cl-smart-status { margin: 8px 0; }
+.cl-smart-status { color: var(--cl-accent); min-height: 1.3em; }
+.cl-smart-content details { padding: 6px 0; }
+.cl-smart-content details + details { border-top: 1px solid var(--glass-border, #545763); }
+.cl-smart-content summary { cursor: pointer; font-weight: 650; }
+.cl-smart-content table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.cl-smart-content th, .cl-smart-content td { padding: 4px 6px; text-align: left; overflow-wrap: anywhere; }
+.cl-smart-token-group { background: #ffffff12; }
+.cl-smart-filter { display: block; margin: 8px 0; }
+.cl-smart-field { margin-top: 8px; }
+.cl-smart-field > label { display: block; margin-bottom: 4px; font-weight: 650; }
+.cl-smart-value small { display: block; opacity: .8; margin-bottom: 4px; }
+.cl-smart-value > div { white-space: pre-wrap; max-height: 24em; overflow: auto; }
+@media (max-width: 480px) {
+    .cl-smart-import > header, .cl-smart-import > footer, .cl-smart-content { padding: 10px; }
+    .cl-smart-import > footer > button:not([hidden]) { flex: 1 1 calc(50% - 8px); white-space: normal; }
+    .cl-smart-columns { gap: 6px; }
+    .cl-smart-content th:not(:first-child) { white-space: nowrap; }
+    .cl-smart-identity { align-items: flex-start; flex-direction: column; }
+    .cl-smart-side, .cl-smart-value { padding: 7px; }
+}
+
+.cl-smart-preview:not([hidden]) { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+
+.cl-smart-content { overscroll-behavior: contain; scrollbar-gutter: stable; }
+.cl-smart-field { padding: 8px; border: 1px solid var(--glass-border); border-inline-start-width: 3px; border-radius: var(--radius-md); }
+.cl-smart-field[data-comparison="changed"] { border-inline-start-color: var(--accent); }
+.cl-smart-field > label { min-height: 28px; display: flex; align-items: center; gap: 6px; }
+.cl-smart-field > label > input { flex: none; accent-color: var(--accent); }
+.cl-smart-identity img { flex: none; }
+.cl-smart-value > div { overscroll-behavior: auto; }
+.cl-smart-status, .cl-smart-reason { overflow-wrap: anywhere; }
+.cl-smart-import > footer > button { min-height: 36px; white-space: normal; }
+.cl-smart-content th, .cl-smart-content td { white-space: normal; }
+@media (max-width: 480px) {
+    .cl-smart-content th:not(:first-child) { white-space: normal; }
+    .cl-smart-import > footer > button:not([hidden]) { flex-basis: calc(50% - 4px); padding-inline: 8px; }
+}
