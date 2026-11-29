@@ -3,12 +3,14 @@
 param(
     [Parameter(Mandatory)][string]$Zip,
     [Parameter(Mandatory)][string]$EvidenceRoot,
-    [string]$PreviousZip = (Join-Path $PSScriptRoot 'out/CharacterLibrary-7.9.1-RC2.zip'),
-    [string]$LocalizationZip = (Join-Path $PSScriptRoot 'out/CharacterLibrary-7.10.0.zip')
+    [string]$PreviousZip,
+    [string]$LocalizationZip
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+if (!$PreviousZip) { $PreviousZip = Join-Path $PSScriptRoot 'out/CharacterLibrary-7.9.1-RC2.zip' }
+if (!$LocalizationZip) { $LocalizationZip = Join-Path $PSScriptRoot 'out/CharacterLibrary-7.10.0.zip' }
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $evidence = [IO.Path]::GetFullPath($EvidenceRoot)
 if ([IO.Path]::GetDirectoryName($evidence) -ne (Join-Path $repo 'rc2-evidence') -or (Test-Path -LiteralPath $evidence)) {
