@@ -1,3 +1,4 @@
+import { attachLocalComparison, onlineCard, reviewOnlineImport, publicCardFields } from '../smart-import.js';
 // BotbooruBrowseView - Botbooru browse/search UI for the Online tab
 
 import { BrowseView } from '../browse-view.js';
@@ -5,7 +6,7 @@ import CoreAPI from '../../core-api.js';
 import { IMG_PLACEHOLDER, formatNumber, BROWSE_PURIFY_CONFIG, skeletonLines, deferRender, deferCall, CL_HELPER_PLUGIN_BASE, isMobileMode, absolutizeMediaPaths, finishBrowseImport, renderBrowseError } from '../provider-utils.js';
 import {
     BOTBOORU_BASE,
-    getBotbooruPreviewUrl,
+    getBotbooruPreviewUrl, botbooruPublicCardFields,
     fetchBotbooruCardPng,
     fetchBotbooruPosts,
     fetchBotbooruPost,
@@ -52,13 +53,9 @@ const {
     setSetting,
     setSettings,
     debounce,
-    getCharacterGalleryId,
-    deleteCharacter,
     renderCreatorNotesSecure,
     renderCardHtmlSecure,
     cleanupCreatorNotesContainer,
-    checkCharacterForDuplicatesAsync,
-    showPreImportDuplicateWarning,
     getProviderExcludeTags,
     apiRequest,
 } = CoreAPI;
@@ -2749,6 +2746,15 @@ function closeBotbooruCharPreview() {
     hideModal('botbooruCharModal');
 }
 
+function botbooruSmartCard(post, detail) {
+    const info = detail || post;
+    return onlineCard('botbooru', String(post.id), publicCardFields(botbooruPublicCardFields(info)), {
+        avatarUrl:post.filename ? getBotbooruPreviewUrl(post.filename, post.card_image_revision) : null,
+        metadata:{ slug:info.slug, filename:info.filename, rev:info.card_image_revision, uploaderId:info.uploader_id,
+            uploaderName:info.uploader_name, pageName:info.character_name },
+    });
+}
+
 async function openBotbooruCharPreview(post, { discovery = false } = {}) {
     if (discovery) wireBotbooruPreview();
     const thisPreview = ++bbPreviewToken;
@@ -2756,6 +2762,7 @@ async function openBotbooruCharPreview(post, { discovery = false } = {}) {
     bbSelectedDetail = null;
 
     const modal = document.getElementById('botbooruCharModal');
+    attachLocalComparison(modal, 'botbooruDownloadBtn', () => botbooruSmartCard(post, bbSelectedDetail));
     window.clAttachBookmarkPreview?.(modal, { provider:'botbooru', id:post.id, name:post.character_name || post.name, author:post.uploader_name });
     CoreAPI.resetBrowseSectionCollapseState(modal);
 
@@ -3196,43 +3203,12 @@ async function downloadBotbooruCharacter() {
     downloadBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Checking...';
     downloadBtn.disabled = true;
 
-    let replaceAvatar = null;
-
     try {
         const post = bbSelectedPost;
         const detail = bbSelectedDetail; // set by the preview fetch; may be null on failure
-        const characterName = detail?.character_name || post.character_name || `botbooru_${post.id}`;
 
         // === PRE-IMPORT DUPLICATE CHECK ===
-        const duplicateMatches = await checkCharacterForDuplicatesAsync({
-            name: characterName,
-            creator: getBotbooruWriterTag(detail || post) || detail?.uploader_name || '',
-            fullPath: String(post.id),
-            description: detail?.description || post.description_excerpt || '',
-            first_mes: detail?.first_mes || '',
-            personality: detail?.personality || '',
-            scenario: detail?.scenario || ''
-        });
-
-        if (duplicateMatches.length > 0) {
-            downloadBtn.innerHTML = '<i class="fa-solid fa-exclamation-triangle"></i> Duplicate found...';
-
-            const result = await showPreImportDuplicateWarning({
-                name: characterName,
-                creator: '',
-                fullPath: String(post.id),
-                avatarUrl: post.filename ? getBotbooruPreviewUrl(post.filename, post.card_image_revision) : null
-            }, duplicateMatches, { replaceLabel: 'Update Existing' });
-
-            if (result.choice === 'skip') {
-                showToast('Import cancelled', 'info');
-                return;
-            }
-
-            if (result.choice === 'replace') {
-                replaceAvatar = duplicateMatches[0].char.avatar;
-            }
-        }
+        if (!await reviewOnlineImport(botbooruSmartCard(post, detail))) return;
         // === END DUPLICATE CHECK ===
 
         downloadBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Downloading...';
@@ -3242,7 +3218,6 @@ async function downloadBotbooruCharacter() {
 
         controller.signal.throwIfAborted();
         const result = await provider.importCharacter(String(post.id), post, {
-            replaceAvatar,
             signal: controller.signal,
             onProgress: message => { if (!controller.signal.aborted) downloadBtn.textContent = message; },
         });

@@ -232,6 +232,26 @@ export function parseSpicyDetail(raw, hit = {}) {
     };
 }
 
+export function spicyPublicCardFields(raw, detail) {
+    if (!raw || !detail) return {};
+    const known = (value, ...keys) => value || (keys.some(key => raw[key] === '') ? '' : undefined);
+    return {
+        name:detail.name, creator:detail.creator || undefined,
+        tags:Array.isArray(raw.tags) ? detail.tags : undefined,
+        first_mes:known(detail.firstMessage, 'greeting'),
+        alternate_greetings:Array.isArray(raw.greetings) || Array.isArray(raw.alternate_greetings) ? detail.alternateGreetings : undefined,
+        character_version:typeof raw.character_version === 'string' ? raw.character_version : undefined,
+        ...(detail.definitionVisible ? {
+            description:known(detail.definition, 'definition', 'persona', 'character_definition', 'characterDefinition'),
+            personality:known(detail.personality, 'personality'),
+            scenario:known(detail.scenario, 'scenario'),
+            mes_example:known(detail.examples, 'example_dialogue', 'exampleConversation', 'exampleMessages', 'conversation_examples', 'dialogue'),
+            system_prompt:known(detail.systemPrompt, 'system_prompt'),
+            post_history_instructions:known(detail.postHistory, 'post_history_instructions'),
+        } : {}),
+    };
+}
+
 export function isSpicyImportable(detail) {
     // Fail closed if the author did not explicitly publish the definition or if the
     // resulting card would have no character definition and no greeting.

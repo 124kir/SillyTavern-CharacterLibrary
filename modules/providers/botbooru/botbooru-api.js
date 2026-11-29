@@ -127,6 +127,17 @@ export async function fetchWithProxy(url, opts = {}) {
  * revision matches the site's own requests; without it CL hits a different
  * CDN cache key, which can pin a cached miss for lazily-generated previews.
  */
+export function botbooruPublicCardFields(post, card) {
+    const hidden = post?.definition_visible === false || post?.definition_hidden === true;
+    const visible = hidden ? {} : card || post || {};
+    return {
+        ...visible,
+        name:card?.name || post?.character_name,
+        creator:getBotbooruWriterTag(post) || post?.uploader_name || card?.creator,
+        tags:card?.tags ?? (Array.isArray(post?.tags) ? post.tags.map(tag => tag?.name).filter(name => typeof name === 'string') : undefined),
+    };
+}
+
 export function getBotbooruPreviewUrl(filename, rev = 1) {
     return `${BOTBOORU_BASE}/images/preview/480/${filename}?v=${rev || 1}`;
 }

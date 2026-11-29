@@ -1,8 +1,8 @@
 import { CL_HELPER_PLUGIN_BASE, supportsDiscoveryProxy } from './provider-utils.js';
 import { makeBookmark } from '../saved-for-later.js';
-import { searchSpicyCharacters, fetchSpicyDetail, parseSpicyDetail } from './spicychat/spicychat-api.js';
-import { searchCards, fetchCharacterDetail, CT_SORT_OPTIONS, getCtCharName, parseTags } from './chartavern/chartavern-api.js';
-import { fetchBotbooruPosts, fetchBotbooruPost, getBotbooruWriterTag } from './botbooru/botbooru-api.js';
+import { searchSpicyCharacters, fetchSpicyDetail, parseSpicyDetail, spicyPublicCardFields } from './spicychat/spicychat-api.js';
+import { searchCards, fetchCharacterDetail, CT_SORT_OPTIONS, getCtCharName, parseTags, getAvatarUrl } from './chartavern/chartavern-api.js';
+import { fetchBotbooruPosts, fetchBotbooruPost, getBotbooruWriterTag, getBotbooruPreviewUrl, botbooruPublicCardFields } from './botbooru/botbooru-api.js';
 
 const size = 24;
 const own = (value, key) => Object.hasOwn(value, key);
@@ -57,6 +57,7 @@ const sources = {
             const detail = parseSpicyDetail(raw, item.raw);
             const published = detail.definitionVisible;
             return {
+                comparisonFields:spicyPublicCardFields(raw, detail),
                 fields: {
                     name: text(raw, 'name') ?? item.name,
                     author: detail.creator || item.author || undefined,
@@ -99,6 +100,7 @@ const sources = {
             const [author, slug] = item.id.split('/');
             const { publicFields: raw } = await fetchCharacterDetail(author, slug, api.apiRequest, { signal });
             return {
+                comparisonFields:raw, complete:true,
                 fields: {
                     name: text(raw, 'name') ?? item.name, author: text(raw, 'creator') ?? (item.author || undefined),
                     tags: list(raw, 'tags', parseTags), summary: text(raw, 'creator_notes'),
@@ -131,13 +133,15 @@ const sources = {
             };
         },
         async details(item, signal) {
-            const raw = await fetchBotbooruPost(item.id, { signal, publicOnly: true });
-            if (!raw || String(raw.id) !== item.id) throw new Error('Public details unavailable');
+            const post = await fetchBotbooruPost(item.id, { signal, publicOnly: true });
+            if (!post || String(post.id) !== item.id) throw new Error('Public details unavailable');
+            const raw = botbooruPublicCardFields(post);
             return {
+                comparisonFields:raw,
                 fields: {
                     name: text(raw, 'character_name') ?? item.name,
-                    author: getBotbooruWriterTag(raw) || raw.uploader_name || item.author || undefined,
-                    tags: botTags(raw.tags), summary: text(raw, 'creator_notes', 'tagline'),
+                    author: raw.creator || item.author || undefined,
+                    tags: raw.tags, summary: text(raw, 'creator_notes', 'tagline'),
                     definition: text(raw, 'description'), personality: text(raw, 'personality'), scenario: text(raw, 'scenario'),
                     greeting: text(raw, 'first_mes'), alternates: list(raw, 'alternate_greetings', v => Array.isArray(v) ? v : undefined),
                     examples: text(raw, 'mes_example'), version: text(raw, 'character_version'),
@@ -146,6 +150,14 @@ const sources = {
         },
     },
 };
+
+export function discoveryAvatar(item) {
+    switch (item.provider) {
+        case 'spicychat': return item.raw.avatar;
+        case 'chartavern': return getAvatarUrl(item.id);
+        case 'botbooru': return item.raw.filename ? getBotbooruPreviewUrl(item.raw.filename, item.raw.card_image_revision) : null;
+    }
+}
 
 /** Each adapter owns transport options, normalization and remote cursor semantics. */
 export function createDiscoveryAdapters(providers, api) {

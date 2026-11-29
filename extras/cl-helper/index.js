@@ -4,7 +4,7 @@
 // custom headers (like Origin) that browsers forbid setting.
 // Also provides gallery thumbnail generation via ST's bundled jimp.
 
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { homedir, tmpdir } from 'node:os';
 import { createServer } from 'node:net';
@@ -14,6 +14,7 @@ import { stat, lstat, readFile, writeFile, rename, unlink, readdir, open } from 
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as zlib from 'node:zlib';
 import { promisify } from 'node:util';
+import { createRequire } from 'node:module';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -4405,30 +4406,167 @@ function writeLibraryStorage(req, res) {
         const previous = info ? readFileSync(target, 'utf8') : null;
         if (previous !== expected) return res.status(409).json({ ok:false, error:'conflict' });
 
-        // Keep the comparison and rename in one synchronous turn of the ST event loop.
-        const temporary = join(dir, '.' + name + '.' + randomUUID() + '.tmp');
-        const fd = openSync(temporary, 'wx', info ? info.mode & 0o777 : 0o600);
-        let renamed = false;
-        try {
-            try {
-                writeFileSync(fd, data, 'utf8');
-                fsyncSync(fd);
-            } finally {
-                closeSync(fd);
-            }
-            renameSync(temporary, target);
-            renamed = true;
-        } finally {
-            if (!renamed) unlinkSync(temporary);
-        }
+        replaceProfileFile(dir, name, data, info?.mode);
         return res.json({ ok:true });
     } catch {
         return res.status(500).json({ ok:false, error:'storage unavailable' });
     }
 }
 
+// Keep compare and replacement in one turn of the ST event loop.
+function replaceProfileFile(dir, name, data, mode) {
+    const temporary = join(dir, '.' + randomUUID() + '.tmp');
+    const fd = openSync(temporary, 'wx', mode == null ? 0o600 : mode & 0o777);
+    let renamed = false;
+    try {
+        try {
+            writeFileSync(fd, data);
+            fsyncSync(fd);
+        } finally {
+            closeSync(fd);
+        }
+        renameSync(temporary, join(dir, name));
+        renamed = true;
+    } finally {
+        if (!renamed) unlinkSync(temporary);
+    }
+}
+
+// Only fields produced by the existing provider setLinkInfo contracts are accepted.
+const CARD_LINK_KEYS = new Map(Object.entries({
+    spicychat: 'id path pageName tagline linkedAt',
+    chartavern: 'id path pageName linkedAt',
+    botbooru: 'id slug filename rev uploaderId uploaderName origin sauce pageName tagline linkedAt',
+    chub: 'id full_path pageName linkedAt',
+    datacat: 'id sourceKind pageName linkedAt',
+    janitorai: 'id pageName linkedAt',
+    jannyai: 'id slug pageName linkedAt',
+    pygmalion: 'id versionId pageName linkedAt',
+    saucepan: 'id pageName linkedAt',
+    wyvern: 'id pageName linkedAt',
+}));
+const CARD_LIMIT = 32 * 1024 * 1024;
+let pngCodec;
+function getCardPngCodec() {
+    // Use the same PNG codec dependencies as ST. Load when this feature is used.
+    const host = createRequire(join(process.cwd(), 'package.json'));
+    return pngCodec ??= import(pathToFileURL(join(process.cwd(), 'src/png/encode.js')).href)
+        .then(({ default: encode }) => ({
+            encode, extract: host('png-chunks-extract'), text: host('png-chunk-text'),
+        }));
+}
+
+function record(value) {
+    return value != null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function cardPngData(bytes, codec) {
+    const chunks = codec.extract(bytes);
+    const cards = new Map();
+    for (const [index, chunk] of chunks.entries()) {
+        if (!['tEXt', 'iTXt', 'zTXt'].includes(chunk.name)) continue;
+        const end = chunk.data.indexOf(0);
+        if (end < 0) continue;
+        const key = Buffer.from(chunk.data.subarray(0, end)).toString('ascii');
+        const kind = key.toLowerCase();
+        if (kind !== 'chara' && kind !== 'ccv3') continue;
+        if (chunk.name !== 'tEXt' || cards.has(kind)) throw new Error('Unsupported card metadata');
+        const value = JSON.parse(Buffer.from(codec.text.decode(chunk.data).text, 'base64').toString('utf8'));
+        if (!record(value?.data) || ![value.data.extensions, value.extensions].every(v => v == null || record(v))) {
+            throw new Error('Unsupported card metadata');
+        }
+        cards.set(kind, { key, index, value });
+    }
+    const card = (cards.get('ccv3') || cards.get('chara'))?.value;
+    if (!card) throw new Error('Missing card metadata');
+    return { card, cards, chunks };
+}
+
+async function characterLinkRoute(req, res) {
+    const { avatar, expected, provider, metadata } = req.body || {};
+    const writing = expected !== undefined || provider !== undefined || metadata !== undefined;
+    const keys = CARD_LINK_KEYS.get(provider);
+    if (typeof avatar !== 'string' || avatar.length > 255 || !/^[^\x00-\x1f<>:"/\\|?*]+\.png$/i.test(avatar)
+        || (writing && (typeof expected !== 'string' || !/^[a-f0-9]{64}$/.test(expected)
+            || !keys || !record(metadata)
+            || !String(provider === 'chartavern' ? metadata.path ?? '' : provider === 'chub'
+                ? metadata.full_path ?? '' : metadata.id ?? '').trim()
+            || Object.entries(metadata).some(([key, value]) => !keys.split(' ').includes(key)
+                || !(value === null || typeof value === 'string' && value.length <= 1024 || Number.isSafeInteger(value)))))) {
+        return res.status(400).json({ error:'Invalid character link request.' });
+    }
+    const { root, characters } = req.user?.directories || {};
+    if (!root || !characters) return res.status(403).json({ error:'Profile unavailable.' });
+
+    // Load tooling before entering the synchronous read/compare/replace section.
+    try {
+        const codec = await getCardPngCodec();
+        const dir = realpathSync(characters);
+        if (!lstatSync(root).isDirectory() || !lstatSync(characters).isDirectory()
+            || !_pathEq(dir, join(realpathSync(root), 'characters'))) {
+            return res.status(403).json({ error:'Invalid profile storage.' });
+        }
+        const target = join(dir, avatar);
+        const info = lstatSync(target);
+        if (!info.isFile() || info.nlink !== 1) return res.status(403).json({ error:'Invalid character file.' });
+        if (info.size > CARD_LIMIT) return res.status(413).json({ error:'Character file exceeds the safe size limit.' });
+        const bytes = readFileSync(target);
+        const revision = createHash('sha256').update(bytes).digest('hex');
+        if (writing && revision !== expected) {
+            return res.status(409).json({ error:'The character changed. Reopen the comparison and review the saved card.' });
+        }
+
+        const { card, cards, chunks } = cardPngData(bytes, codec);
+        res.set('Cache-Control', 'no-store');
+        if (!writing) return res.json({ revision, card:{ avatar, data:card.data, extensions:card.extensions } });
+
+        for (const { value } of cards.values()) {
+            for (const extensions of [value.data.extensions, value.extensions]) {
+                if (extensions && [...CARD_LINK_KEYS.keys()].some(key => {
+                    const entry = extensions[key];
+                    return entry != null && (!record(entry) || Object.keys(entry).length > 0);
+                })) return res.status(409).json({ error:'Existing source metadata conflicts with this link.' });
+            }
+        }
+        for (const { key, index, value } of cards.values()) {
+            value.data.extensions ??= {};
+            value.data.extensions[provider] = metadata;
+            chunks[index] = codec.text.encode(key, Buffer.from(JSON.stringify(value), 'utf8').toString('base64'));
+        }
+        const replacement = Buffer.from(codec.encode(chunks));
+        if (replacement.length > CARD_LIMIT) return res.status(413).json({ error:'Character file exceeds the safe size limit.' });
+        replaceProfileFile(dir, avatar, replacement, info.mode);
+        return res.json({ ok:true });
+    } catch (error) {
+        if (error.code === 'ENOENT') return res.status(404).json({ error:'Character or profile storage unavailable.' });
+        return res.status(422).json({ error:'The character file could not be safely read or written.' });
+    }
+}
+
+let getLocalTokenizer;
+async function countCharacterTokens(req, res) {
+    const { texts } = req.body || {};
+    if (!Array.isArray(texts) || texts.length > 32 || texts.some(text => typeof text !== 'string')) {
+        return res.status(400).json({ error:'Invalid token count request.' });
+    }
+    if (texts.reduce((bytes, text) => bytes + Buffer.byteLength(text), 0) > 128_000) {
+        return res.status(413).json({ error:'Text exceeds the local token count limit.' });
+    }
+    try {
+        getLocalTokenizer ??= import(pathToFileURL(join(process.cwd(), 'src/endpoints/tokenizers.js')).href)
+            .then(module => module.getTiktokenTokenizer);
+        const tokenizer = (await getLocalTokenizer)('gpt2');
+        res.set('Cache-Control', 'no-store');
+        return res.json({ counts:texts.map(text => tokenizer.encode_ordinary(text).length) });
+    } catch {
+        return res.status(503).json({ error:'Local GPT-2 tokenizer unavailable.' });
+    }
+}
+
 export async function init(router) {
     router.post('/library-storage-cas', writeLibraryStorage);
+    router.post('/character-link', characterLinkRoute);
+    router.post('/character-token-counts', countCharacterTokens);
     router.get('/health', (req, res) => {
         const auth = req.headers.authorization;
         res.json({

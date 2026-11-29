@@ -19,6 +19,11 @@ async function spicy({ fetch = async () => Response.json(base), globals, utility
         real: [apiPath, 'modules/providers/provider-interface.js', 'modules/providers/browse-view.js'],
         globals: { window: {}, ...globals },
         stubs: {
+            'modules/providers/smart-import.js': {
+                attachLocalComparison() {},
+                onlineCard: (_source, _id, fields) => fields,
+                reviewOnlineImport: async () => true,
+            },
             'modules/core-api.js': {
                 default: { getAllCharacters: () => locals, getSetting: () => false, debugLog() {},
                     getProvider: () => provider, checkCharacterForDuplicatesAsync: async () => [],
@@ -71,7 +76,7 @@ test('updates retain unknown local fields and apply real changes even if import 
         nickname: 'Nick', tags: ['Local'], creator_notes: 'Notes', character_book: { entries: [{ keys: ['A'] }] },
         alternate_greetings: ['Local hello'], scenario: 'Local scene',
     };
-    const updates = await f.load('modules/card-updates.js', '\nexport { compareCards };');
+    const updates = await f.load('modules/card-updates.js');
     const card = await f.provider.fetchRemoteCard({ id: base.id });
     assert.deepEqual(Array.from(updates.compareCards(local, card), d => d.field), ['personality']);
     assert.equal((await f.provider.importCharacter(base.id)).success, false);
@@ -148,6 +153,7 @@ async function linkFixture(mode = 'normal') {
     } else {
         window.autoSnapshotBeforeChange = async () => assert.fail('snapshot would assign a version UID');
     }
+    f.context.refreshSourcePresence = () => {};
     f.functions(app, 'linkToProviderUrl', 'readStoredCharacter', 'unlinkSpicyChat', 'saveSpicyChatLink', 'saveProviderLink', 'writeCardFields');
     vm.runInContext('const pendingSpicyChatLinks = new Set()', f.context);
     const link = () => f.context.linkToProviderUrl('https://spicychat.ai/chatbot/fixture01');
@@ -379,22 +385,4 @@ test('detached tab uses ST version to select the sentinel without fetching setti
     f.functions(app, 'compareSemverParts', 'probeSTSentinelSupport');
     assert.equal(await f.context.probeSTSentinelSupport(), true);
     assert.deepEqual(fetched, ['/version']);
-});
-
-test('duplicate dialog safely renders an ordinary URL with query parameters', async () => {
-    const info={innerHTML:''};
-    const parts={
-        preImportDuplicateInfo:info, preImportDuplicateMatches:{innerHTML:''},
-        preImportReplaceLabel:{}, preImportDuplicateModal:{classList:{add(){}}},
-    };
-    const f=fixture({globals:{document:{getElementById:id=>parts[id]},hydrateCharacter:async()=>{},
-        preImportPendingChar:null,preImportMatches:[],preImportResolveCallback:null}});
-    f.functions(app,'escapeHtml','showPreImportDuplicateWarning');
-    const pending=f.context.showPreImportDuplicateWarning({name:'Fixture',avatarUrl:'https://example.invalid/avatar?x=1&y=2'},[],{replaceLabel:'Update Existing'});
-    await new Promise(resolve=>setImmediate(resolve));
-    assert.match(info.innerHTML,/x=1&amp;y=2/);
-    assert.match(info.innerHTML,/referrerpolicy="no-referrer"/);
-    assert.equal(parts.preImportReplaceLabel.textContent,'Update Existing');
-    f.context.preImportResolveCallback();
-    await pending;
 });

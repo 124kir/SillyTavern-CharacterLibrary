@@ -108,7 +108,8 @@ async function desktop(browser, ctPng) {
     await row(page,'fixture/tavern').getByRole('button',{name:'Queue import'}).click();
     await page.getByRole('button',{name:'Start queue'}).click();
     await page.locator('#preImportDuplicateModal.visible').waitFor({timeout:30000});
-    assert.equal(await page.locator('#preImportReplaceBtn').isVisible(),false);
+    await page.getByRole('button', { name:'Update existing character' }).waitFor();
+    assert.equal(await page.getByRole('button', { name:'Replace Existing' }).count(),0);
     await page.locator('#preImportAnyway').click();
     await page.waitForFunction(() => document.querySelectorAll('#discoveryImportQueue li[data-state=imported]').length === 3, null, {timeout:45000});
     await row(page,'fixture03').getByText('In library',{exact:false}).waitFor();

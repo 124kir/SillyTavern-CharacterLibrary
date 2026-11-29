@@ -204,31 +204,29 @@ test('the actual helper proxy preserves the complete-download 429 and Retry-Afte
     assert.equal(response.listenerCount('close'), 0);
 });
 
-test('Botbooru duplicate replacement sends the original avatar and never invokes deletion', async () => {
+test('Botbooru stops before download when duplicate review resolves the item', async () => {
     const events = [];
-    const button = { innerHTML: 'Import' };
-    const original = { avatar: 'original.png' };
-    let success = false;
-    const f = fixture({ globals: {
-        bbSelectedPost: { id: '123', character_name: 'Quartz' }, bbSelectedDetail: null, bbPreviewImport: null,
-        document: { getElementById: () => button }, view: {},
-        checkCharacterForDuplicatesAsync: async () => [{ char: original }],
-        showPreImportDuplicateWarning: async () => ({ choice: 'replace' }),
-        getBotbooruWriterTag: () => '', getCharacterGalleryId: () => 'gallery',
-        getSetting: () => false, showToast() {}, finishBrowseImport: async () => {},
-        deleteCharacter: async () => assert.fail('Original must never be deleted'),
-        CoreAPI: { getProvider: () => ({ importCharacter: async (_id, _post, opts) => {
+    const button = { innerHTML:'Import' };
+    let separate = false;
+    const f = fixture({ globals:{
+        bbSelectedPost:{ id:'123', character_name:'Quartz' }, bbSelectedDetail:null, bbPreviewImport:null,
+        document:{ getElementById:() => button },
+        botbooruSmartCard:post => post,
+        reviewOnlineImport:async post => { events.push(post.id); return separate; },
+        showToast() {},
+        CoreAPI:{ getProvider:() => ({ importCharacter:async (_id, _post, opts) => {
             events.push('import');
-            assert.equal(opts.replaceAvatar, original.avatar);
-            return success ? { success: true, fileName: 'new.png' } : { success: false, error: 'rate limited' };
+            assert.equal(opts.replaceAvatar, undefined);
+            return { success:false, error:'Synthetic failure' };
         } }) },
     } });
     f.functions('modules/providers/botbooru/botbooru-browse.js', 'downloadBotbooruCharacter');
     await f.context.downloadBotbooruCharacter();
-    assert.deepEqual(events, ['import']);
-    success = true;
+    assert.deepEqual(events, ['123']);
+    assert.equal(button.disabled, false);
+    separate = true;
     await f.context.downloadBotbooruCharacter();
-    assert.deepEqual(events, ['import', 'import']);
+    assert.deepEqual(events, ['123', '123', 'import']);
 });
 
 test('in-place Botbooru replacement preserves the avatar, local fields and linked storage keys', async () => {

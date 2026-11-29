@@ -425,7 +425,7 @@ function computeLineDiff(oldLines, newLines) {
     return result;
 }
 
-function compareCards(localData, remoteCard, allowedFields = null) {
+export function compareCards(localData, remoteCard, allowedFields = null) {
     const diffs = [];
     const remoteData = remoteCard?.data || remoteCard;
     

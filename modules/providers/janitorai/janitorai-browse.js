@@ -1,3 +1,4 @@
+import { attachLocalComparison, onlineCard, reviewOnlineImport, publicCardFields } from '../smart-import.js';
 
 import { BrowseView } from '../browse-view.js';
 import CoreAPI from '../../core-api.js';
@@ -39,10 +40,6 @@ const {
     debugLog,
     getSetting,
     setSetting,
-    checkCharacterForDuplicatesAsync,
-    showPreImportDuplicateWarning,
-    deleteCharacter,
-    getCharacterGalleryId,
     formatRichText,
     safePurify,
     renderCreatorNotesSecure,
@@ -521,11 +518,23 @@ const MODAL_TEXT_IDS = [
     'janitoraiCharTags',
 ];
 
+function smartCard(hit) {
+    const detail = hit._detail;
+    const published = detail && !hasHiddenDefinition(detail);
+    const fields = publicCardFields({
+        name:detail?.chat_name || detail?.name || hit.name, creator:detail?.creator_name || hit.creator_name,
+        creator_notes:detail?.description, first_mes:detail?.first_message,
+        ...(published ? { description:detail.personality, scenario:detail.scenario, mes_example:detail.example_dialogs } : {}),
+    });
+    return onlineCard('janitorai', hit.character_id || hit.id, fields, { avatarUrl:resolveJanitoraiAvatarUrl(detail || hit) });
+}
+
 function openPreviewModal(hit) {
     jaSelectedChar = hit;
 
     const modal = document.getElementById('janitoraiCharModal');
     if (!modal) return;
+    attachLocalComparison(modal, 'janitoraiImportBtn', () => smartCard(hit));
     CoreAPI.resetBrowseSectionCollapseState(modal);
 
     const name = hit.name || 'Unknown';
@@ -1174,8 +1183,6 @@ async function importCharacter(hit) {
         importBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Checking...';
     }
 
-    let inheritedGalleryId = null;
-
     try {
         const provider = CoreAPI.getProvider('janitorai');
         if (!provider?.importCharacter) throw new Error('JanitorAI provider not available');
@@ -1186,44 +1193,8 @@ async function importCharacter(hit) {
         }
 
         const detail = hit._detail || null;
-        const charName = detail?.chat_name || detail?.name || hit.name || '';
-        const charCreator = detail?.creator_name || hit.creator_name || '';
 
-        const duplicateMatches = await checkCharacterForDuplicatesAsync({
-            name: charName,
-            creator: charCreator,
-            fullPath: String(charId),
-            description: detail?.personality || '',
-            first_mes: detail?.first_message || '',
-            scenario: detail?.scenario || '',
-        });
-
-        if (duplicateMatches && duplicateMatches.length > 0) {
-            if (importBtn) importBtn.innerHTML = '<i class="fa-solid fa-exclamation-triangle"></i> Duplicate found...';
-
-            const result = await showPreImportDuplicateWarning({
-                name: charName,
-                creator: charCreator,
-                fullPath: String(charId),
-                avatarUrl: resolveJanitoraiAvatarUrl(detail || hit) || '/img/ai4.png',
-            }, duplicateMatches);
-
-            if (result.choice === 'skip') {
-                showToast('Import cancelled', 'info');
-                if (importBtn) {
-                    importBtn.disabled = false;
-                    importBtn.innerHTML = '<i class="fa-solid fa-download"></i> Import';
-                }
-                return;
-            }
-            if (result.choice === 'replace') {
-                const toReplace = duplicateMatches[0].char;
-                inheritedGalleryId = getCharacterGalleryId(toReplace);
-                if (importBtn) importBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Replacing...';
-                const ok = await deleteCharacter(toReplace, false);
-                if (!ok) console.warn('[JanitoraiBrowse] Could not delete existing character, importing anyway');
-            }
-        }
+        if (!await reviewOnlineImport(smartCard(hit))) return;
 
         // Import will recover via the model here (a couple of minutes), so step the label through
         // the phases rather than a bare "Importing".
@@ -1246,7 +1217,6 @@ async function importCharacter(hit) {
                 }
                 : undefined,
             signal: run?.controller?.signal,
-            inheritedGalleryId,
             // Already extracted in the preview: reuse it rather than paying for a second run.
             definition: hit._recoveredDefinition || '',
             firstMessage: hit._recoveredFirstMessage || '',

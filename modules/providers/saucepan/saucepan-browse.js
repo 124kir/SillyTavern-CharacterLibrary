@@ -1,3 +1,4 @@
+import { attachLocalComparison, onlineCard, reviewOnlineImport, publicCardFields } from '../smart-import.js';
 // SaucepanBrowseView -- standalone Saucepan (saucepan.ai) browse/search UI for
 // the Online tab. Single-source provider:
 //   - Search / sort / faceted (tri-state) tag filtering via the Saucepan API
@@ -43,10 +44,6 @@ const {
     debugLog,
     getSetting,
     setSetting,
-    checkCharacterForDuplicatesAsync,
-    showPreImportDuplicateWarning,
-    deleteCharacter,
-    getCharacterGalleryId,
     formatRichText,
     safePurify,
     renderCreatorNotesSecure,
@@ -1011,6 +1008,11 @@ function updateSaucepanTagline(blurb, charName) {
     }
 }
 
+function smartCard(hit) {
+    const fields = publicCardFields(hit._v2Card?.data, { name:hit.name, creator:getCreatorName(hit) });
+    return onlineCard('saucepan', getCharId(hit), fields, { avatarUrl:getAvatar(hit) });
+}
+
 function openPreviewModal(hit) {
     saucepanSelectedChar = hit;
 
@@ -1021,6 +1023,7 @@ function openPreviewModal(hit) {
 
     const modal = document.getElementById('saucepanCharModal');
     if (!modal) return;
+    attachLocalComparison(modal, 'saucepanImportBtn', () => smartCard(hit));
     CoreAPI.resetBrowseSectionCollapseState(modal);
 
     const charId = getCharId(hit);
@@ -1440,54 +1443,12 @@ async function importSaucepanCharacter(hit, opts = {}) {
         importBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Checking...';
     }
 
-    let inheritedGalleryId = null;
-
     try {
         if (saucepanDetailFetchPromise) {
             try { await saucepanDetailFetchPromise; } catch { /* ignore */ }
         }
 
-        // Prefer the natively-extracted V2 for a richer duplicate check.
-        const v2 = hit._v2Card?.data || null;
-        const charName = v2?.name || hit.name || '';
-        const charCreator = v2?.creator || getCreatorName(hit) || '';
-
-        const duplicateMatches = await checkCharacterForDuplicatesAsync({
-            name: charName,
-            creator: charCreator,
-            fullPath: String(charId),
-            description: v2?.description || '',
-            first_mes: v2?.first_mes || '',
-            scenario: v2?.scenario || '',
-        });
-
-        if (duplicateMatches && duplicateMatches.length > 0) {
-            if (importBtn) importBtn.innerHTML = '<i class="fa-solid fa-exclamation-triangle"></i> Duplicate found...';
-
-            const avatarUrl = resolveSaucepanImageUrl(hit.avatar || '') || '/img/ai4.png';
-            const result = await showPreImportDuplicateWarning({
-                name: charName,
-                creator: charCreator,
-                fullPath: String(charId),
-                avatarUrl,
-            }, duplicateMatches);
-
-            if (result.choice === 'skip') {
-                showToast('Import cancelled', 'info');
-                setImportButtonState(failState, hit);
-                return;
-            }
-
-            if (result.choice === 'replace') {
-                const toReplace = duplicateMatches[0].char;
-                inheritedGalleryId = getCharacterGalleryId(toReplace);
-                if (importBtn) importBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Replacing...';
-                const deleteSuccess = await deleteCharacter(toReplace, false);
-                if (!deleteSuccess) {
-                    console.warn('[SaucepanBrowse] Could not delete existing character, proceeding anyway');
-                }
-            }
-        }
+        if (!await reviewOnlineImport(smartCard(hit))) return;
 
         if (importBtn) importBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Importing...';
 
@@ -1495,7 +1456,7 @@ async function importSaucepanCharacter(hit, opts = {}) {
         if (!provider?.importCharacter) throw new Error('Saucepan provider not available');
 
         // The provider re-runs native extraction and downloads the avatar.
-        const result = await provider.importCharacter(charId, hit, { inheritedGalleryId, allowPartial: !!opts.allowPartial });
+        const result = await provider.importCharacter(charId, hit, { allowPartial: !!opts.allowPartial });
         if (!result.success) throw new Error(result.error || 'Import failed');
 
         const mediaUrls = result.embeddedMediaUrls || [];

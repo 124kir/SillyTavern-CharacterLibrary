@@ -28,7 +28,7 @@ import {
     deleteBotbooruTagWeight,
     fetchBotbooruMe,
     patchBotbooruAccount,
-    getBotbooruWriterTag,
+    getBotbooruWriterTag, botbooruPublicCardFields,
     trackBotbooruDownload,
 } from './botbooru-api.js';
 
@@ -742,7 +742,7 @@ class BotbooruProvider extends ProviderBase {
                 providerCharId: Number(id),
                 fullPath: String(id),
                 avatarUrl: post?.filename ? getBotbooruPreviewUrl(post.filename, post.card_image_revision) : null,
-                api, beforeWrite: options.beforeWrite, onWriteStart: options.onWriteStart, writeTimeout: options.writeTimeout,
+                api, publicFields:botbooruPublicCardFields(post, characterCard.data), beforeWrite: options.beforeWrite, onWriteStart: options.onWriteStart, writeTimeout: options.writeTimeout,
             });
 
             // Ping only after the import actually landed (counts real downloads)

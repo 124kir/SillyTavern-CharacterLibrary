@@ -774,7 +774,7 @@ export async function importFromPng({
     providerCharId = null,
     fullPath = null,
     avatarUrl = null,
-    api, beforeWrite, onWriteStart, writeTimeout
+    api, beforeWrite, onWriteStart, writeTimeout, publicFields
 }) {
     if (characterCard?.data?.name && characterCard.data.name.length > 128) {
         characterCard.data.name = characterCard.data.name.substring(0, 128).trimEnd();
@@ -805,7 +805,7 @@ export async function importFromPng({
     formData.append('file_type', 'png');
     file = null;
 
-    if (beforeWrite) await beforeWrite(characterCard.data);
+    if (beforeWrite) await beforeWrite(characterCard.data, { publicFields, avatarUrl });
     const csrfToken = api.getCSRFToken?.();
     onWriteStart?.();
     const importResponse = await fetch('/api/characters/import', {

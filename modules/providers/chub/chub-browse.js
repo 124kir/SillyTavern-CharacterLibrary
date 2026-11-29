@@ -1,3 +1,4 @@
+import { attachLocalComparison, onlineCard, reviewOnlineImport, publicCardFields } from '../smart-import.js';
 // ChubBrowseView - ChubAI browse/search UI for the Online tab
 
 import { BrowseView } from '../browse-view.js';
@@ -34,13 +35,9 @@ const {
     setSettings,
     getCurrentView,
     debounce,
-    getCharacterGalleryId,
-    deleteCharacter,
     renderCreatorNotesSecure,
     renderCardHtmlSecure,
     cleanupCreatorNotesContainer,
-    checkCharacterForDuplicatesAsync,
-    showPreImportDuplicateWarning,
     getProviderExcludeTags,
 } = CoreAPI;
 /* eslint-enable no-unused-vars */
@@ -3466,12 +3463,29 @@ function closeChubCharPreview() {
     hideModal('chubCharModal');
 }
 
+function smartCard(char) {
+    const id = char.fullPath || char.full_path;
+    const detail = chubDetailCache.get(id);
+    const definition = detail?.definition;
+    const fields = publicCardFields({
+        ...definition,
+        first_mes:definition?.first_mes ?? definition?.first_message,
+        creator_notes:detail?.description,
+        tags:detail?.topics,
+    }, { name:char.name, creator:String(id ?? '').split('/')[0] });
+    return onlineCard('chub', id, fields, {
+        avatarUrl:char.avatar_url || (id && `${CHUB_AVATAR_BASE}${id}/avatar.webp`),
+        metadata:{ id:char.id ?? char.project_id },
+    });
+}
+
 async function openChubCharPreview(char) {
     // Abort any in-flight detail fetch from a previous preview
     abortChubDetailFetch();
     chubSelectedChar = char;
     
     const modal = document.getElementById('chubCharModal');
+    attachLocalComparison(modal, 'chubDownloadBtn', () => smartCard(char));
     CoreAPI.resetBrowseSectionCollapseState(modal);
     const avatarImg = document.getElementById('chubCharAvatar');
     const nameEl = document.getElementById('chubCharName');
@@ -4116,58 +4130,9 @@ async function downloadChubCharacter() {
     downloadBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Checking...';
     downloadBtn.disabled = true;
     
-    let inheritedGalleryId = null;
-    
     try {
         const fullPath = chubSelectedChar.fullPath;
-        const characterName = chubSelectedChar.name || fullPath.split('/').pop();
-        const characterCreator = fullPath.split('/')[0] || '';
-
-        // Use cached detail data from the preview panel for richer comparison
-        const cachedDetail = chubDetailCache.get(fullPath);
-        const definition = cachedDetail?.definition;
-
-        // === PRE-IMPORT DUPLICATE CHECK ===
-        const duplicateMatches = await checkCharacterForDuplicatesAsync({
-            name: characterName,
-            creator: characterCreator,
-            fullPath: fullPath,
-            description: cachedDetail?.description || chubSelectedChar.description || '',
-            first_mes: definition?.first_message || definition?.first_mes || '',
-            personality: definition?.personality || '',
-            scenario: definition?.scenario || ''
-        });
-        
-        if (duplicateMatches.length > 0) {
-            downloadBtn.innerHTML = '<i class="fa-solid fa-exclamation-triangle"></i> Duplicate found...';
-            
-            const result = await showPreImportDuplicateWarning({
-                name: characterName,
-                creator: characterCreator,
-                fullPath: fullPath,
-                avatarUrl: chubSelectedChar.avatar_url || `${CHUB_AVATAR_BASE}${fullPath}/avatar.webp`
-            }, duplicateMatches);
-            
-            if (result.choice === 'skip') {
-                showToast('Import cancelled', 'info');
-                return;
-            }
-            
-            if (result.choice === 'replace') {
-                const toReplace = duplicateMatches[0].char;
-                inheritedGalleryId = getCharacterGalleryId(toReplace);
-                if (inheritedGalleryId) {
-                    debugLog('[ChubDownload] Inheriting gallery_id from replaced character:', inheritedGalleryId);
-                }
-                downloadBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Replacing...';
-                const deleteSuccess = await deleteCharacter(toReplace, false);
-                if (deleteSuccess) {
-                    debugLog('[ChubDownload] Deleted existing character:', toReplace.avatar);
-                } else {
-                    console.warn('[ChubDownload] Could not delete existing character, proceeding with import anyway');
-                }
-            }
-        }
+        if (!await reviewOnlineImport(smartCard(chubSelectedChar))) return;
         // === END DUPLICATE CHECK ===
         
         downloadBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Downloading...';
@@ -4175,7 +4140,7 @@ async function downloadChubCharacter() {
         const provider = CoreAPI.getProvider('chub');
         if (!provider?.importCharacter) throw new Error('Chub provider not available');
 
-        const result = await provider.importCharacter(fullPath, chubSelectedChar, { inheritedGalleryId });
+        const result = await provider.importCharacter(fullPath, chubSelectedChar);
         if (!result.success) throw new Error(result.error || 'Import failed');
 
         const localAvatarFileName = result.fileName;

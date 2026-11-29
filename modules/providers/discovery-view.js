@@ -1,8 +1,9 @@
-import { createDiscoveryAdapters } from './discovery-adapters.js';
+import { createDiscoveryAdapters, discoveryAvatar } from './discovery-adapters.js';
 import { DiscoverySearch, DISCOVERY_LIMIT, withDiscoveryDeadline } from './discovery-search.js';
 import { DiscoveryImportQueue } from './discovery-import-queue.js';
 import { loadBookmarks, toggleBookmark, getCachedBookmarks } from '../saved-for-later.js';
 import { generateSideBySideDiff } from '../card-updates.js';
+import { onlineCard, openLocalComparison, publicCardFields } from './smart-import.js';
 
 const WINDOW_SIZE = 24;
 const tagsFrom = value => [...new Set(value.split(',').map(tag => tag.trim()).filter(Boolean))];
@@ -99,6 +100,7 @@ export class DiscoveryView {
         if (this.compareDialog?.open) this.compareDialog.close();
         clearTimeout(this.wake);
         document.removeEventListener('cl-characters-loaded', this.updateLibrary);
+        this.localCompareController?.abort();
         window.removeEventListener('cl-bookmarks-changed', this.updateBookmarks);
     }
 
@@ -371,7 +373,8 @@ export class DiscoveryView {
         const selected = pick && keyOf(pick) === key;
         const compare = button(selected ? 'Selected' : 'Compare +', () => this.selectComparison(item), false, key + '-compare');
         compare.setAttribute('aria-pressed', String(!!selected));
-        actions.append(compare);
+        actions.append(compare, button('Compare with local', event => this.compareLocal(item, event.currentTarget),
+            false, key + '-compare-local'));
         const queued = this.queue.jobs.some(job => job.key === key);
         actions.append(button(queued ? 'In queue' : 'Queue import', () => this.addToQueue(item),
             owned || queued || !source.canImport || item.importable === false, key + '-queue'));
@@ -473,6 +476,34 @@ export class DiscoveryView {
         }
     }
 
+    smartCard(item, data, avatarUrl, metadata, complete = false) {
+        return onlineCard(item.provider, item.id, publicCardFields(data, {
+            name:item.name, creator:item.author || undefined, tags:item.tags,
+        }, { complete }), { avatarUrl:avatarUrl || discoveryAvatar(item), metadata, allowImport:item.importable !== false });
+    }
+
+    async compareLocal(item, button) {
+        if (this.localCompareController) return;
+        const controller = new AbortController();
+        this.localCompareController = controller;
+        button.disabled = true;
+        try {
+            let result;
+            try {
+                result = await withDiscoveryDeadline(controller, 15000,
+                    signal => this.byId.get(item.provider).details(item, signal));
+            } catch (error) {
+                if (!this.active || error.name === 'AbortError') return;
+                this.api.showToast(describeError(error.message, error.status), 'warning');
+            }
+            if (this.active) await openLocalComparison(this.smartCard(item, result?.comparisonFields, undefined, undefined, result?.complete));
+        } finally {
+            this.localCompareController = null;
+            button.disabled = false;
+            this.restoreFocus(keyOf(item) + '-compare-local');
+        }
+    }
+
     preview(item) {
         const source = this.byId.get(item.provider);
         const view = source.provider.browseView;
@@ -529,7 +560,7 @@ export class DiscoveryView {
             button(queue.paused ? 'Resume queue' : 'Start queue', () => queue.start(), (!queue.paused && queue.running) || !remaining, 'queue-start'),
             button('Pause', () => queue.pause(), !queue.running || queue.paused),
             button('Cancel remaining', () => queue.cancelRemaining(), !remaining),
-            button('Clear completed', () => queue.clearFinished(), !queue.jobs.some(job => ['failed','imported','skipped','cancelled'].includes(job.state))),
+            button('Clear completed', () => queue.clearFinished(), !queue.jobs.some(job => ['failed','imported','linked','updated','skipped','cancelled'].includes(job.state))),
         );
         const list = this.queueEl.querySelector('[data-queue-jobs]');
         list.replaceChildren(...queue.jobs.map(job => {
@@ -562,7 +593,7 @@ export class DiscoveryView {
         this.indexLibrary();
         if (this.isOwned(item)) return { state:'skipped', message:'Already in your library.' };
         const source = this.byId.get(item.provider);
-        let skip = '';
+        let decision;
         const controller = new AbortController();
         // Bound remote downloads. Once the upload starts, let ST finish and verify
         // the write instead of treating cancellation as rollback.
@@ -571,27 +602,34 @@ export class DiscoveryView {
         try {
             result = await source.provider.importCharacter(item.id, item.raw, {
                 discovery: true, signal: controller.signal,
-                beforeWrite: async data => {
+                beforeWrite: async (data, prepared = {}) => {
                     clearTimeout(timer);
                     controller.signal.throwIfAborted();
                     this.indexLibrary();
-                    if (this.isOwned(item)) skip = 'Already in your library.';
-                    if (!skip) {
-                        const found = await this.api.checkCharacterForDuplicatesAsync(data);
+                    if (this.isOwned(item)) decision = { state:'skipped', message:'Already linked.' };
+                    if (!decision) {
+                        const metadata = data.extensions?.[item.provider];
+                        const online = this.smartCard(item, prepared.publicFields, prepared.avatarUrl, metadata, item.provider === 'chartavern' && !!prepared.publicFields);
+                        const found = await this.api.checkCharacterForDuplicatesAsync(online);
                         if (found.length) {
-                            const answer = await this.api.showPreImportDuplicateWarning(
-                                { name:data.name, creator:data.creator, avatarUrl:'/img/ai4.png' }, found, { allowReplace:false });
-                            if (answer?.choice !== 'import' && answer?.choice !== 'keep-both') skip = 'Duplicate review cancelled.';
+                            const { choice } = await this.api.showPreImportDuplicateWarning(online, found);
+                            if (choice === 'linked') decision = { state:'linked', message:'Source linked to the selected local character.' };
+                            else if (choice === 'updated') decision = { state:'updated', message:'Selected local fields updated.' };
+                            else if (choice !== 'import') decision = { state:'skipped', message:choice === 'already-linked'
+                                ? 'Already linked.' : 'Duplicate review cancelled.' };
                         }
                     }
+                    if (decision) throw new Error(decision.message);
                     this.indexLibrary();
-                    if (this.isOwned(item)) skip = 'Already in your library.';
-                    if (skip) throw new Error(skip);
+                    if (this.isOwned(item)) {
+                        decision = { state:'skipped', message:'Already linked.' };
+                        throw new Error(decision.message);
+                    }
                 },
                 onWriteStart, writeTimeout: 30000,
             });
         } finally { clearTimeout(timer); }
-        if (skip) return { state:'skipped', message:skip };
+        if (decision) return decision;
         if (!result?.success) return {
             state:'failed', message:describeError(result?.error, result?.status),
             status:result?.status, retryAfter:result?.retryAfter,

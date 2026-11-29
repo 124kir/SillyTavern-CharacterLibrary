@@ -1,3 +1,4 @@
+import { attachLocalComparison, onlineCard, reviewOnlineImport, publicCardFields } from '../smart-import.js';
 // ChartavernBrowseView - CharacterTavern browse/search UI for the Online tab
 
 import { BrowseView } from '../browse-view.js';
@@ -28,10 +29,6 @@ const {
     debugLog,
     getSetting,
     setSetting,
-    checkCharacterForDuplicatesAsync,
-    showPreImportDuplicateWarning,
-    deleteCharacter,
-    getCharacterGalleryId,
     formatRichText,
     debounce,
     apiRequest,
@@ -400,11 +397,19 @@ async function loadCharacters(append = false) {
 
 let ctDetailFetchToken = 0;
 
+function ctSmartCard(hit) {
+    const raw = hit._publicFields || {};
+    return onlineCard('chartavern', hit.path, publicCardFields(raw, {
+        name:getCtCharName(hit), creator:hit.author, tags:hit.tags == null ? undefined : parseTags(hit.tags),
+    }, { complete:!!hit._publicFields }), { avatarUrl:getAvatarUrl(hit.path), metadata:{ id:hit._fullDetail?.id || hit.id } });
+}
+
 function openPreviewModal(hit) {
     ctSelectedChar = hit;
 
     const modal = document.getElementById('ctCharModal');
     if (!modal) return;
+    attachLocalComparison(modal, 'ctImportBtn', () => ctSmartCard(hit));
     window.clAttachBookmarkPreview?.(modal, { provider:'chartavern', id:hit.path, name:hit.name, author:hit.author });
     CoreAPI.resetBrowseSectionCollapseState(modal);
 
@@ -669,6 +674,7 @@ async function fetchAndPopulateDetails(hit, token) {
         // Store full data on the selected char for import
         if (ctSelectedChar?.path === hit.path) {
             ctSelectedChar._fullDetail = card;
+            ctSelectedChar._publicFields = data.publicFields;
         }
 
         // Detail-API populate (richer than the search hit). RAF defer in case the modal-open transition is still running.
@@ -781,61 +787,18 @@ async function importCharacter(charData) {
         importBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Checking...';
     }
 
-    let inheritedGalleryId = null;
-
     try {
         const provider = CoreAPI.getProvider('chartavern');
         if (!provider?.importCharacter) throw new Error('CharacterTavern provider not available');
 
-        const charName = charData.name || charData.path.split('/').pop() || '';
-        const charCreator = charData.author || charData.path?.split('/')[0] || '';
 
         // === PRE-IMPORT DUPLICATE CHECK ===
-        const duplicateMatches = await checkCharacterForDuplicatesAsync({
-            name: charName,
-            creator: charCreator,
-            fullPath: charData.path,
-            description: charData.characterDescription || '',
-            first_mes: charData.characterFirstMessage || '',
-            personality: charData.characterPersonality || '',
-            scenario: charData.characterScenario || ''
-        });
-
-        if (duplicateMatches && duplicateMatches.length > 0) {
-            if (importBtn) importBtn.innerHTML = '<i class="fa-solid fa-exclamation-triangle"></i> Duplicate found...';
-
-            const avatarUrl = getAvatarUrl(charData.path);
-            const result = await showPreImportDuplicateWarning({
-                name: charName,
-                creator: charCreator,
-                fullPath: charData.path,
-                avatarUrl
-            }, duplicateMatches);
-
-            if (result.choice === 'skip') {
-                showToast('Import cancelled', 'info');
-                if (importBtn) {
-                    importBtn.disabled = false;
-                    importBtn.innerHTML = '<i class="fa-solid fa-download"></i> Import';
-                }
-                return;
-            }
-
-            if (result.choice === 'replace') {
-                const toReplace = duplicateMatches[0].char;
-                inheritedGalleryId = getCharacterGalleryId(toReplace);
-                if (importBtn) importBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Replacing...';
-                const deleteSuccess = await deleteCharacter(toReplace, false);
-                if (!deleteSuccess) {
-                    console.warn('[CTBrowse] Could not delete existing character, proceeding with import anyway');
-                }
-            }
-        }
+        if (!await reviewOnlineImport(ctSmartCard(charData))) return;
         // === END DUPLICATE CHECK ===
 
         if (importBtn) importBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Importing...';
 
-        const result = await provider.importCharacter(charData.path, charData, { inheritedGalleryId });
+        const result = await provider.importCharacter(charData.path, charData);
         if (!result.success) throw new Error(result.error || 'Import failed');
 
         const mediaUrls = result.embeddedMediaUrls || [];

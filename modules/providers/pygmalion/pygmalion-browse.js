@@ -1,3 +1,4 @@
+import { attachLocalComparison, onlineCard, reviewOnlineImport, publicCardFields } from '../smart-import.js';
 // Pygmalion Browse View - Online tab UI for pygmalion.chat character browsing
 //
 // Grid-based browse with search, sort, NSFW toggle.
@@ -24,8 +25,6 @@ import {
 
 const {
     onElement: on, showToast, escapeHtml, safePurify, debugLog, getSetting, setSetting,
-    checkCharacterForDuplicatesAsync, showPreImportDuplicateWarning,
-    deleteCharacter, getCharacterGalleryId,
     formatRichText, debounce,
     apiRequest, cleanupCreatorNotesContainer,
     renderCreatorNotesSecure, renderCardHtmlSecure,
@@ -563,11 +562,23 @@ function updatePygFiltersButton() {
 
 let pygDetailFetchToken = 0;
 
+function smartCard(hit) {
+    const detail = hit._fullDetail || hit;
+    const definition = detail.personality;
+    const fields = publicCardFields({
+        name:definition?.name || hit.displayName, creator:detail.owner?.username || detail.owner?.displayName,
+        description:definition?.persona, scenario:definition?.scenario, first_mes:definition?.greeting,
+        alternate_greetings:definition?.alternateGreetings, mes_example:definition?.mesExample,
+    });
+    return onlineCard('pygmalion', hit.id, fields, { avatarUrl:hit.avatarUrl ? getAvatarUrl(hit.avatarUrl) : null });
+}
+
 function openPreviewModal(hit) {
     pygSelectedChar = hit;
 
     const modal = document.getElementById('pygCharModal');
     if (!modal) return;
+    attachLocalComparison(modal, 'pygImportBtn', () => smartCard(hit));
     CoreAPI.resetBrowseSectionCollapseState(modal);
 
     const name = hit.displayName || hit.personality?.name || 'Unknown';
@@ -954,60 +965,19 @@ async function importCharacter(charData) {
         importBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Checking...';
     }
 
-    let inheritedGalleryId = null;
-
     try {
         const provider = CoreAPI.getProvider('pygmalion');
         if (!provider?.importCharacter) throw new Error('Pygmalion provider not available');
 
-        const charName = charData.personality?.name || charData.displayName || '';
-        const charCreator = charData.owner?.username || charData.owner?.displayName || '';
 
         // Pre-import duplicate check
-        const duplicateMatches = await checkCharacterForDuplicatesAsync({
-            name: charName,
-            creator: charCreator,
-            fullPath: charData.id,
-            description: charData.personality?.persona || '',
-            first_mes: charData.personality?.greeting || '',
-        });
-
-        if (duplicateMatches && duplicateMatches.length > 0) {
-            if (importBtn) importBtn.innerHTML = '<i class="fa-solid fa-exclamation-triangle"></i> Duplicate found...';
-
-            const avatarUrl = charData.avatarUrl ? getAvatarUrl(charData.avatarUrl) : '';
-            const result = await showPreImportDuplicateWarning({
-                name: charName,
-                creator: charCreator,
-                fullPath: charData.id,
-                avatarUrl
-            }, duplicateMatches);
-
-            if (result.choice === 'skip') {
-                showToast('Import cancelled', 'info');
-                if (importBtn) {
-                    importBtn.disabled = false;
-                    importBtn.innerHTML = '<i class="fa-solid fa-download"></i> Import';
-                }
-                return;
-            }
-
-            if (result.choice === 'replace') {
-                const toReplace = duplicateMatches[0].char;
-                inheritedGalleryId = getCharacterGalleryId(toReplace);
-                if (importBtn) importBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Replacing...';
-                const deleteSuccess = await deleteCharacter(toReplace, false);
-                if (!deleteSuccess) {
-                    console.warn('[PygBrowse] Could not delete existing character, proceeding with import anyway');
-                }
-            }
-        }
+        if (!await reviewOnlineImport(smartCard(charData))) return;
 
         if (importBtn) importBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Importing...';
 
         // Use full detail if fetched, otherwise pass search hit
         const fullChar = charData._fullDetail || charData;
-        const result = await provider.importCharacter(charData.id, fullChar, { inheritedGalleryId });
+        const result = await provider.importCharacter(charData.id, fullChar);
         if (!result.success) throw new Error(result.error || 'Import failed');
 
         const hasGallery = result.hasGallery;

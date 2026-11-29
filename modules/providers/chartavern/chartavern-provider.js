@@ -556,9 +556,11 @@ class ChartavernProvider extends ProviderBase {
             // Fetch full details for richer V2 card
             let cardData = null;
             let embeddedCard = null;
+            let publicFields;
             try {
                 const detail = await fetchCharacterDetail(author, slug, api?.apiRequest, { signal: options.signal });
                 if (detail?.card) cardData = detail.card;
+                publicFields = detail?.publicFields;
                 if (detail?._embeddedCard?.data) embeddedCard = detail._embeddedCard;
             } catch (e) {
                 options.signal?.throwIfAborted();
@@ -656,7 +658,7 @@ class ChartavernProvider extends ProviderBase {
                 providerCharId: cardData?.id || hitData?.id || null,
                 fullPath: path,
                 avatarUrl: getAvatarUrl(path),
-                api, beforeWrite: options.beforeWrite, onWriteStart: options.onWriteStart, writeTimeout: options.writeTimeout,
+                api, publicFields, beforeWrite: options.beforeWrite, onWriteStart: options.onWriteStart, writeTimeout: options.writeTimeout,
             });
         } catch (error) {
             console.error(`[ChartavernProvider] importCharacter failed for ${path}:`, error);

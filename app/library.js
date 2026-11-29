@@ -9240,7 +9240,11 @@ function computeTokenEstimate(src) {
     if (!src) return 0;
     let total = 0;
     for (const field of TOKEN_ESTIMATE_FIELDS) total += getCharField(src, field).length;
-    return Math.round(total / 4);
+    return estimateTokenLength(total);
+}
+
+function estimateTokenLength(length) {
+    return Math.round(length / 4);
 }
 
 /**
@@ -21141,6 +21145,7 @@ async function unlinkFromProvider() {
             c._lowerTagline = getDisplayTagline(c).toLowerCase();
         }
 
+        refreshSourcePresence();
         showToast(`Unlinked from ${provider.name}`, 'info');
 
         updateProviderLinkIndicator(activeChar);
@@ -22210,8 +22215,7 @@ async function unlinkSpicyChat(char, provider) {
             target._lowerListingName = (getListingNameFromExtensions(target) || '').toLowerCase();
             target._lowerTagline = getDisplayTagline(target).toLowerCase();
         }
-        window.ProviderRegistry?.rebuildAllBrowseLookups();
-        window.ProviderRegistry?.refreshActiveBrowseBadges();
+        refreshSourcePresence();
         await notifySTCharacterEdited(avatar);
     } finally {
         pendingSpicyChatLinks.delete(avatar);
@@ -26732,6 +26736,29 @@ function checkCharacterForDuplicates(newChar, linkIndex) {
 }
 
 async function checkCharacterForDuplicatesAsync(newChar) {
+    if (newChar.fields) {
+        const { sourceKey, candidateReason } = await import('../modules/providers/smart-import.js');
+        const provider = window.ProviderRegistry?.getProvider(newChar.provider);
+        const key = sourceKey(newChar.provider, newChar.link);
+        const visibleText = Object.fromEntries(Object.entries(newChar.fields).filter(([, value]) => typeof value === 'string'));
+        const onlineName = normalizeCharName(visibleText.name || '');
+        const onlineAuthor = (visibleText.creator || '').toLowerCase().trim();
+        const matches = [];
+        for (const char of allCharacters) {
+            if (!char) continue;
+            const exactSource = !!key && sourceKey(newChar.provider, provider?.getLinkInfo(char)) === key;
+            const sameName = onlineName.length >= 2 && onlineName === normalizeCharName(getCharField(char, 'name'));
+            const sameAuthor = !!onlineAuthor && onlineAuthor === getCharField(char, 'creator').toLowerCase().trim();
+            const similarity = exactSource ? { score:100 } : calculateCharacterSimilarity(visibleText, char);
+            if (!exactSource && !sameName && !similarity.confidence) continue;
+            const candidate = { ...similarity, char, exactSource };
+            if (sameName && !similarity.matchReason) candidate.matchReason = sameAuthor ? 'Same name and author' : 'Same name';
+            candidate.reason = candidateReason(candidate, newChar);
+            matches.push(candidate);
+        }
+        return matches.sort((a, b) => Number(b.exactSource) - Number(a.exactSource) || b.score - a.score);
+    }
+
     const syncMatches = checkCharacterForDuplicates(newChar);
 
     if (syncMatches.length > 0 && syncMatches[0].score >= 60) {
@@ -28136,125 +28163,41 @@ on('closeCharDuplicatesModalBtn', 'click', () => closeCharDuplicatesModal());
 // PRE-IMPORT DUPLICATE CHECK
 // ========================================
 
-let preImportPendingChar = null; // Character data waiting to be imported
-let preImportMatches = []; // Matching existing characters
-let preImportResolveCallback = null; // Promise resolver
-
-/**
- * Show the pre-import duplicate warning modal
- * Returns a promise that resolves with the user's choice
- */
-async function showPreImportDuplicateWarning(newCharInfo, matches, { replaceLabel = 'Replace Existing', allowReplace = true } = {}) {
-    // Hydrate slim characters so estimateTokens can read heavy fields
-    await Promise.all(matches.map(m => hydrateCharacter(m.char)));
-
-    if (preImportResolveCallback) return { choice: 'cancel' };
-    return new Promise((resolve) => {
-        preImportPendingChar = newCharInfo;
-        preImportMatches = matches;
-        preImportResolveCallback = resolve;
-        
-        const modal = document.getElementById('preImportDuplicateModal');
-        const infoEl = document.getElementById('preImportDuplicateInfo');
-        const matchesEl = document.getElementById('preImportDuplicateMatches');
-        document.getElementById('preImportReplaceLabel').textContent = replaceLabel;
-        const replaceButton = document.getElementById('preImportReplaceBtn');
-        if (replaceButton) replaceButton.classList.toggle('hidden', !allowReplace);
-        
-        // Render importing character info
-        const name = newCharInfo.name || newCharInfo.definition?.name || 'Unknown';
-        const creator = newCharInfo.creator || newCharInfo.definition?.creator || 'Unknown';
-        const avatarUrl = newCharInfo.avatarUrl || `https://avatars.charhub.io/avatars/${newCharInfo.fullPath}/avatar.webp`;
-        const bestScore = matches.length > 0 ? matches[0].score : 0;
-        const headerSubtext = bestScore >= 60
-            ? 'This character likely already exists in your library'
-            : 'This character may already exist in your library';
-        
-        infoEl.innerHTML = `
-            <img class="pre-import-info-avatar" src="${escapeHtml(String(avatarUrl))}" referrerpolicy="no-referrer" alt="${escapeHtml(name)}" onerror="this.style.display='none'">
-            <div class="pre-import-info-text">
-                <h4><i class="fa-solid fa-download"></i> Importing: ${escapeHtml(name)}</h4>
-                <p>by ${escapeHtml(creator)} &bull; ${headerSubtext}</p>
-            </div>
-        `;
-        
-        // Render existing matches
-        let matchesHtml = `<div class="pre-import-matches-header">Found ${matches.length} potential match${matches.length === 1 ? '' : 'es'}:</div>`;
-        
-        matches.forEach((match, idx) => {
-            const existingChar = match.char;
-            const existingName = getCharField(existingChar, 'name');
-            const existingCreator = getCharField(existingChar, 'creator');
-            const existingAvatar = getCharacterAvatarStThumbUrl(existingChar.avatar);
-            const tokens = estimateTokens(existingChar);
-            const provInfo = window.ProviderRegistry?.getCharacterProvider(existingChar);
-            const sourceName = provInfo?.provider?.name || 'Local';
-            
-            matchesHtml += `
-                <div class="char-dup-card pre-import-match-card" data-avatar="${escapeHtml(existingChar.avatar)}" style="margin-bottom: 10px; border-color: var(--glass-border);">
-                    <div class="char-dup-card-header">
-                        <img class="char-dup-card-avatar" src="${existingAvatar}" alt="${escapeHtml(existingName)}" loading="lazy">
-                        <div class="char-dup-card-title">
-                            <div class="char-dup-card-name">${escapeHtml(existingName)}</div>
-                            <div class="char-dup-card-creator">by ${escapeHtml(existingCreator)} &bull; ${escapeHtml(sourceName)}</div>
-                        </div>
-                    </div>
-                    <div class="char-dup-card-meta">
-                        <div class="char-dup-group-confidence ${match.confidence}">${match.matchReason}</div>
-                        <div class="char-dup-card-meta-item" style="margin-left: auto;"><i class="fa-solid fa-code"></i> ~${tokens} tokens</div>
-                        <div class="char-dup-card-meta-item" style="opacity: 0.5;"><i class="fa-solid fa-eye"></i> View</div>
-                    </div>
-                </div>
-            `;
-        });
-        
-        matchesEl.innerHTML = matchesHtml;
-
-        // Show modal
-        modal.classList.add('visible');
-    });
-}
-
-/**
- * Hide the pre-import modal and resolve with user choice
- */
-function resolvePreImportChoice(choice) {
-    document.getElementById('preImportDuplicateModal').classList.remove('visible');
-    
-    if (preImportResolveCallback) {
-        preImportResolveCallback({
-            choice,
-            pendingChar: preImportPendingChar,
-            matches: preImportMatches
-        });
-        preImportResolveCallback = null;
+function syncSmartImportLink(stored, providerId) {
+    const avatar = stored.avatar;
+    const metadata = stored.data?.extensions?.[providerId];
+    const records = new Set([
+        getCharacterByAvatar(avatar),
+        activeChar?.avatar === avatar ? activeChar : null,
+        getSTContext()?.characters?.find(char => char.avatar === avatar),
+    ].filter(Boolean));
+    for (const char of records) {
+        char.data ??= {};
+        char.data.extensions ??= {};
+        if (metadata !== undefined) char.data.extensions[providerId] = structuredClone(metadata);
+        else delete char.data.extensions[providerId];
+        char._lowerListingName = (getListingNameFromExtensions(char) || '').toLowerCase();
+        char._lowerTagline = getDisplayTagline(char).toLowerCase();
     }
-    
-    preImportPendingChar = null;
-    preImportMatches = [];
+    const cached = _extensionsCache.get(avatar);
+    if (cached) {
+        if (metadata !== undefined) cached[providerId] = structuredClone(metadata);
+        else delete cached[providerId];
+    }
+    refreshSourcePresence();
+    if (activeChar?.avatar === avatar) updateProviderLinkIndicator(activeChar);
 }
 
-// Pre-Import Modal Event Listeners
-on('closePreImportDuplicateModal', 'click', () => resolvePreImportChoice('skip'));
+function refreshSourcePresence() {
+    window.ProviderRegistry?.rebuildAllBrowseLookups();
+    window.ProviderRegistry?.refreshActiveBrowseBadges();
+    document.dispatchEvent(new Event('cl-source-presence-changed'));
+}
 
-on('preImportSkipBtn', 'click', () => resolvePreImportChoice('skip'));
-
-on('preImportAnyway', 'click', () => resolvePreImportChoice('import'));
-
-on('preImportReplaceBtn', 'click', () => resolvePreImportChoice('replace'));
-
-document.getElementById('preImportDuplicateMatches')?.addEventListener('click', (e) => {
-    const card = e.target.closest('.pre-import-match-card[data-avatar]');
-    if (!card) return;
-    const avatar = card.dataset.avatar;
-    const match = preImportMatches.find(m => m.char.avatar === avatar);
-    if (!match) return;
-    document.querySelectorAll('.modal-overlay:not(.hidden)').forEach(m => {
-        if (m.querySelector('.browse-char-modal')) m.classList.add('hidden');
-    });
-    openCharModalElevated(match.char);
-});
-
+async function showPreImportDuplicateWarning(online, matches, options) {
+    const { reviewSmartImport } = await import('../modules/providers/smart-import.js');
+    return reviewSmartImport(online, matches, { ...options, estimate:estimateTokenLength, onLink:syncSmartImportLink });
+}
 
 /**
  * Render creator notes with simple sanitized HTML (no iframe, no custom CSS)
@@ -29620,7 +29563,6 @@ window.registerOverlay?.({ id: 'bulkLocalizeModal',         tier: 7, close: _hid
 window.registerOverlay?.({ id: 'bulkLocalizeSummaryModal',  tier: 7, close: _hideClModalVisible('bulkLocalizeSummaryModal') });
 window.registerOverlay?.({ id: 'bulkAutoLinkModal',         tier: 7, close: _hideClModalVisible('bulkAutoLinkModal') });
 window.registerOverlay?.({ id: 'charDuplicatesModal',       tier: 7, close: () => closeCharDuplicatesModal() });
-window.registerOverlay?.({ id: 'preImportDuplicateModal',   tier: 7, close: _hideClModalVisible('preImportDuplicateModal') });
 window.registerOverlay?.({ id: 'providerLinkModal',         tier: 7, close: _hideClModalVisible('providerLinkModal') });
 
 // Static .confirm-modal in HTML (uses .hidden toggle, not .visible).
@@ -29734,6 +29676,11 @@ function getTopmostOverlay() {
 
 document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
+    if (document.querySelector('dialog.cl-smart-import[open]')) {
+        // The top-layer dialog handles Escape via its native cancel event.
+        e.stopPropagation();
+        return;
+    }
     const top = getTopmostOverlay();
     if (top) {
         e.stopPropagation();

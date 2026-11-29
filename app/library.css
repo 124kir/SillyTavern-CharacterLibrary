@@ -7473,56 +7473,6 @@ html.cl-mobile .char-portrait-container.editing-unlocked .portrait-edit-overlay 
     color: var(--cl-error-bright);
 }
 
-/* Pre-Import Duplicate Modal */
-.cl-modal-content.pre-import-duplicate-content {
-    max-width: calc(850px * var(--modal-scale, 1));
-    width: 95vw;
-}
-
-.pre-import-info {
-    background: rgba(241, 196, 15, 0.1);
-    border: 1px solid rgba(241, 196, 15, 0.3);
-    border-radius: var(--radius-xl);
-    padding: 15px;
-    margin-bottom: 15px;
-    display: flex;
-    align-items: center;
-    gap: var(--space-lg);
-}
-
-.pre-import-info-avatar {
-    width: 60px;
-    height: 60px;
-    border-radius: var(--radius-lg);
-    object-fit: cover;
-    border: 2px solid rgba(241, 196, 15, 0.5);
-}
-
-.pre-import-info-text h4 {
-    margin: 0 0 5px 0;
-    font-size: var(--font-base);
-    color: var(--text-primary);
-}
-
-.pre-import-info-text p {
-    margin: 0;
-    font-size: var(--font-md);
-    color: var(--text-secondary);
-}
-
-.pre-import-matches-header {
-    font-size: var(--font-md);
-    color: var(--text-secondary);
-    margin-bottom: 10px;
-    padding-bottom: 8px;
-    border-bottom: 1px solid var(--glass-border);
-}
-
-.pre-import-matches {
-    max-height: 400px;
-    overflow-y: auto;
-}
-
 /* DataCat -> JanitorAI re-link modal */
 /* Opens over the settings modal (same .cl-modal z tier, later DOM sibling wins otherwise) */
 #dcRelinkModal {

@@ -1,10 +1,11 @@
+import { attachLocalComparison, onlineCard, reviewOnlineImport } from '../smart-import.js';
 // SpicyChat Online provider: native Character Library browse, preview and permitted imports.
 // Public read-only endpoints, no account session, no hidden definition extraction.
 import { ProviderBase } from '../provider-interface.js';
 import { BrowseView } from '../browse-view.js';
 import CoreAPI from '../../core-api.js';
 import { assignGalleryId, importFromPng, fetchWithProxy, finishBrowseImport } from '../provider-utils.js';
-import { searchSpicyCharacters, fetchSpicyDetail, parseSpicyDetail, isSpicyImportable } from './spicychat-api.js';
+import { searchSpicyCharacters, fetchSpicyDetail, parseSpicyDetail, spicyPublicCardFields, isSpicyImportable } from './spicychat-api.js';
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[ch]);
 const msg = value => String(value || '').trim();
@@ -472,6 +473,13 @@ class SpicyChatBrowseView extends BrowseView {
         this.updateLoadMoreVisibility('spicyLoadMore', this.hasMore, this.hits.length > 0);
     }
 
+    smartCard(selected) {
+        const { hit, detail, raw } = selected;
+        return onlineCard('spicychat', hit.id, {
+            name:hit.name, creator:hit.creator, ...spicyPublicCardFields(raw, detail),
+        }, { avatarUrl:detail?.avatar || hit.avatar, allowImport:isSpicyImportable(detail) });
+    }
+
     async openPreview(hit) {
         this.closeDropdowns();
         this.selected = { hit, detail: null };
@@ -479,6 +487,7 @@ class SpicyChatBrowseView extends BrowseView {
         const modal = document.getElementById('spicyCharModal');
         if (!modal) return;
         window.clAttachBookmarkPreview?.(modal, { provider:'spicychat', id:hit.id, name:hit.name, author:hit.creator });
+        attachLocalComparison(modal, 'spicyImport', () => this.smartCard(this.selected || { hit }));
         const set = (id, text) => {
             const node = document.getElementById(id);
             if (node) node.textContent = text || '';
@@ -507,6 +516,7 @@ class SpicyChatBrowseView extends BrowseView {
             if (token !== this.detailToken) return;
             const detail = parseSpicyDetail(raw, hit);
             this.selected.detail = detail;
+            this.selected.raw = raw;
             set('spicyCharVisibility', detail.definitionVisible ? 'Public definition' : 'Definition hidden by creator');
             set('spicyCharTagline', detail.tagline || '');
             set('spicyCharDescription', detail.definitionVisible
@@ -540,22 +550,7 @@ class SpicyChatBrowseView extends BrowseView {
         if (btn?.disabled) return;
         if (btn) { btn.disabled = true; btn.textContent = 'Importing...'; }
         try {
-            const matching = await CoreAPI.checkCharacterForDuplicatesAsync({
-                name: selected.detail.name, creator: selected.detail.creator,
-                fullPath: selected.detail.id, description: selected.detail.description,
-                first_mes: selected.detail.firstMessage,
-            });
-            if (matching?.length) {
-                const choice = await CoreAPI.showPreImportDuplicateWarning({
-                    name: selected.detail.name, creator: selected.detail.creator,
-                    fullPath: selected.detail.id, avatarUrl: selected.detail.avatar || '/img/ai4.png',
-                }, matching);
-                // Do not delete/replace existing local cards in this initial integration.
-                if (choice?.choice !== 'import' && choice?.choice !== 'keep-both') {
-                    CoreAPI.showToast?.('Import cancelled to avoid changing an existing character', 'info');
-                    return;
-                }
-            }
+            if (!await reviewOnlineImport(this.smartCard(selected))) return;
             if (this.selected !== selected) return;
             const provider = CoreAPI.getProvider('spicychat');
             const result = await provider.importCharacter(selected.detail.id, selected.hit);
@@ -744,7 +739,7 @@ class SpicyChatProvider extends ProviderBase {
                 characterName: detail.name,
                 providerCharId: detail.id,
                 fullPath: detail.id,
-                avatarUrl: detail.avatar, api: this.api, beforeWrite: options.beforeWrite, onWriteStart: options.onWriteStart, writeTimeout: options.writeTimeout,
+                avatarUrl: detail.avatar, publicFields:spicyPublicCardFields(raw, detail), api: this.api, beforeWrite: options.beforeWrite, onWriteStart: options.onWriteStart, writeTimeout: options.writeTimeout,
             });
         } catch (error) {
             console.error('[SpicyChat] Import error:', error);

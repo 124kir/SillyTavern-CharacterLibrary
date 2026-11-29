@@ -1218,8 +1218,13 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
                     (window._overlayRegistry || []).find(r => r.id === 'clConfirmOverlay')?.close(cc);
                     return true;
                 }
-                // Close the topmost non-pinned modal first (eg. preImportDuplicateModal
-                // or localizeModal opened on top of charModal). Covers both class
+                const review = document.querySelector('dialog.cl-smart-import[open]');
+                if (review) {
+                    review.dispatchEvent(new Event('cancel', { cancelable:true }));
+                    return true;
+                }
+                // Close the topmost non-pinned modal first (e.g. localizeModal
+                // opened on top of charModal). Covers both class
                 // systems since the pinned-z-index marker is the same trick for both.
                 const visible = [...document.querySelectorAll('.confirm-modal:not(.hidden), .cl-modal.visible')];
                 const unpinned = visible.filter(m => !m.style.getPropertyPriority('z-index'));

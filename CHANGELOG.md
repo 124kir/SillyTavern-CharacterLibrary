@@ -1,5 +1,12 @@
 # Changelog
 
+## 7.7.0 — Smart Import & Linking
+
+- Review duplicate candidates side by side, link the selected card, selectively apply known differences, import a separate card or skip.
+- Compare public online fields with saved local fields and count tokens with SillyTavern’s local GPT-2 tokenizer.
+- Bundled cl-helper 1.12.7 adds profile-scoped, revision-checked source metadata writes and local token counts.
+- Updated catalog, Discovery and bookmark indicators after verified links. The Discovery queue records linked and updated outcomes.
+
 ## 7.5.0 RC1 — local candidate
 
 - Bundled cl-helper 1.12.6. Separated DataCat, Civitai, Pixiv and Saucepan credentials and pending operations by ST profile.

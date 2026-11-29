@@ -132,7 +132,7 @@ const last = (site, pathname) => received.findLast(row => row.host === site && r
     const bProfile = { handle:'rc-two', name:'Synthetic B', password:secret() };
     await expected(get(a, 'dc-session'), 403);
     await login(admin, 'default-user', '');
-    assert.equal((await (await get(admin, 'health')).json()).version, '1.12.6');
+    assert.equal((await (await get(admin, 'health')).json()).version, require('../extras/cl-helper/package.json').version);
     for (const profile of [aProfile, bProfile]) {
         await expected(post(admin, '/api/users/create', profile), 200);
         fs.cpSync(path.join(data,'extensions','CharacterLibrary'),
@@ -143,6 +143,26 @@ const last = (site, pathname) => received.findLast(row => row.host === site && r
     await login(b, bProfile.handle, bProfile.password);
     await admin.close();
     await expected(a.request.post(base + prefix + 'dc-set-token', { data:{token:credentials.dcA} }), 403);
+
+    const aAvatar = await seed(a, 'Synthetic source route A');
+    const bAvatar = await seed(b, 'Synthetic source route B');
+    await expected(a.request.post(base + prefix + 'character-link', { data:{ avatar:aAvatar } }), 403);
+    await expected(put(b, 'character-link', { avatar:aAvatar }), 404);
+    await expected(put(a, 'character-link', { avatar:bAvatar }), 404);
+    const linkSnapshot = await (await expected(put(a, 'character-link', { avatar:aAvatar }), 200)).json();
+    const change = { avatar:aAvatar, expected:linkSnapshot.revision, provider:'spicychat' };
+    await expected(put(a, 'character-link', { ...change, metadata:{ id:'fixture-A', description:'unsupported field' } }), 400);
+    await expected(put(a, 'character-link', { ...change, metadata:{ id:'fixture-A', path:'fixture-A' } }), 200);
+    await expected(put(a, 'character-link', { ...change, metadata:{ id:'fixture-B', path:'fixture-B' } }), 409);
+    const savedLink = await (await expected(put(a, 'character-link', { avatar:aAvatar }), 200)).json();
+    const otherLink = await (await expected(put(b, 'character-link', { avatar:bAvatar }), 200)).json();
+    assert.equal(savedLink.card.data.extensions.spicychat.id, 'fixture-A');
+    assert.equal(otherLink.card.data.extensions.spicychat, undefined);
+    await expected(a.request.post(base + prefix + 'character-token-counts', { data:{ texts:['Synthetic text'] } }), 403);
+    const counts = await (await expected(put(a, 'character-token-counts', { texts:['', 'Hello', '<|endoftext|>'] }), 200)).json();
+    assert.deepEqual(counts.counts.slice(0, 2), [0, 1]);
+    assert.ok(counts.counts[2] > 1);
+    await expected(put(a, 'character-token-counts', { texts:['x'.repeat(128001)] }), 413);
 
     // Native host session, distinct cookie jars, cached and anonymous DataCat bootstrap.
     await expected(put(a, 'dc-set-token', {token:credentials.dcA, profile:bProfile.handle}), 200);

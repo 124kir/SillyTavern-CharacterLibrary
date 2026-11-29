@@ -1,3 +1,4 @@
+import { attachLocalComparison, onlineCard, reviewOnlineImport, publicCardFields } from '../smart-import.js';
 // JannyBrowseView - JannyAI browse/search UI for the Online tab
 
 import { BrowseView } from '../browse-view.js';
@@ -20,10 +21,6 @@ const {
     escapeHtml,
     debugLog,
     getSetting,
-    checkCharacterForDuplicatesAsync,
-    showPreImportDuplicateWarning,
-    deleteCharacter,
-    getCharacterGalleryId,
     formatRichText,
     safePurify,
     renderCreatorNotesSecure,
@@ -414,11 +411,26 @@ async function loadCharacters(append = false) {
 let jannyDetailFetchToken = 0;
 let jannyDetailFetchPromise = null;
 
+function smartCard(hit, identifier = hit.id || '') {
+    const detail = hit._fullData;
+    const [id, ...slug] = identifier.split('_');
+    const fields = publicCardFields({
+        name:detail?.name || hit.name, creator:detail?.creatorUsername || hit.creatorUsername,
+        description:detail?.personality, scenario:detail?.scenario, first_mes:detail?.firstMessage,
+        mes_example:detail?.exampleDialogs,
+    });
+    return onlineCard('jannyai', id, fields, {
+        avatarUrl:hit.avatar ? JANNY_IMAGE_BASE + hit.avatar : null,
+        metadata:{ slug:slug.join('_') || 'character-' + slugify(hit.name || '') },
+    });
+}
+
 function openPreviewModal(hit) {
     jannySelectedChar = hit;
 
     const modal = document.getElementById('jannyCharModal');
     if (!modal) return;
+    attachLocalComparison(modal, 'jannyImportBtn', () => smartCard(hit));
     CoreAPI.resetBrowseSectionCollapseState(modal);
 
     const name = hit.name || 'Unknown';
@@ -653,8 +665,6 @@ async function importCharacter(charData) {
         importBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Checking...';
     }
 
-    let inheritedGalleryId = null;
-
     try {
         const provider = CoreAPI.getProvider('jannyai');
         if (!provider?.importCharacter) throw new Error('JannyAI provider not available');
@@ -669,54 +679,14 @@ async function importCharacter(charData) {
             fallbackData.tagIds = charData.tagIds;
         }
 
-        const charName = fallbackData.name || charData.name || '';
-        const charCreator = charData.creatorUsername || fallbackData.creatorUsername || '';
 
         // === PRE-IMPORT DUPLICATE CHECK ===
-        const duplicateMatches = await checkCharacterForDuplicatesAsync({
-            name: charName,
-            creator: charCreator,
-            fullPath: identifier,
-            description: fallbackData.personality || fallbackData.description || '',
-            first_mes: fallbackData.firstMessage || '',
-            scenario: fallbackData.scenario || ''
-        });
-
-        if (duplicateMatches && duplicateMatches.length > 0) {
-            if (importBtn) importBtn.innerHTML = '<i class="fa-solid fa-exclamation-triangle"></i> Duplicate found...';
-
-            const avatarUrl = charData.avatar ? `${JANNY_IMAGE_BASE}${charData.avatar}` : '/img/ai4.png';
-            const result = await showPreImportDuplicateWarning({
-                name: charName,
-                creator: charCreator,
-                fullPath: identifier,
-                avatarUrl
-            }, duplicateMatches);
-
-            if (result.choice === 'skip') {
-                showToast('Import cancelled', 'info');
-                if (importBtn) {
-                    importBtn.disabled = false;
-                    importBtn.innerHTML = '<i class="fa-solid fa-download"></i> Import';
-                }
-                return;
-            }
-
-            if (result.choice === 'replace') {
-                const toReplace = duplicateMatches[0].char;
-                inheritedGalleryId = getCharacterGalleryId(toReplace);
-                if (importBtn) importBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Replacing...';
-                const deleteSuccess = await deleteCharacter(toReplace, false);
-                if (!deleteSuccess) {
-                    console.warn('[JannyBrowse] Could not delete existing character, proceeding with import anyway');
-                }
-            }
-        }
+        if (!await reviewOnlineImport(smartCard(charData, identifier))) return;
         // === END DUPLICATE CHECK ===
 
         if (importBtn) importBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Importing...';
 
-        const result = await provider.importCharacter(identifier, fallbackData, { inheritedGalleryId });
+        const result = await provider.importCharacter(identifier, fallbackData);
         if (!result.success) throw new Error(result.error || 'Import failed');
 
         const mediaUrls = result.embeddedMediaUrls || [];

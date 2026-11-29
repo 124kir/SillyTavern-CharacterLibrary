@@ -1,3 +1,4 @@
+import { attachLocalComparison, onlineCard, reviewOnlineImport } from '../smart-import.js';
 ﻿// DatacatBrowseView -- DataCat browse/search UI for the Online tab
 //
 // Data sources:
@@ -42,10 +43,6 @@ const {
     debugLog,
     getSetting,
     setSetting,
-    checkCharacterForDuplicatesAsync,
-    showPreImportDuplicateWarning,
-    deleteCharacter,
-    getCharacterGalleryId,
     formatRichText,
     safePurify,
     renderCreatorNotesSecure,
@@ -2222,6 +2219,7 @@ function openPreviewModal(hit) {
 
     const modal = document.getElementById('datacatCharModal');
     if (!modal) return;
+    attachLocalComparison(modal, 'datacatImportBtn', () => onlineCard('datacat', getCharId(hit), { name:hit.name, creator:hit.creator_name }, { avatarUrl:resolveDatacatAvatarUrl(hit) }));
     CoreAPI.resetBrowseSectionCollapseState(modal);
 
     const charId = getCharId(hit);
@@ -2889,8 +2887,6 @@ async function importCharacter(charData) {
         importBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Checking...';
     }
 
-    let inheritedGalleryId = null;
-
     try {
         const provider = CoreAPI.getProvider('datacat');
         if (!provider?.importCharacter) throw new Error('DataCat provider not available');
@@ -2911,55 +2907,11 @@ async function importCharacter(charData) {
         const charName = character.chat_name || character.name || charData.name || '';
         const charCreator = character.creator_name || charData.creatorName || charData.creator_name || '';
 
-        // Body resolution mirrors buildV2FromDatacat so the dupe scorer compares body-to-body, not blurb-to-body.
-        const dupeRecovered = pickRecoveryVariant(character);
-        const dupeV2 = character.chara_card_v2_json?.data || null;
-        const dupeBody = getSourceKind(character) === 'saucepan'
-            ? (dupeRecovered?.description || dupeRecovered?.personality || dupeV2?.description || character.description || '')
-            : (character.personality || dupeRecovered?.personality || stripDatacatMarkers(dupeV2?.description) || '');
-        const duplicateMatches = await checkCharacterForDuplicatesAsync({
-            name: charName,
-            creator: charCreator,
-            fullPath: String(charId),
-            description: dupeBody,
-            first_mes: character.first_message || dupeV2?.first_mes || '',
-            scenario: character.scenario || dupeV2?.scenario || ''
-        });
-
-        if (duplicateMatches && duplicateMatches.length > 0) {
-            if (importBtn) importBtn.innerHTML = '<i class="fa-solid fa-exclamation-triangle"></i> Duplicate found...';
-
-            const avatarUrl = resolveDatacatAvatarUrl(character) || resolveDatacatAvatarUrl(charData) || '/img/ai4.png';
-            const result = await showPreImportDuplicateWarning({
-                name: charName,
-                creator: charCreator,
-                fullPath: String(charId),
-                avatarUrl
-            }, duplicateMatches);
-
-            if (result.choice === 'skip') {
-                showToast('Import cancelled', 'info');
-                if (importBtn) {
-                    importBtn.disabled = false;
-                    importBtn.innerHTML = '<i class="fa-solid fa-download"></i> Import';
-                }
-                return;
-            }
-
-            if (result.choice === 'replace') {
-                const toReplace = duplicateMatches[0].char;
-                inheritedGalleryId = getCharacterGalleryId(toReplace);
-                if (importBtn) importBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Replacing...';
-                const deleteSuccess = await deleteCharacter(toReplace, false);
-                if (!deleteSuccess) {
-                    console.warn('[DatacatBrowse] Could not delete existing character, proceeding with import anyway');
-                }
-            }
-        }
+        if (!await reviewOnlineImport(onlineCard('datacat', charId, { name:charName, creator:charCreator }, { avatarUrl:resolveDatacatAvatarUrl(character) || resolveDatacatAvatarUrl(charData), metadata:{ sourceKind:character.sourceKind || character.source_kind } }))) return;
 
         if (importBtn) importBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Importing...';
 
-        const result = await provider.importCharacter(charId, character, { inheritedGalleryId });
+        const result = await provider.importCharacter(charId, character);
         if (!result.success) throw new Error(result.error || 'Import failed');
 
         const mediaUrls = result.embeddedMediaUrls || [];

@@ -2028,7 +2028,6 @@ html.cl-mobile .gallery-info-modal-content,
 html.cl-mobile .bulk-summary-modal-content,
 html.cl-mobile .bulk-localize-modal-content,
 html.cl-mobile .chub-gallery-modal-content,
-html.cl-mobile .pre-import-duplicate-content {
     height: 100% !important;
     border-radius: var(--radius-2xl) var(--radius-2xl) 0 0 !important;
     border: none !important;
@@ -2641,8 +2640,6 @@ html.cl-mobile .dup-delete-transfer-radio img {
 }
 
 /* --- Pre-import duplicate warning --- */
-html.cl-mobile .pre-import-info { font-size: var(--font-md); }
-html.cl-mobile .pre-import-matches { gap: var(--space-sm); max-height: 40vh; }
 
 /* --- DataCat -> JanitorAI re-link modal --- */
 /* Body becomes the flex column and only the list scrolls, so summary/options/toolbar stay pinned. */

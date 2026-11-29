@@ -1,3 +1,4 @@
+import { attachLocalComparison, onlineCard, reviewOnlineImport, publicCardFields } from '../smart-import.js';
 // WyvernBrowseView - Wyvern browse/search UI for the Online tab
 
 import { BrowseView } from '../browse-view.js';
@@ -39,13 +40,9 @@ const {
     setSettings,
     getCurrentView,
     debounce,
-    getCharacterGalleryId,
-    deleteCharacter,
     renderCreatorNotesSecure,
     renderCardHtmlSecure,
     cleanupCreatorNotesContainer,
-    checkCharacterForDuplicatesAsync,
-    showPreImportDuplicateWarning,
     getProviderExcludeTags,
 } = CoreAPI;
 /* eslint-enable no-unused-vars */
@@ -2403,11 +2400,19 @@ function abortWyvernDetailFetch() {
     }
 }
 
+function smartCard(char) {
+    const fields = publicCardFields(wyvernDetailCache.get(char.id), {
+        name:getWyvernCharName(char), creator:char.creator?.displayName || char.creator?.username,
+    });
+    return onlineCard('wyvern', char.id, fields, { avatarUrl:getAvatarUrl(char) });
+}
+
 async function openWyvernCharPreview(char) {
     abortWyvernDetailFetch();
     wyvernSelectedChar = char;
 
     const modal = document.getElementById('wyvernCharModal');
+    attachLocalComparison(modal, 'wyvernDownloadBtn', () => smartCard(char));
     CoreAPI.resetBrowseSectionCollapseState(modal);
     const avatarImg = document.getElementById('wyvernCharAvatar');
     const nameEl = document.getElementById('wyvernCharName');
@@ -2828,63 +2833,16 @@ async function downloadWyvernCharacter() {
     downloadBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Checking...';
     downloadBtn.disabled = true;
 
-    let inheritedGalleryId = null;
-
     try {
         const charId = wyvernSelectedChar.id;
-        const characterName = wyvernSelectedChar.name || 'Unknown';
-        const characterCreator = wyvernSelectedChar.creator?.displayName || wyvernSelectedChar.creator?.username || '';
-
-        const cachedDetail = wyvernDetailCache.get(charId);
-
-        // Pre-import duplicate check
-        const duplicateMatches = await checkCharacterForDuplicatesAsync({
-            name: characterName,
-            creator: characterCreator,
-            fullPath: charId,
-            description: cachedDetail?.description || wyvernSelectedChar.description || '',
-            first_mes: cachedDetail?.first_mes || wyvernSelectedChar.first_mes || '',
-            personality: cachedDetail?.personality || wyvernSelectedChar.personality || '',
-            scenario: cachedDetail?.scenario || wyvernSelectedChar.scenario || ''
-        });
-
-        if (duplicateMatches.length > 0) {
-            downloadBtn.innerHTML = '<i class="fa-solid fa-exclamation-triangle"></i> Duplicate found...';
-
-            const result = await showPreImportDuplicateWarning({
-                name: characterName,
-                creator: characterCreator,
-                fullPath: charId,
-                avatarUrl: getAvatarUrl(wyvernSelectedChar)
-            }, duplicateMatches);
-
-            if (result.choice === 'skip') {
-                showToast('Import cancelled', 'info');
-                return;
-            }
-
-            if (result.choice === 'replace') {
-                const toReplace = duplicateMatches[0].char;
-                inheritedGalleryId = getCharacterGalleryId(toReplace);
-                if (inheritedGalleryId) {
-                    debugLog('[WyvernDownload] Inheriting gallery_id from replaced character:', inheritedGalleryId);
-                }
-                downloadBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Replacing...';
-                const deleteSuccess = await deleteCharacter(toReplace, false);
-                if (deleteSuccess) {
-                    debugLog('[WyvernDownload] Deleted existing character:', toReplace.avatar);
-                } else {
-                    console.warn('[WyvernDownload] Could not delete existing character, proceeding with import anyway');
-                }
-            }
-        }
+        if (!await reviewOnlineImport(smartCard(wyvernSelectedChar))) return;
 
         downloadBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Downloading...';
 
         const provider = CoreAPI.getProvider('wyvern');
         if (!provider?.importCharacter) throw new Error('Wyvern provider not available');
 
-        const result = await provider.importCharacter(charId, wyvernSelectedChar, { inheritedGalleryId });
+        const result = await provider.importCharacter(charId, wyvernSelectedChar);
         if (!result.success) throw new Error(result.error || 'Import failed');
 
         const localAvatarFileName = result.fileName;

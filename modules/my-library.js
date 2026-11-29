@@ -239,6 +239,9 @@ export function init() {
     root.addEventListener('click', e => { if (e.target === root) return close(); const button = e.target.closest('[data-action]'); if (button) Promise.resolve(action(button)).catch(notice); });
     document.getElementById('myLibraryBtn')?.addEventListener('click', openMyLibrary);
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && !root.classList.contains('hidden')) close(); });
+    document.addEventListener('cl-source-presence-changed', () => {
+        if (!root.classList.contains('hidden') && root.querySelector('.cl-library-saved')) renderSaved();
+    });
     const start = () => { if (CoreAPI.getSetting('clStartMyLibrary')) openMyLibrary(); };
     if (window.clLibraryReady) start(); else window.addEventListener('cl-library-ready', start, { once: true });
 }

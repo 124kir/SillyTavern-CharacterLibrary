@@ -9,6 +9,7 @@
     <title>SillyTavern Character Library</title>
     <link rel="stylesheet" href="library.css?v=110">
     <link rel="stylesheet" href="library-mobile.css?v=38">
+    <link rel="stylesheet" href="../modules/providers/smart-import.css">
     <!-- Noto Sans from SillyTavern's bundled webfonts -->
     <link rel="stylesheet" href="/webfonts/NotoSans/stylesheet.css">
     <!-- Font Awesome from SillyTavern's bundled copy (solid + brands faces; the regular face is vendored, its font-face lives in library.css) -->
@@ -2031,29 +2032,6 @@ https://jannyai.com/characters/uuid_slug
         </div>
     </div>
 
-    <!-- Pre-Import Duplicate Warning Modal -->
-    <div id="preImportDuplicateModal" class="cl-modal">
-        <div class="cl-modal-content pre-import-duplicate-content">
-            <div class="cl-modal-header">
-                <h3><i class="fa-solid fa-exclamation-triangle"></i> Potential Duplicate Found</h3>
-                <button class="cl-modal-close" id="closePreImportDuplicateModal"><i class="fa-solid fa-xmark"></i></button>
-            </div>
-            <div class="cl-modal-body">
-                <div id="preImportDuplicateInfo" class="pre-import-info">
-                    <!-- Import character info -->
-                </div>
-                <div id="preImportDuplicateMatches" class="pre-import-matches">
-                    <!-- Existing matches will be populated here -->
-                </div>
-            </div>
-            <div class="cl-modal-footer">
-                <button id="preImportSkipBtn" class="action-btn secondary"><i class="fa-solid fa-ban"></i> Skip Import</button>
-                <button id="preImportAnyway" class="action-btn secondary"><i class="fa-solid fa-plus"></i> Import Anyway</button>
-                <button id="preImportReplaceBtn" class="action-btn primary"><i class="fa-solid fa-rotate"></i> <span id="preImportReplaceLabel">Replace Existing</span></button>
-            </div>
-        </div>
-    </div>
-
     <!-- DataCat -> JanitorAI batch re-link -->
     <div id="dcRelinkModal" class="cl-modal">
         <div class="cl-modal-content dc-relink-content">
@@ -3635,8 +3613,8 @@ https://jannyai.com/characters/uuid_slug
     <div id="toastContainer" class="toast-container"></div>
 
     <!-- Scripts -->
-    <script src="library.js?v=203"></script>
+    <script src="library.js?v=204"></script>
     <script type="module" src="../modules/module-loader.js?v=53"></script>
-    <script src="library-mobile.js?v=27"></script>
+    <script src="library-mobile.js?v=28"></script>
 </body>
 </html>
