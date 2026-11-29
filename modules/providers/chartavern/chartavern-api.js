@@ -27,7 +27,7 @@ export const CT_SORT_OPTIONS = {
 // NETWORK (shared)
 // ========================================
 
-import { fetchWithProxy, readJsonClassified } from '../provider-utils.js';
+import { fetchWithProxy, readJsonClassified, supportsDiscoveryProxy } from '../provider-utils.js';
 export { fetchWithProxy };
 
 // ========================================
@@ -167,7 +167,16 @@ function ctHelperAvailable(apiRequest) {
  * @param {Function} [apiRequest] - CoreAPI.apiRequest (required for proxied requests)
  * @returns {Promise<Response>}
  */
-async function ctFetch(url, apiRequest) {
+async function ctFetch(url, apiRequest, { signal, publicOnly = false } = {}) {
+    if (publicOnly) {
+        if (await supportsDiscoveryProxy(apiRequest, signal)) {
+            const path = url.slice(CT_SITE_BASE.length);
+            return apiRequest(`${CL_HELPER_CT_BASE}/ct-proxy${path}`, 'GET', null, {
+                signal, headers: { 'X-CL-CT-Public': '1' },
+            });
+        }
+        return fetch(url, { signal, credentials: 'omit', redirect: 'error' });
+    }
     // /ct-proxy is preferred even with NO session, not just for the cookie: ST's /proxy/ forwards
     // the browser's Accept-Encoding (modern Chrome/Firefox advertise zstd), CT's edge then answers
     // zstd, and STs node-fetch pipe can neither decompress it nor forward the Content-Encoding
@@ -175,9 +184,10 @@ async function ctFetch(url, apiRequest) {
     // runtime can decode, so its responses always arrive readable.
     if (apiRequest && (ctSessionActive || await ctHelperAvailable(apiRequest))) {
         const path = url.replace(CT_SITE_BASE, '');
-        return apiRequest(`${CL_HELPER_CT_BASE}/ct-proxy${path}`);
+        signal?.throwIfAborted();
+        return apiRequest(`${CL_HELPER_CT_BASE}/ct-proxy${path}`, 'GET', null, { signal });
     }
-    return fetchWithProxy(url);
+    return fetchWithProxy(url, { signal });
 }
 
 // ========================================
@@ -233,7 +243,7 @@ export async function searchCards(opts = {}, apiRequest) {
     const {
         query = '', sort = 'most_popular', page = 1,
         tags = '', excludeTags = '', minimumTokens, maximumTokens,
-        hasLorebook, isOC, nsfw = true,
+        hasLorebook, isOC, nsfw = true, signal, publicOnly,
     } = opts;
     const params = new URLSearchParams();
     params.set('query', query);
@@ -252,9 +262,8 @@ export async function searchCards(opts = {}, apiRequest) {
     params.set('x-sveltekit-invalidated', '001');
 
     const url = CT_SITE_BASE + '/search/cards/__data.json?' + params;
-    const resp = await ctFetch(url, apiRequest);
-    if (!resp.ok) throw new Error('CharacterTavern SvelteKit search returned HTTP ' + resp.status);
-    const result = decodeCtSvelteKitSearch(await resp.json());
+    const resp = await ctFetch(url, apiRequest, { signal, publicOnly });
+    const result = decodeCtSvelteKitSearch(await readJsonClassified(resp));
     const hits = result.hits.map(hit => ({
         ...hit,
         totalTokens: hit.totalTokens ?? hit.permanentTokens ?? 0,
@@ -365,14 +374,14 @@ function decodeCtCardPngV2(buffer) {
         alternate_greetings: Array.isArray(raw.alternate_greetings) ? raw.alternate_greetings : [],
         extensions: raw.extensions && typeof raw.extensions === 'object' ? raw.extensions : {},
     };
-    return { spec: 'chara_card_v2', spec_version: '2.0', data };
+    return { card: { spec: 'chara_card_v2', spec_version: '2.0', data }, publicFields: raw };
 }
 
 /** Downloads complete card data from the canonical PNG and adapts it for the UI. */
-export async function fetchCharacterDetail(author, slug, _apiRequest) {
+export async function fetchCharacterDetail(author, slug, _apiRequest, { signal } = {}) {
     const path = author + '/' + slug;
     const url = getCardPngUrl(path);
-    const response = await fetchWithProxy(url);
+    const response = await fetchWithProxy(url, { signal });
     if (!response.ok) throw new Error('Card PNG download failed: HTTP ' + response.status);
     const contentType = response.headers.get('content-type') || '';
     if (contentType && !contentType.toLowerCase().includes('image/png') &&
@@ -381,7 +390,7 @@ export async function fetchCharacterDetail(author, slug, _apiRequest) {
     }
     const buffer = await response.arrayBuffer();
     if (buffer.byteLength > 20 * 1024 * 1024) throw new Error('Character PNG exceeds 20 MB');
-    const embedded = decodeCtCardPngV2(buffer);
+    const { card: embedded, publicFields } = decodeCtCardPngV2(buffer);
     const d = embedded.data;
     return {
         card: {
@@ -403,6 +412,7 @@ export async function fetchCharacterDetail(author, slug, _apiRequest) {
             alternativeFirstMessage: d.alternate_greetings,
         },
         _embeddedCard: embedded,
+        publicFields,
     };
 }
 

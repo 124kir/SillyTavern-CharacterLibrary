@@ -25,7 +25,7 @@ async function until(callback, timeout = 18000) {
     }
 }
 
-async function start(version = 'new') {
+async function start(version = 'new', preload = path.join(here,'fetch-fixtures.cjs')) {
     // Source-only synchronization into this specific synthetic stand.
     const ext = path.join(data, 'extensions', 'CharacterLibrary');
     const cachedWebpack = path.join(st,'acceptance-run-1795863231072','_webpack');
@@ -40,7 +40,7 @@ async function start(version = 'new') {
     const source = version === 'old' ? path.join(here, 'helper-old') : path.join(fork, 'extras', 'cl-helper');
     for (const file of ['index.js','package.json']) fs.copyFileSync(path.join(source, file), path.join(st, 'plugins', 'cl-helper', file));
     const outfile = fs.openSync(path.join(here, 'server-' + port + '-' + version + '.log'), 'a');
-    const args = ['--require', path.join(here,'fetch-fixtures.cjs'), 'server.js','--configPath','acceptance.yaml',
+    const args = ['--require', preload, 'server.js','--configPath','acceptance.yaml',
         '--dataRoot',run,'--port',port,'--autorun','false'];
     const proc = spawn(process.execPath,args,{cwd:st,windowsHide:true,stdio:['ignore',outfile,outfile]});
     fs.closeSync(outfile);
@@ -53,7 +53,7 @@ async function start(version = 'new') {
                 const r = await fetch(base + '/api/plugins/cl-helper/health');
                 if (!r.ok) return false;
                 const info = await r.json();
-                assert.equal(info.version, version === 'old' ? '1.12.2' : '1.12.4');
+                assert.equal(info.version, JSON.parse(fs.readFileSync(path.join(source, 'package.json'), 'utf8')).version);
                 evidence('Helper running: ' + info.version);
                 return true;
             } catch (error) {

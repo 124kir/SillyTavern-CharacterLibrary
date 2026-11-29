@@ -1,0 +1,166 @@
+import { CL_HELPER_PLUGIN_BASE, supportsDiscoveryProxy } from './provider-utils.js';
+import { makeBookmark } from '../saved-for-later.js';
+import { searchSpicyCharacters, fetchSpicyDetail, parseSpicyDetail } from './spicychat/spicychat-api.js';
+import { searchCards, fetchCharacterDetail, CT_SORT_OPTIONS, getCtCharName, parseTags } from './chartavern/chartavern-api.js';
+import { fetchBotbooruPosts, fetchBotbooruPost, getBotbooruWriterTag } from './botbooru/botbooru-api.js';
+
+const size = 24;
+const own = (value, key) => Object.hasOwn(value, key);
+const text = (object, ...keys) => {
+    for (const key of keys) if (typeof object[key] === 'string' && object[key].trim()) return object[key];
+    return keys.some(key => own(object, key) && object[key] === '') ? '' : undefined;
+};
+const list = (object, key, normalize) => {
+    const value = object[key];
+    return Array.isArray(value) || typeof value === 'string' ? normalize(value) : undefined;
+};
+const botTags = tags => Array.isArray(tags) ? tags.map(t => t?.name).filter(t => typeof t === 'string') : undefined;
+const normalize = (provider, id, name, author, raw, fields) => {
+    let bookmark;
+    try { bookmark = makeBookmark(provider, id, name, author); } catch { return null; }
+    return { ...bookmark, raw, ...fields };
+};
+
+const sources = {
+    spicychat: {
+        sorts: { trending:'Trending', rating:'Top rated', popular:'Most messages', newest:'Newest' },
+        options: { excludeTags: 'Exclude tags (comma separated)' },
+        tagsHelp: 'matches any listed tag',
+        globalMature: true,
+        publicFilter: true,
+        async search({ query, options, page, signal }, api) {
+            const useHelper = await supportsDiscoveryProxy(api.apiRequest, signal);
+            const transport = (url, request) => {
+                if (!useHelper) return fetch(url, { ...request, credentials: 'omit', redirect: 'error' });
+                const target = new URL(url);
+                const endpoint = target.hostname === 'prod.nd-api.com' ? 'config' : 'search' + target.pathname;
+                const key = request.headers['X-TYPESENSE-API-KEY'];
+                return api.apiRequest(`${CL_HELPER_PLUGIN_BASE}/spicy-public/${endpoint}${target.search}`, 'GET', null, {
+                    signal, headers: key ? { 'X-CL-Spicy-Search-Key': key } : {},
+                });
+            };
+            const result = await searchSpicyCharacters({
+                query, page, signal, transport, perPage: size, nsfw: options.mature, sort: options.sort,
+                includeTags: options.tags, excludeTags: options.excludeTags, hideHidden: options.publicOnly,
+            });
+            return {
+                items: result.hits.filter(hit => options.mature || !hit.isNsfw).map(hit =>
+                    normalize('spicychat', hit.id, hit.name, hit.creator, hit, {
+                        tags: hit.tags, intro: hit.title, publicDefinition: hit.definitionStatus,
+                        importable: hit.definitionStatus !== false,
+                    })).filter(Boolean),
+                hasMore: page < 100 && page * result.perPage < result.found,
+            };
+        },
+        async details(item, signal) {
+            const raw = await fetchSpicyDetail(item.id, { signal });
+            const detail = parseSpicyDetail(raw, item.raw);
+            const published = detail.definitionVisible;
+            return {
+                fields: {
+                    name: text(raw, 'name') ?? item.name,
+                    author: detail.creator || item.author || undefined,
+                    tags: list(raw, 'tags', values => Array.isArray(values) ? values.filter(v => typeof v === 'string') : undefined),
+                    summary: text(raw, 'title', 'description') ?? item.intro,
+                    definition: published ? detail.definition || detail.description || text(raw, 'definition', 'persona', 'character_definition', 'personality') : undefined,
+                    personality: published ? detail.personality || text(raw, 'personality') : undefined,
+                    scenario: published ? detail.scenario || text(raw, 'scenario') : undefined,
+                    greeting: detail.firstMessage || text(raw, 'greeting'),
+                    alternates: Array.isArray(raw.alternate_greetings) || Array.isArray(raw.greetings) ? detail.alternateGreetings : undefined,
+                    examples: published ? detail.examples || text(raw, 'example_dialogue', 'dialogue') : undefined,
+                    visibility: published ? 'Public' : raw.definition_visible === false ? 'Hidden by creator' : undefined,
+                },
+            };
+        },
+    },
+    chartavern: {
+        sorts: CT_SORT_OPTIONS,
+        options: { excludeTags: 'Exclude tags (comma separated)', minimumTokens: 'Minimum tokens', hasLorebook: 'Has lorebook', isOC: 'Original characters' },
+        tagsHelp: 'uses CharacterTavern tag matching',
+        globalMature: true,
+        async search({ query, options, page, signal }, api) {
+            const result = await searchCards({
+                query, page, signal, publicOnly: true, sort: options.sort, nsfw: options.mature,
+                tags: options.tags.join(','), excludeTags: options.excludeTags.join(','),
+                minimumTokens: options.minimumTokens, hasLorebook: options.hasLorebook, isOC: options.isOC,
+            }, api.apiRequest);
+            return {
+                items: result.hits.filter(hit => options.mature || !hit.isNSFW).map(hit => {
+                    const item = normalize('chartavern', hit.path, getCtCharName(hit), hit.author, hit, {
+                        tags: parseTags(hit.tags), intro: hit.pageDescription, publicDefinition: undefined,
+                    });
+                    if (item) item.raw = { ...hit, path: item.id };
+                    return item;
+                }).filter(Boolean),
+                hasMore: page < result.totalPages,
+            };
+        },
+        async details(item, signal, api) {
+            const [author, slug] = item.id.split('/');
+            const { publicFields: raw } = await fetchCharacterDetail(author, slug, api.apiRequest, { signal });
+            return {
+                fields: {
+                    name: text(raw, 'name') ?? item.name, author: text(raw, 'creator') ?? (item.author || undefined),
+                    tags: list(raw, 'tags', parseTags), summary: text(raw, 'creator_notes'),
+                    definition: text(raw, 'description'), personality: text(raw, 'personality'), scenario: text(raw, 'scenario'),
+                    greeting: text(raw, 'first_mes'), alternates: list(raw, 'alternate_greetings', v => Array.isArray(v) ? v : undefined),
+                    examples: text(raw, 'mes_example'), version: text(raw, 'character_version'),
+                },
+            };
+        },
+    },
+    botbooru: {
+        sorts: { latest:'Latest', favorites:'Most favorites', views:'Most views', downloads:'Most downloads' },
+        options: { excludeTags: 'Exclude tags (comma separated)', minimumTokens: 'Minimum tokens', hideAi: 'Hide AI content' },
+        tagsHelp: 'adds tag terms to Botbooru’s search syntax',
+        async search({ query, options, page, signal }) {
+            const offset = (page - 1) * size;
+            const tagTerm = tag => tag.replace(/\s+/g, '_');
+            const q = [query, ...options.tags.map(tagTerm), ...options.excludeTags.map(tag => '-' + tagTerm(tag))].filter(Boolean).join(' ');
+            const result = await fetchBotbooruPosts({
+                q, sort: options.sort, limit: size, offset, signal, publicOnly: true,
+                sfwOnly: true, minTokens: options.minimumTokens, hideAi: options.hideAi,
+            });
+            if (!Array.isArray(result?.posts)) throw new Error('Botbooru returned an invalid search response');
+            return {
+                items: result.posts.filter(post => !botTags(post.tags)?.some(tag => /^(nsfw|nsfl)$/i.test(tag))).map(post =>
+                    normalize('botbooru', post.id, post.character_name, getBotbooruWriterTag(post) || post.uploader_name, post, {
+                        tags: botTags(post.tags), intro: post.creator_notes_excerpt, publicDefinition: undefined,
+                    })).filter(Boolean),
+                hasMore: result.posts.length > 0 && offset + result.posts.length < (result.total ?? offset + size + (result.posts.length === size ? 1 : 0)),
+            };
+        },
+        async details(item, signal) {
+            const raw = await fetchBotbooruPost(item.id, { signal, publicOnly: true });
+            if (!raw || String(raw.id) !== item.id) throw new Error('Public details unavailable');
+            return {
+                fields: {
+                    name: text(raw, 'character_name') ?? item.name,
+                    author: getBotbooruWriterTag(raw) || raw.uploader_name || item.author || undefined,
+                    tags: botTags(raw.tags), summary: text(raw, 'creator_notes', 'tagline'),
+                    definition: text(raw, 'description'), personality: text(raw, 'personality'), scenario: text(raw, 'scenario'),
+                    greeting: text(raw, 'first_mes'), alternates: list(raw, 'alternate_greetings', v => Array.isArray(v) ? v : undefined),
+                    examples: text(raw, 'mes_example'), version: text(raw, 'character_version'),
+                },
+            };
+        },
+    },
+};
+
+/** Each adapter owns transport options, normalization and remote cursor semantics. */
+export function createDiscoveryAdapters(providers, api) {
+    return providers.filter(provider => own(sources, provider.id)).map(provider => {
+        const source = sources[provider.id];
+        return {
+            id: provider.id, name: provider.name, provider,
+            sorts: source.sorts, options: source.options, tagsHelp: source.tagsHelp,
+            globalMature: !!source.globalMature, publicFilter: !!source.publicFilter,
+            canPreview: provider.supportsInAppPreview, canImport: provider.supportsImport,
+            search: ({ query, filters, page, signal }) => source.search({
+                query, page, signal, options: { tags: [], excludeTags: [], ...filters[provider.id] },
+            }, api),
+            details: (item, signal) => source.details(item, signal, api),
+            linkKey: link => provider.id === 'chartavern' ? link.fullPath : link.id,
+        };
+    });
+}

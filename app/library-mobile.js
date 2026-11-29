@@ -2316,7 +2316,7 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
 
         providerSwitchItem.addEventListener('click', () => {
             if (!window.ProviderRegistry) return;
-            const providers = window.ProviderRegistry.getViewProviders();
+            const providers = window.ProviderRegistry.getOnlineViews();
             const activeId = window.ProviderRegistry.getActiveProviderId();
             provSubSheet.innerHTML = '';
 
@@ -2408,7 +2408,7 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
         function updateIcon() {
             if (!window.ProviderRegistry) return;
             const activeId = window.ProviderRegistry.getActiveProviderId();
-            const providers = window.ProviderRegistry.getViewProviders();
+            const providers = window.ProviderRegistry.getOnlineViews();
             const active = providers.find(p => p.id === activeId);
             if (!active) return;
 
@@ -2451,7 +2451,7 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
 
         function populateSheet() {
             if (!window.ProviderRegistry) return;
-            const providers = window.ProviderRegistry.getViewProviders();
+            const providers = window.ProviderRegistry.getOnlineViews();
             const activeId = window.ProviderRegistry.getActiveProviderId();
             sheet.innerHTML = '';
 

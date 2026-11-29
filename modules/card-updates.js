@@ -251,7 +251,7 @@ function getFieldValue(data, field) {
     return getNestedValue(data, field);
 }
 
-function generateSideBySideDiff(localValue, remoteValue) {
+export function generateSideBySideDiff(localValue, remoteValue) {
     const localStr = formatValueForDisplay(localValue);
     const remoteStr = formatValueForDisplay(remoteValue);
     

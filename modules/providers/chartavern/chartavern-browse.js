@@ -772,6 +772,7 @@ function closePreviewModal() {
 // ========================================
 
 async function importCharacter(charData) {
+    if (document.getElementById('ctCharModal')?.hasAttribute('data-discovery-preview')) return;
     if (!charData?.path) return;
 
     const importBtn = document.getElementById('ctImportBtn');
@@ -1225,6 +1226,10 @@ function initCtView() {
     ]);
 
     // ── Preview modal events (attached once - modal DOM persists across provider switches) ──
+    wireCtPreview();
+}
+
+function wireCtPreview() {
     if (!modalEventsAttached) {
         modalEventsAttached = true;
 
@@ -2022,7 +2027,8 @@ class ChartavernBrowseView extends BrowseView {
 const chartavernBrowseView = new ChartavernBrowseView(null);
 
 // Expose for library.js to call from viewOnProvider (linked character preview)
-window.openCtCharPreview = function(hit) {
+window.openCtCharPreview = function(hit, { discovery = false } = {}) {
+    if (discovery) wireCtPreview();
     openPreviewModal(hit);
 };
 

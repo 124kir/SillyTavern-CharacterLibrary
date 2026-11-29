@@ -664,7 +664,7 @@ async function handleBotbooruProxy(req, res) {
             method: req.method,
             headers,
             body: hasBody ? JSON.stringify(req.body) : undefined,
-            redirect: 'follow',
+            redirect: !bearer && /^\/(?:posts\/?|post\/\d+)$/.test(targetUrl.pathname) ? 'error' : 'follow',
             signal: controller.signal,
         });
 
@@ -686,6 +686,44 @@ async function handleBotbooruProxy(req, res) {
     } finally {
         res.removeListener('close', abort);
     }
+}
+
+function registerSpicyPublicRoutes(router) {
+    const settingsUrl = 'https://prod.nd-api.com/v2/applications/spicychat';
+    const searchBase = 'https://ts-lb.nd-api.com';
+    router.get(['/spicy-public/:endpoint', '/spicy-public/:endpoint/*'], async (req, res) => {
+        const path = req.params[0] || '';
+        const key = req.get('X-CL-Spicy-Search-Key');
+        const headers = { Accept: 'application/json' };
+        let url;
+        if (req.params.endpoint === 'config' && !path) {
+            url = new URL(settingsUrl);
+        } else if (req.params.endpoint === 'search' && /^collections\/[a-zA-Z0-9_-]{1,100}\/documents\/search$/.test(path)
+            && typeof key === 'string' && /^[\x21-\x7e]{1,4096}$/.test(key)) {
+            url = new URL('/' + path, searchBase);
+            url.search = new URL(req.url, 'http://localhost').search;
+            headers['X-TYPESENSE-API-KEY'] = key;
+            headers['Cache-Control'] = 'no-transform';
+        } else {
+            return res.status(400).json({ error:'Unknown public SpicyChat endpoint' });
+        }
+        const controller = new AbortController();
+        const abort = () => controller.abort();
+        res.once('close', abort);
+        try {
+            const response = await fetch(url.toString(), {
+                headers, signal: controller.signal, redirect: 'error',
+            });
+            res.status(response.status);
+            const retryAfter = response.headers.get('retry-after');
+            if (retryAfter) res.set('Retry-After', retryAfter);
+            return res.type('application/json').send(await response.text());
+        } catch {
+            if (!controller.signal.aborted) res.status(502).json({ error:'Failed to reach SpicyChat' });
+        } finally {
+            res.off('close', abort);
+        }
+    });
 }
 
 function registerBotbooruRoutes(router) {
@@ -911,18 +949,25 @@ function registerCharacterTavernRoutes(router) {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
             'Accept': 'application/json',
         };
-        if (ctSessionCookies) {
+        const publicOnly = req.get('X-CL-CT-Public') === '1';
+        if (!publicOnly && ctSessionCookies) {
             headers['Cookie'] = ctSessionCookies;
         }
 
+        const controller = new AbortController();
+        const abort = () => controller.abort();
+        res.on('close', abort);
         try {
             const response = await fetch(targetUrl.toString(), {
                 method: 'GET',
                 headers,
-                redirect: 'follow',
+                redirect: publicOnly ? 'error' : 'follow',
+                signal: controller.signal,
             });
 
-            captureCtExpiry(response.headers.get('set-cookie')); // browse calls slide the window too
+            if (!publicOnly) captureCtExpiry(response.headers.get('set-cookie'));
+            const retryAfter = response.headers.get('retry-after');
+            if (retryAfter) res.set('Retry-After', retryAfter);
 
             const contentType = response.headers.get('content-type') || '';
             res.status(response.status);
@@ -936,8 +981,12 @@ function registerCharacterTavernRoutes(router) {
                 res.send(buffer);
             }
         } catch (err) {
-            console.error('[cl-helper] CT proxy error:', err.message);
-            res.status(502).json({ error: 'Failed to reach CharacterTavern' });
+            if (!controller.signal.aborted) {
+                console.error('[cl-helper] CT proxy error:', err.message);
+                res.status(502).json({ error: 'Failed to reach CharacterTavern' });
+            }
+        } finally {
+            res.off('close', abort);
         }
     });
 }
@@ -4548,6 +4597,7 @@ export async function init(router) {
     registerThumbnailRoutes(router);
     registerPygmalionRoutes(router);
     registerBotbooruRoutes(router);
+    registerSpicyPublicRoutes(router);
     registerCharacterTavernRoutes(router);
     registerDataCatRoutes(router);
     registerImgchestRoutes(router);

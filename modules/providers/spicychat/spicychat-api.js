@@ -4,29 +4,28 @@ import { fetchWithProxy } from '../provider-utils.js';
 
 const SETTINGS_URL = 'https://prod.nd-api.com/v2/applications/spicychat';
 const TYPESENSE_BASE = 'https://ts-lb.nd-api.com';
-let searchKeyPromise = null;
+let searchConfig;
+let searchKeyPromise;
 
-async function publicSearchKey() {
-    if (!searchKeyPromise) {
-        searchKeyPromise = (async () => {
-            // The site advertises the public CHARACTER SEARCH key in its app config.
-            // An anonymous GET may be refused on some deployments: surface that error,
-            // do not try to obtain a user's session or bypass authorization.
-            const response = await fetchWithProxy(SETTINGS_URL, { headers: { Accept: 'application/json' } });
-            const payload = await response.json();
-            const key = payload?.typesenseConfig?.apiKeyPublicCharacter || payload?.typesenseSearchKey;
-            if (typeof key !== 'string' || !key.trim()) {
-                throw new Error('SpicyChat does not expose an anonymous public-search key. Open the site to browse instead.');
-            }
-            const collection = payload?.typesenseConfig?.collectionNamePublicCharacter || 'public_characters_alias';
-            if (!/^[a-zA-Z0-9_-]{1,100}$/.test(collection)) throw new Error('Invalid SpicyChat search collection');
-            return { key: key.trim(), collection };
-        })().catch(error => {
-            searchKeyPromise = null;
-            throw error;
-        });
+async function loadSearchConfig(signal, transport) {
+    const response = await transport(SETTINGS_URL, { signal, headers: { Accept: 'application/json' } });
+    assertSearchResponse(response);
+    const payload = await response.json();
+    const key = payload?.typesenseConfig?.apiKeyPublicCharacter || payload?.typesenseSearchKey;
+    if (typeof key !== 'string' || !key.trim()) {
+        throw new Error('SpicyChat does not expose an anonymous public-search key. Open the site to browse instead.');
     }
-    return searchKeyPromise;
+    const collection = payload?.typesenseConfig?.collectionNamePublicCharacter || 'public_characters_alias';
+    if (!/^[a-zA-Z0-9_-]{1,100}$/.test(collection)) throw new Error('Invalid SpicyChat search collection');
+    signal?.throwIfAborted();
+    return (searchConfig = { key: key.trim(), collection });
+}
+
+function publicSearchKey(signal, transport) {
+    if (searchConfig) return searchConfig;
+    // A cancellable search owns its config request. It never waits on a stale search.
+    if (signal) return loadSearchConfig(signal, transport);
+    return searchKeyPromise ??= loadSearchConfig(undefined, transport).finally(() => { searchKeyPromise = null; });
 }
 
 export function normalizeSpicyHit(hit) {
@@ -49,6 +48,7 @@ export function normalizeSpicyHit(hit) {
         tags: Array.isArray(doc.tags) ? doc.tags.filter(x => typeof x === 'string').slice(0, 12) : [],
         isNsfw: doc.is_nsfw === true || doc.avatar_is_nsfw === true,
         definitionVisible: doc.definition_visible === true,
+        definitionStatus: typeof doc.definition_visible === 'boolean' ? doc.definition_visible : undefined,
         messages: Number.isFinite(Number(doc.num_messages)) ? Number(doc.num_messages) : 0,
         url: 'https://spicychat.ai/chatbot/' + encodeURIComponent(id),
     };
@@ -64,8 +64,18 @@ function spicyTagArray(values) {
     return [...new Set(values.filter(x => typeof x === 'string').map(x => x.trim()).filter(x => x.length > 0 && x.length <= 80))].slice(0, 12);
 }
 
-export async function searchSpicyCharacters({ query = '', page = 1, perPage = 24, nsfw = false, sort = 'trending', includeTags = [], excludeTags = [], hideHidden = false } = {}) {
-    const config = await publicSearchKey();
+function assertSearchResponse(response) {
+    if (!response.ok) {
+        const error = new Error('SpicyChat search HTTP ' + response.status);
+        error.status = response.status;
+        error.retryAfter = response.headers.get('retry-after');
+        throw error;
+    }
+}
+
+export async function searchSpicyCharacters({ query = '', page = 1, perPage = 24, nsfw = false, sort = 'trending', includeTags = [], excludeTags = [], hideHidden = false, signal, transport = fetchWithProxy } = {}) {
+    const config = await publicSearchKey(signal, transport);
+    signal?.throwIfAborted();
     const safePage = Math.min(100, Math.max(1, Number(page) || 1));
     const safePerPage = Math.min(48, Math.max(1, Number(perPage) || 24));
     // Match SpicyChat's four public catalog ordering modes.
@@ -99,14 +109,16 @@ export async function searchSpicyCharacters({ query = '', page = 1, perPage = 24
     const url = TYPESENSE_BASE + '/collections/' + encodeURIComponent(config.collection) + '/documents/search?' + params;
     let response;
     try {
-        response = await fetchWithProxy(url, {
+        response = await transport(url, {
+            signal,
             headers: { 'X-TYPESENSE-API-KEY': config.key, Accept: 'application/json', 'Cache-Control': 'no-transform' },
         });
     } catch (error) {
-        searchKeyPromise = null;
-        throw new Error('SpicyChat search failed: ' + (error?.message || 'network error'));
+        signal?.throwIfAborted();
+        if (error.status === 401 || error.status === 403) searchConfig = null;
+        throw error;
     }
-    if (!response.ok) { searchKeyPromise = null; throw new Error('SpicyChat search HTTP ' + response.status); }
+    assertSearchResponse(response);
     const result = await response.json();
     if (!result || !Array.isArray(result.hits)) {
         throw new Error('SpicyChat returned an unexpected search response');
@@ -134,13 +146,14 @@ const detailCache = new Map();
 const GUEST_ID = (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
     ? crypto.randomUUID() : null;
 
-export async function fetchSpicyDetail(id, { refresh = false } = {}) {
+export async function fetchSpicyDetail(id, { refresh = false, signal } = {}) {
     const safeId = String(id || '').trim();
     if (!/^[a-z0-9_-]{4,128}$/i.test(safeId)) throw new Error('Invalid SpicyChat character ID');
-    if (!refresh && detailCache.has(safeId)) return detailCache.get(safeId);
+    signal?.throwIfAborted();
+    if (!signal && !refresh && detailCache.has(safeId)) return detailCache.get(safeId);
     // Mandatory SpicyChat application identity header for the public detail API.
     // This is a public app identifier, not a credential.
-    const options = { headers: {
+    const options = { signal, headers: {
         'X-App-Id': 'spicychat',
         'X-Country': 'US',
         Accept: 'application/json',
@@ -162,7 +175,10 @@ export async function fetchSpicyDetail(id, { refresh = false } = {}) {
         if (detailCache.get(safeId) === promise) detailCache.delete(safeId);
         throw error;
     });
-    detailCache.set(safeId, promise);
+    if (!signal) {
+        if (detailCache.size >= 24) detailCache.delete(detailCache.keys().next().value);
+        detailCache.set(safeId, promise);
+    }
     return promise;
 }
 
@@ -181,7 +197,7 @@ export function parseSpicyDetail(raw, hit = {}) {
         ...(Array.isArray(raw.greetings) ? raw.greetings : [])];
     const greetings = [...new Set(rawGreetings.flatMap(v => Array.isArray(v) ? v.map(textValue) : [textValue(v)]).filter(Boolean))];
     const examplesRaw = raw.example_dialogue || raw.exampleConversation || raw.exampleMessages || raw.conversation_examples || raw.dialogue || '';
-    const examples = Array.isArray(examplesRaw)
+    const examples = !publicDefinition ? '' : Array.isArray(examplesRaw)
         ? examplesRaw.map(item => {
             if (typeof item === 'string') return item;
             const role = String(item?.role || item?.speaker || '').toLowerCase();

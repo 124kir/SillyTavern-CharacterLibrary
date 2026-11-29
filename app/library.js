@@ -2427,7 +2427,7 @@ function setupSettingsModal() {
         const registry = window.ProviderRegistry;
         if (!registry) return;
 
-        const viewProviders = registry.getViewProviders();
+        const viewProviders = registry.getOnlineViews();
         if (viewProviders.length === 0) {
             container.innerHTML = '<p class="settings-hint" style="text-align:center; padding:8px;">No providers available</p>';
             return;
@@ -5752,7 +5752,8 @@ function activateOnlineProvider(requestedId) {
         || lastOnlineProviderId
         || viewProviders[0].id;
 
-    // Inject provider selector pills (once)
+    if ((lastOnlineProviderId === 'discovery') !== (targetId === 'discovery')) providerSelectorInitialized = false;
+    // Inject provider selector pills for the current mode
     if (!providerSelectorInitialized && viewProviders.length >= 2) {
         const selectorArea = document.getElementById('providerSelectorArea');
         if (selectorArea) {
@@ -9049,7 +9050,7 @@ async function fetchAndAddCharacter(avatarFileName, options = {}) {
         notifySTCharacterAdded(avatarFileName);
     }
     try {
-        const response = await apiRequest(ENDPOINTS.CHARACTERS_GET, 'POST', { avatar_url: avatarFileName });
+        const response = await apiRequest(ENDPOINTS.CHARACTERS_GET, 'POST', { avatar_url: avatarFileName }, { signal:options.signal });
         if (!response.ok) {
             debugLog('[fetchAndAddCharacter] Single-character fetch failed:', response.status);
             return null;
@@ -28124,10 +28125,11 @@ let preImportResolveCallback = null; // Promise resolver
  * Show the pre-import duplicate warning modal
  * Returns a promise that resolves with the user's choice
  */
-async function showPreImportDuplicateWarning(newCharInfo, matches, { replaceLabel = 'Replace Existing' } = {}) {
+async function showPreImportDuplicateWarning(newCharInfo, matches, { replaceLabel = 'Replace Existing', allowReplace = true } = {}) {
     // Hydrate slim characters so estimateTokens can read heavy fields
     await Promise.all(matches.map(m => hydrateCharacter(m.char)));
 
+    if (preImportResolveCallback) return { choice: 'cancel' };
     return new Promise((resolve) => {
         preImportPendingChar = newCharInfo;
         preImportMatches = matches;
@@ -28137,6 +28139,8 @@ async function showPreImportDuplicateWarning(newCharInfo, matches, { replaceLabe
         const infoEl = document.getElementById('preImportDuplicateInfo');
         const matchesEl = document.getElementById('preImportDuplicateMatches');
         document.getElementById('preImportReplaceLabel').textContent = replaceLabel;
+        const replaceButton = document.getElementById('preImportReplaceBtn');
+        if (replaceButton) replaceButton.classList.toggle('hidden', !allowReplace);
         
         // Render importing character info
         const name = newCharInfo.name || newCharInfo.definition?.name || 'Unknown';
@@ -29807,6 +29811,15 @@ window.showImportSummaryModal = showImportSummaryModal;
 window.queueImportMediaJobs = queueImportMediaJobs;
 
 // View Management
+on('discoveryBtn', 'click', () => {
+    if (!window.ProviderRegistry?.getOnlineViews().some(view => view.id === 'discovery')) {
+        showToast('Universal Discovery is unavailable', 'warning');
+        return;
+    }
+    lastOnlineProviderId = 'discovery';
+    if (currentView === 'online') activateOnlineProvider('discovery');
+    else switchView('online');
+});
 window.openSavedImport = async item => {
     if (currentView !== 'online') switchView('online');
     await new Promise(resolve => requestAnimationFrame(resolve));

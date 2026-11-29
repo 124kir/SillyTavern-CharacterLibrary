@@ -229,6 +229,7 @@ export async function fetchWithProxy(url, opts = {}) {
         try {
             directResponse = await fetch(url, opts);
         } catch (e) {
+            opts.signal?.throwIfAborted();
             if (e?.name === 'AbortError') throw e; // caller intent, not a CORS signal - must not poison the cache
             // fetch() rejects on CORS/network errors - fall through to proxy
             _proxyOrigins.add(origin);
@@ -246,6 +247,7 @@ export async function fetchWithProxy(url, opts = {}) {
     try {
         r = await fetch(`/proxy/${proxyEncode(url)}`, opts);
     } catch (e) {
+        opts.signal?.throwIfAborted();
         if (e?.name === 'AbortError') throw e;
         // Same-origin reject means ST itself is unreachable, not a provider problem
         throw classifiedError('Could not reach your SillyTavern server (connection dropped or ST is not running)', null, '');
@@ -423,6 +425,23 @@ export function buildProviderNotice({ kind = 'info', layout = 'banner', icon, ti
     `;
 }
 
+let discoveryProxyReady = false;
+
+export async function supportsDiscoveryProxy(apiRequest, signal) {
+    signal?.throwIfAborted();
+    if (!apiRequest) return false;
+    if (discoveryProxyReady) return true;
+    try {
+        const response = await apiRequest(`${CL_HELPER_PLUGIN_BASE}/health`, 'GET', null, { signal });
+        const info = response.ok ? await response.json() : {};
+        const [major, minor, patch] = String(info.version || '').split('.').map(Number);
+        discoveryProxyReady = info.ok === true && (major > 1 || (major === 1 && (minor > 12 || (minor === 12 && patch >= 5))));
+    } catch (error) {
+        signal?.throwIfAborted();
+    }
+    return discoveryProxyReady;
+}
+
 /**
  * Read a JSON-expected Response, classifying failures (ISP/Cloudflare error
  * pages, the disabled CORS proxy) into actionable errors instead of parser noise.
@@ -434,10 +453,13 @@ export async function readJsonClassified(resp) {
     if (resp.ok) {
         try { return JSON.parse(text); } catch { /* classified below */ }
     }
-    throw !resp.ok
-        ? httpFailureError(resp.status, text)
-        : classifiedError(classifyErrorPage(text, resp.status)
-            || `The provider returned an error page instead of data (HTTP ${resp.status})`, resp.status, text);
+    if (!resp.ok) {
+        const error = httpFailureError(resp.status, text);
+        error.retryAfter = resp.headers?.get?.('retry-after');
+        throw error;
+    }
+    throw classifiedError(classifyErrorPage(text, resp.status)
+        || `The provider returned an error page instead of data (HTTP ${resp.status})`, resp.status, text);
 }
 
 // ========================================
@@ -752,7 +774,7 @@ export async function importFromPng({
     providerCharId = null,
     fullPath = null,
     avatarUrl = null,
-    api
+    api, beforeWrite, onWriteStart, writeTimeout
 }) {
     if (characterCard?.data?.name && characterCard.data.name.length > 128) {
         characterCard.data.name = characterCard.data.name.substring(0, 128).trimEnd();
@@ -783,11 +805,14 @@ export async function importFromPng({
     formData.append('file_type', 'png');
     file = null;
 
+    if (beforeWrite) await beforeWrite(characterCard.data);
     const csrfToken = api.getCSRFToken?.();
+    onWriteStart?.();
     const importResponse = await fetch('/api/characters/import', {
         method: 'POST',
         headers: { 'X-CSRF-Token': csrfToken },
-        body: formData
+        body: formData,
+        signal: writeTimeout ? AbortSignal.timeout(writeTimeout) : undefined
     });
     formData = null;
 

@@ -8,7 +8,7 @@
 // (the first direct attempt rejects, the origin is cached, ST's /proxy/
 // carries everything after; Authorization survives the proxy).
 
-import { fetchWithProxy as _rawFetchWithProxy, CL_HELPER_PLUGIN_BASE, readJsonClassified } from '../provider-utils.js';
+import { fetchWithProxy as _rawFetchWithProxy, CL_HELPER_PLUGIN_BASE, readJsonClassified, supportsDiscoveryProxy } from '../provider-utils.js';
 
 import { createDownloadQueue } from './download-queue.js';
 
@@ -164,13 +164,23 @@ export async function fetchBotbooruPosts(params = {}) {
     if (params.uploadedBefore) qs.set('uploaded_before', params.uploadedBefore);
     qs.set('limit', String(params.limit ?? 40));
     qs.set('offset', String(params.offset ?? 0));
-    const resp = await fetchWithProxy(`${BOTBOORU_BASE}/posts/?${qs}`, { headers: getBotbooruHeaders(true) });
+    const path = `/posts/?${qs}`;
+    const resp = params.publicOnly
+        ? await fetchPublicBotbooru(path, params.signal)
+        : await fetchWithProxy(BOTBOORU_BASE + path, { headers: getBotbooruHeaders(), signal: params.signal });
     return readJsonClassified(resp);
 }
 
 // ========================================
 // POST DETAIL (with LRU cache)
 // ========================================
+
+async function fetchPublicBotbooru(path, signal) {
+    if (await supportsDiscoveryProxy(_apiRequest, signal)) {
+        return _apiRequest(BOTBOORU_PROXY_BASE + path, 'GET', null, { signal });
+    }
+    return fetch(BOTBOORU_BASE + path, { signal, credentials: 'omit', redirect: 'error' });
+}
 
 export const botbooruPostCache = new Map();
 const POST_CACHE_MAX = 3;
@@ -181,17 +191,20 @@ const POST_CACHE_TTL = 10 * 60 * 1000; // 10 minutes
  * @param {number|string} id
  * @returns {Promise<Object|null>}
  */
-export async function fetchBotbooruPost(id, { signal } = {}) {
+export async function fetchBotbooruPost(id, { signal, publicOnly = false } = {}) {
     signal?.throwIfAborted();
     const cached = botbooruPostCache.get(id);
-    if (cached && Date.now() - cached.time < POST_CACHE_TTL) {
+    if (!publicOnly && cached && Date.now() - cached.time < POST_CACHE_TTL) {
         debugLog('[Botbooru] Using cached post', id);
         return cached.value;
     }
     try {
-        const resp = await fetchWithProxy(`${BOTBOORU_BASE}/post/${id}`, { headers: getBotbooruHeaders(true), signal });
-        const post = await resp.json();
+        const path = '/post/' + id;
+        const resp = publicOnly ? await fetchPublicBotbooru(path, signal)
+            : await fetchWithProxy(BOTBOORU_BASE + path, { headers: getBotbooruHeaders(), signal });
+        const post = publicOnly ? await readJsonClassified(resp) : await resp.json();
         if (!post?.id) return null;
+        if (publicOnly) return post;
         while (botbooruPostCache.size >= POST_CACHE_MAX) {
             botbooruPostCache.delete(botbooruPostCache.keys().next().value);
         }
@@ -199,6 +212,7 @@ export async function fetchBotbooruPost(id, { signal } = {}) {
         return post;
     } catch (e) {
         signal?.throwIfAborted();
+        if (publicOnly) throw e;
         debugLog('[Botbooru] post fetch failed:', id, e.message);
         return null;
     }

@@ -1,5 +1,13 @@
 # SillyTavern Character Library
 
+## Universal Discovery 7.5
+
+Open **Online → Universal Discovery** or use the shortcut in **More Options**. Select SpicyChat, CharacterTavern and Botbooru and press **Search**. Each group has its own filters, count, pages, and retry. Author and exact library filters operate on loaded results. SpicyChat supports public-definition filtering. Botbooru public search returns SFW results.
+
+You can save a listing to **Saved for Later**, open the provider's preview, compare two public cards from different catalogs, or add listings to a queue in your current tab. Start the queue when ready. The queue verifies the local result and leaves uncertain writes for manual review.
+
+Use **cl-helper 1.12.5** for the anonymous proxies and Retry-After support. Without it direct anonymous search may be blocked by CORS. See the [English report](DISCOVERY_REPORT.en.md) and [отчёт на русском](DISCOVERY_REPORT.ru.md).
+
 ## Smart Collections — 7.4
 
 Open **More Options → My Library**. Use playlists for manual collections and create dynamic collections from card fields or a compatible Filter Preset; choose whether all or any rules match. Card tags and connected-host local ST tags are separate. Pin and order collections, select the screen at startup, and open the last in-session Quality results without rescanning. Text length is unavailable for slim records, and past Quality results can become stale.

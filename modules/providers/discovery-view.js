@@ -1,0 +1,605 @@
+import { createDiscoveryAdapters } from './discovery-adapters.js';
+import { DiscoverySearch, DISCOVERY_LIMIT, withDiscoveryDeadline } from './discovery-search.js';
+import { DiscoveryImportQueue } from './discovery-import-queue.js';
+import { loadBookmarks, toggleBookmark, getCachedBookmarks } from '../saved-for-later.js';
+import { generateSideBySideDiff } from '../card-updates.js';
+
+const WINDOW_SIZE = 24;
+const tagsFrom = value => [...new Set(value.split(',').map(tag => tag.trim()).filter(Boolean))];
+const keyOf = row => row.provider + ':' + row.id;
+const controls = { spicychat:'spicyImport', chartavern:'ctImportBtn', botbooru:'botbooruDownloadBtn' };
+const fields = {
+    name:'Name', author:'Author', tags:'Tags', visibility:'Definition visibility', version:'Card version',
+    summary:'Listing or creator notes', definition:'Definition', personality:'Personality', scenario:'Scenario',
+    greeting:'First message', alternates:'Alternate greetings', examples:'Example dialogue',
+};
+const textFields = new Set(['summary','definition','personality','scenario','greeting','alternates','examples']);
+
+function el(tag, text, className) {
+    const node = document.createElement(tag);
+    if (text != null) node.textContent = text;
+    if (className) node.className = className;
+    return node;
+}
+function button(label, action, disabled = false, focusKey = label) {
+    const node = el('button', label, 'action-btn secondary');
+    node.type = 'button';
+    node.disabled = disabled;
+    node.dataset.discoveryFocus = focusKey;
+    node.addEventListener('click', action);
+    return node;
+}
+function describeError(message, status) {
+    if (status === 429) return 'Rate limited (HTTP 429)';
+    if (status === 401 || status === 403) return 'Public request denied (HTTP ' + status + ')';
+    if (status >= 400) return 'Request failed (HTTP ' + status + ')';
+    return message || 'Request failed';
+}
+
+export class DiscoveryView {
+    id = 'discovery';
+    name = 'Universal Discovery';
+    icon = 'fa-solid fa-compass';
+    windows = new Map();
+    picks = new Map();
+    owned = new Map();
+    edited = false;
+    savedReady = false;
+    savedError = '';
+    active = false;
+
+    constructor(providers, api) {
+        this.api = api;
+        this.sources = createDiscoveryAdapters(providers, api);
+        this.byId = new Map(this.sources.map(source => [source.id, source]));
+        this.search = new DiscoverySearch(this.sources, { onChange: () => this.paintResults() });
+        this.queue = new DiscoveryImportQueue({
+            run: (item, onWriteStart) => this.import(item, onWriteStart),
+            onChange: () => { this.paintQueue(); this.paintResults(); },
+        });
+        this.updateLibrary = () => { this.indexLibrary(); this.paintResults(); };
+        this.updateBookmarks = () => { this.savedReady = true; this.savedError = ''; this.paintResults(); };
+    }
+
+    get browseView() { return this; }
+    getSearchModes() { return ['character']; }
+    getSearchPlaceholder() { return 'Search selected catalogs'; }
+    getSearchModeLabel() { return 'Character'; }
+    getSearchInputId() { return 'discoveryQuery'; }
+    performSearch(_mode, query) {
+        this.panel.querySelector('#discoveryQuery').value = query;
+        this.form.requestSubmit();
+    }
+    refreshInLibraryBadges() { if (this.active) this.updateLibrary(); }
+    disconnectImageObserver() {}
+    reconnectImageObserver() {}
+    closeDropdowns() {}
+    renderFilterBar() { return ''; }
+    renderView() { return '<div id="discoveryMount" class="browse-section"></div>'; }
+
+    activate(container) {
+        if (this.active && this.panel?.isConnected) return;
+        this.active = true;
+        if (!this.panel) this.build();
+        container.querySelector('#discoveryMount').append(this.panel);
+        document.addEventListener('cl-characters-loaded', this.updateLibrary);
+        window.addEventListener('cl-bookmarks-changed', this.updateBookmarks);
+        this.indexLibrary();
+        this.paintResults();
+        this.paintQueue();
+        void this.readBookmarks();
+    }
+
+    deactivate() {
+        this.active = false;
+        this.search.cancel();
+        this.queue.pause();
+        this.closePreview();
+        this.compareController?.abort();
+        if (this.compareDialog?.open) this.compareDialog.close();
+        clearTimeout(this.wake);
+        document.removeEventListener('cl-characters-loaded', this.updateLibrary);
+        window.removeEventListener('cl-bookmarks-changed', this.updateBookmarks);
+    }
+
+    async readBookmarks() {
+        try { await loadBookmarks(); this.updateBookmarks(); }
+        catch (error) {
+            this.savedReady = false;
+            this.savedError = error.message;
+            this.paintResults();
+        }
+    }
+
+    build() {
+        this.panel = el('section', null, 'cl-discovery');
+        this.panel.innerHTML = `
+            <header class="cl-discovery-heading"><h2>Universal Discovery</h2>
+            <p>Search public catalogs. Your library stays on this device.</p></header>
+            <form class="cl-discovery-form">
+                <div class="cl-discovery-query">
+                    <label class="cl-discovery-field">Search characters
+                        <input class="glass-input" id="discoveryQuery" name="query" type="search" maxlength="140" autocomplete="off" placeholder="Name, theme or keyword">
+                    </label>
+                    <button type="submit" class="action-btn primary">Search</button>
+                    <button type="button" class="action-btn secondary" data-cancel-search>Cancel</button>
+                </div>
+                <fieldset class="cl-discovery-sources"><legend>Catalogs</legend></fieldset>
+                <details class="cl-discovery-filters">
+                    <summary>Filters and sorting</summary>
+                    <div class="cl-discovery-common">
+                        <label class="cl-discovery-field">Tags, comma separated
+                            <input class="glass-input" name="tags" maxlength="320">
+                        </label>
+                        <label class="cl-discovery-field">Author name (loaded results)
+                            <input class="glass-input" name="author" maxlength="100">
+                        </label>
+                        <label><input name="hideOwned" type="checkbox"> Hide exact library matches</label>
+                        <label><input name="mature" type="checkbox"> Allow mature listings where supported</label>
+                        <label><input name="publicOnly" type="checkbox"> Require a public definition</label>
+                    </div>
+                    <div class="cl-discovery-source-filters"></div>
+                </details>
+            </form>
+            <p class="cl-discovery-note" role="status"></p>
+            <div class="cl-discovery-compare-bar"></div>
+            <div class="cl-discovery-results"></div>
+            <details class="cl-discovery-queue" id="discoveryImportQueue" open>
+                <summary>Import queue <span data-queue-count></span></summary>
+                <p>Jobs run in order in this tab. Leaving Discovery pauses remaining jobs.</p>
+                <div class="cl-discovery-actions" data-queue-actions></div><ol data-queue-jobs></ol>
+                <p data-queue-status aria-live="polite"></p>
+            </details>`;
+        this.form = this.panel.querySelector('form');
+        this.note = this.panel.querySelector('.cl-discovery-note');
+        this.results = this.panel.querySelector('.cl-discovery-results');
+        this.compareBar = this.panel.querySelector('.cl-discovery-compare-bar');
+        this.queueEl = this.panel.querySelector('.cl-discovery-queue');
+        this.sourceControls();
+        this.form.addEventListener('submit', event => { event.preventDefault(); this.submit(); });
+        this.form.addEventListener('input', event => {
+            if (['author','hideOwned'].includes(event.target.name)) this.windows.clear();
+            else {
+                if (this.edited) return;
+                this.edited = this.search.states.size > 0;
+                if (this.edited) this.search.cancel({ notify:false });
+            }
+            this.paintResults();
+        });
+        this.panel.querySelector('[data-cancel-search]').onclick = () => this.search.cancel();
+    }
+
+    sourceControls() {
+        const disabled = this.api.getSetting('disabledProviders') || [];
+        for (const source of this.sources) {
+            const label = el('label');
+            const choice = el('input');
+            choice.name = 'source';
+            choice.type = 'checkbox';
+            choice.value = source.id;
+            choice.checked = !disabled.includes(source.id);
+            label.append(choice, ' ' + source.name + (source.provider.beta ? ' (experimental)' : ''));
+            this.panel.querySelector('.cl-discovery-sources').append(label);
+            const section = el('fieldset', null, 'cl-discovery-source-filter');
+            section.append(el('legend', source.name), el('small', 'Tags: ' + source.tagsHelp + '.'));
+            if (!source.globalMature) section.append(el('small', 'Public search is SFW only.'));
+            if (!source.publicFilter) section.append(el('small', 'No public-definition search filter.'));
+            const sort = el('select', null, 'glass-select');
+            sort.name = source.id + '-sort';
+            for (const [key, title] of Object.entries(source.sorts)) {
+                const option = el('option', title);
+                option.value = key;
+                sort.append(option);
+            }
+            const sortLabel = el('label', 'Sort', 'cl-discovery-field');
+            sortLabel.append(sort);
+            section.append(sortLabel);
+            for (const [key, title] of Object.entries(source.options)) {
+                const input = el('input');
+                input.name = source.id + '-' + key;
+                input.type = key === 'minimumTokens' ? 'number' : key === 'excludeTags' ? 'text' : 'checkbox';
+                if (input.type !== 'checkbox') input.className = 'glass-input';
+                input.min = '1';
+                input.max = '100000';
+                input.maxLength = 320;
+                const field = el('label', input.type === 'checkbox' ? null : title, input.type === 'checkbox' ? null : 'cl-discovery-field');
+                field.append(input);
+                if (input.type === 'checkbox') field.append(' ' + title);
+                section.append(field);
+            }
+            this.panel.querySelector('.cl-discovery-source-filters').append(section);
+        }
+    }
+
+    submit() {
+        const data = new FormData(this.form);
+        const chosen = data.getAll('source');
+        const filters = {};
+        const sources = [];
+        const tags = tagsFrom(data.get('tags'));
+        const publicOnly = data.has('publicOnly');
+        const mature = data.has('mature');
+        const invalid = tags => tags.length > 12 || tags.some(tag => tag.length > 80 || /^-/.test(tag));
+        this.notice = '';
+        this.skipped = [];
+        this.matureLimited = false;
+        if (invalid(tags)) {
+            this.notice = 'Enter up to 12 tags of at most 80 characters. Use the source’s exclusion field for negative tags.';
+            return this.paintResults();
+        }
+        for (const id of chosen) {
+            const source = this.byId.get(id);
+            if (publicOnly && !source.publicFilter) {
+                this.skipped.push(source.name);
+                continue;
+            }
+            const excludeTags = tagsFrom(data.get(id + '-excludeTags') || '');
+            if (invalid(excludeTags) || excludeTags.some(tag => tags.includes(tag))) {
+                this.notice = 'Check excluded tags for ' + source.name + '. Use up to 12 tags that are not also included.';
+                return this.paintResults();
+            }
+            filters[id] = {
+                tags, excludeTags, mature: mature && source.globalMature, publicOnly,
+                sort: data.get(id + '-sort'),
+                minimumTokens: Number(data.get(id + '-minimumTokens')) || undefined,
+                hasLorebook: data.has(id + '-hasLorebook') || undefined,
+                isOC: data.has(id + '-isOC') || undefined,
+                hideAi: data.has(id + '-hideAi') || undefined,
+            };
+            sources.push(id);
+        }
+        this.matureLimited = mature && sources.includes('botbooru');
+        this.edited = false;
+        this.windows.clear();
+        this.indexLibrary();
+        if (!chosen.length) this.notice = 'Select at least one catalog.';
+        this.search.search({ sources, query: data.get('query').trim(), filters });
+    }
+
+    indexLibrary() {
+        for (const source of this.sources) {
+            const ids = new Set();
+            for (const char of this.api.getAllCharacters()) {
+                const link = source.provider.getLinkInfo(char);
+                if (!link) continue;
+                const id = source.linkKey(link);
+                if (id != null) ids.add(String(id));
+            }
+            this.owned.set(source.id, ids);
+        }
+    }
+
+    isOwned(item) { return this.owned.get(item.provider)?.has(item.id); }
+
+    paintResults() {
+        if (!this.active || !this.results) return;
+        const focused = this.panel.contains(document.activeElement) ? document.activeElement.dataset.discoveryFocus : null;
+        const states = this.search.snapshot();
+        this.panel.querySelector('[data-cancel-search]').disabled = !states.some(s => ['loading','queued'].includes(s.status));
+        const messages = [this.notice, this.edited ? 'Search again to apply your changes.' : ''];
+        if (this.skipped?.length) messages.push('Skipped: ' + this.skipped.join(', ') + ' cannot search by public definition.');
+        if (this.matureLimited) messages.push('Botbooru remains SFW in public search.');
+        if (!states.length && !messages.some(Boolean)) messages.push('Select catalogs and press Search.');
+        if (this.savedError) messages.push('Saved for Later is unavailable. Use Retry saved list below.');
+        this.note.textContent = messages.filter(Boolean).join(' ');
+        const author = this.form.elements.author.value.trim().toLocaleLowerCase();
+        const hide = this.form.elements.hideOwned.checked;
+        const bookmarks = new Set(getCachedBookmarks().map(keyOf));
+        const groups = document.createDocumentFragment();
+        if (this.savedError) groups.append(button('Retry saved list', () => this.readBookmarks()));
+        for (const state of states) groups.append(this.group(state, { author, hide, bookmarks }));
+        this.results.replaceChildren(groups);
+        this.paintCompareBar();
+        this.scheduleWake();
+        if (focused && !this.panel.contains(document.activeElement)) this.restoreFocus(focused);
+    }
+
+    group(state, { author, hide, bookmarks }) {
+        const source = this.byId.get(state.id);
+        const group = el('section', null, 'cl-discovery-group');
+        group.dataset.source = source.id;
+        const header = el('div', null, 'cl-discovery-group-header');
+        header.append(el('h3', source.name));
+        const items = state.items.filter(item => (!hide || !this.isOwned(item)) && (!author || item.author.toLocaleLowerCase().includes(author)));
+        const index = Math.min(this.windows.get(source.id) || 0, Math.max(0, Math.ceil(items.length / WINDOW_SIZE) - 1));
+        const start = index * WINDOW_SIZE;
+        const end = Math.min(start + WINDOW_SIZE, items.length);
+        const count = items.length ? `${start + 1}–${end} of ${items.length} shown · ${state.items.length} loaded` : `${state.items.length} loaded`;
+        header.append(el('span', count, 'cl-discovery-count'));
+        group.append(header);
+        let status = { loading:'Searching…', queued:'Waiting to search…', cancelled:'Search cancelled.' }[state.status] || '';
+        if (state.status === 'error') {
+            status = describeError(state.error, state.statusCode);
+            if (state.retryAt > Date.now()) status += '. Retry after ' + new Date(state.retryAt).toLocaleTimeString();
+        } else if (!status && !state.items.length) status = 'No results.';
+        else if (!status && !items.length) status = 'No loaded results match the local filters.';
+        if (state.capped) status += ` Search limit reached (up to ${DISCOVERY_LIMIT} results). Refine your query for more.`;
+        if (status) {
+            const line = el('p', status.trim(), 'cl-discovery-source-status');
+            line.setAttribute('role', 'status');
+            group.append(line);
+        }
+        const grid = el('div', null, 'cl-discovery-grid');
+        for (const item of items.slice(start, end)) grid.append(this.card(item, source, bookmarks.has(keyOf(item))));
+        group.append(grid);
+        const pagination = el('div', null, 'cl-discovery-actions');
+        if (index > 0) pagination.append(button('Previous loaded', () => this.showWindow(source.id, index - 1), false, source.id + '-prev'));
+        if (end < items.length) pagination.append(button('Next loaded', () => this.showWindow(source.id, index + 1), false, source.id + '-next'));
+        if (state.status === 'error' && !this.edited) pagination.append(button('Retry source', () => this.search.retry(source.id), state.retryAt > Date.now(), source.id + '-retry'));
+        if (state.hasMore && state.status === 'ready' && !this.edited) pagination.append(button('Load next page', () => {
+            if (end === items.length && end > 0 && end % WINDOW_SIZE === 0) this.windows.set(source.id, index + 1);
+            this.search.loadMore(source.id);
+        }, false, source.id + '-more'));
+        group.append(pagination);
+        return group;
+    }
+
+    showWindow(id, index) {
+        this.windows.set(id, index);
+        this.paintResults();
+    }
+
+    restoreFocus(key) {
+        this.panel.querySelector('[data-discovery-focus="' + CSS.escape(key) + '"]:not(:disabled)')?.focus({ preventScroll: true });
+    }
+
+    card(item, source, saved) {
+        const card = el('article', null, 'cl-discovery-card');
+        card.dataset.result = item.id;
+        const key = keyOf(item);
+        const owned = this.isOwned(item);
+        card.append(el('h4', item.name || 'Unnamed character'));
+        card.append(el('p', item.author ? 'by ' + item.author : 'Author unknown', 'cl-discovery-author'));
+        const possible = item.author && source.provider.browseView?.isCharPossibleMatch(item.name, item.author);
+        const badge = owned ? 'In library' : possible ? 'Possible match' : '';
+        const definition = item.publicDefinition === true ? 'Public definition' : item.publicDefinition === false ? 'Hidden definition' : 'Definition status unknown';
+        card.append(el('p', [badge, saved ? 'Saved' : '', definition].filter(Boolean).join(' · '), 'cl-discovery-badges'));
+        if (item.intro) card.append(el('p', String(item.intro).slice(0, 220), 'cl-discovery-intro'));
+        if (item.tags?.length) card.append(el('p', item.tags.slice(0, 6).join(' · '), 'cl-discovery-tags'));
+        const actions = el('div', null, 'cl-discovery-actions');
+        actions.append(button('Preview', () => this.preview(item), !source.canPreview, key + '-preview'));
+        const bookmark = button(saved ? 'Saved ★' : 'Save ☆', async () => {
+            bookmark.disabled = true;
+            try { await toggleBookmark(item, !saved); }
+            catch (error) { this.api.showToast(error.message, 'error'); }
+            finally { bookmark.disabled = !this.savedReady; this.restoreFocus(key + '-save'); }
+        }, !this.savedReady, key + '-save');
+        bookmark.setAttribute('aria-pressed', String(saved));
+        bookmark.setAttribute('aria-label', saved ? 'Remove from Saved for Later' : 'Save for Later');
+        actions.append(bookmark);
+        const pick = this.picks.get(item.provider);
+        const selected = pick && keyOf(pick) === key;
+        const compare = button(selected ? 'Selected' : 'Compare +', () => this.selectComparison(item), false, key + '-compare');
+        compare.setAttribute('aria-pressed', String(!!selected));
+        actions.append(compare);
+        const queued = this.queue.jobs.some(job => job.key === key);
+        actions.append(button(queued ? 'In queue' : 'Queue import', () => this.addToQueue(item),
+            owned || queued || !source.canImport || item.importable === false, key + '-queue'));
+        card.append(actions);
+        return card;
+    }
+
+    addToQueue(item) {
+        const added = this.queue.add(item);
+        if (!added) this.api.showToast('The queue is full or already contains this job.', 'warning');
+        return added;
+    }
+
+    selectComparison(item) {
+        const current = this.picks.get(item.provider);
+        if (current && keyOf(current) === keyOf(item)) this.picks.delete(item.provider);
+        else if (this.picks.has(item.provider) || this.picks.size < 2) this.picks.set(item.provider, item);
+        else this.api.showToast('Remove a selection to compare a different source.', 'info');
+        this.paintResults();
+    }
+
+    paintCompareBar() {
+        const bar = this.compareBar;
+        bar.replaceChildren(el('span', 'Compare two cards from different catalogs.'));
+        for (const item of this.picks.values()) {
+            bar.append(button(this.byId.get(item.provider).name + ': ' + item.name + ' ×', () => this.selectComparison(item), false, keyOf(item) + '-remove'));
+        }
+        if (this.picks.size) bar.append(button('Compare selected', () => this.compare(), this.picks.size !== 2));
+        if (this.queue.jobs.length) bar.append(button('Import queue (' + this.queue.jobs.length + ')', () => {
+            this.queueEl.open = true;
+            const summary = this.queueEl.querySelector('summary');
+            summary.focus();
+            summary.scrollIntoView({ block:'center' });
+        }));
+    }
+
+    async compare() {
+        const picks = [...this.picks.values()];
+        if (picks.length !== 2 || this.compareDialog?.open) return;
+        const dialog = this.compareDialog ??= el('dialog', null, 'cl-discovery-dialog');
+        document.body.append(dialog);
+        const close = button('Close', () => dialog.close());
+        const content = el('div', null, 'cl-discovery-diff');
+        const heading = el('h2', 'Compare public cards');
+        heading.id = 'discoveryCompareHeading';
+        dialog.setAttribute('aria-labelledby', heading.id);
+        const title = el('header', null, 'cl-discovery-group-header');
+        title.append(heading, close);
+        dialog.replaceChildren(title, content);
+        const controller = new AbortController();
+        this.compareController = controller;
+        dialog.addEventListener('close', () => controller.abort(), { once: true });
+        dialog.showModal();
+        content.append(el('p', 'Loading public details…'));
+        const results = await Promise.allSettled(picks.map(item => {
+            const request = new AbortController();
+            const abort = () => request.abort();
+            controller.signal.addEventListener('abort', abort, { once:true });
+            return withDiscoveryDeadline(request, 15000, signal => this.byId.get(item.provider).details(item, signal))
+                .finally(() => controller.signal.removeEventListener('abort', abort));
+        }));
+        if (controller.signal.aborted || !dialog.open) return;
+        this.paintComparison(content, picks, results);
+    }
+
+    paintComparison(content, picks, results) {
+        const publicFields = results.map((result, index) => result.status === 'fulfilled'
+            ? result.value.fields : { name:picks[index].name, author:picks[index].author || undefined, tags:picks[index].tags });
+        content.replaceChildren();
+        const headers = el('div', null, 'cl-discovery-diff-cols');
+        for (const [i, item] of picks.entries()) {
+            const col = el('div');
+            col.append(el('strong', this.byId.get(item.provider).name), el('p', item.name));
+            if (results[i].status === 'rejected') col.append(el('p', 'Public details unavailable. ' + describeError(results[i].reason.message, results[i].reason.status)));
+            headers.append(col);
+        }
+        content.append(headers);
+        for (const [field, label] of Object.entries(fields)) {
+            const [left, right] = publicFields.map(values => values[field]);
+            const display = [left, right].map(value => Array.isArray(value) ? value.join(field === 'tags' ? ', ' : '\n\n') : value);
+            const unknown = left === undefined || right === undefined;
+            const same = JSON.stringify(left) === JSON.stringify(right);
+            const comparison = unknown ? 'Unknown on one or both sides' : same ? 'Same' : 'Different';
+            const section = el('section', null, 'cl-discovery-diff-row');
+            section.append(el('h3', label + ' · ' + comparison));
+            const columns = el('div', null, 'cl-discovery-diff-cols');
+            const diff = !unknown && !same && textFields.has(field) && display.every(value => value.length <= 2000)
+                ? generateSideBySideDiff(display[0], display[1]) : null;
+            for (const [i, value] of display.entries()) {
+                const col = el('div');
+                if (textFields.has(field) && value !== undefined) col.append(el('small', `${value.length.toLocaleString()} characters`));
+                const body = el('div', value === undefined ? 'Unknown' : value || 'Absent', 'cl-discovery-field-value');
+                if (diff && value) body.innerHTML = i ? diff.remoteHtml : diff.localHtml;
+                col.append(body);
+                columns.append(col);
+            }
+            section.append(columns);
+            content.append(section);
+        }
+    }
+
+    preview(item) {
+        const source = this.byId.get(item.provider);
+        const view = source.provider.browseView;
+        if (!view) return;
+        this.closePreview();
+        view.injectModals();
+        view.buildLocalLibraryLookup();
+        const modal = document.getElementById(view.previewModalId);
+        if (!modal) return;
+        modal.dataset.discoveryPreview = '';
+        const original = modal.querySelector('#' + controls[item.provider]);
+        const add = button('Queue import', () => {
+            if (this.addToQueue(item)) {
+                add.disabled = true;
+                add.textContent = 'In queue';
+            }
+        }, this.isOwned(item) || item.importable === false || this.queue.jobs.some(job => job.key === keyOf(item)));
+        add.classList.add('cl-discovery-preview-action');
+        original?.before(add);
+        const observer = new MutationObserver(() => {
+            if (modal.classList.contains('hidden')) this.finishPreview();
+        });
+        observer.observe(modal, { attributes:true, attributeFilter:['class'] });
+        this.previewState = { modal, view, add, observer, focus:keyOf(item) + '-preview' };
+        Promise.resolve(source.provider.openPreview(item.raw, { discovery: true })).catch(error => {
+            this.api.showToast(error.message, 'error');
+            this.closePreview();
+        });
+        modal.querySelector('.close-btn')?.focus({ preventScroll:true });
+    }
+
+    finishPreview() {
+        const state = this.previewState;
+        if (!state) return;
+        this.previewState = null;
+        state.observer.disconnect();
+        state.add.remove();
+        delete state.modal.dataset.discoveryPreview;
+        if (this.active) this.restoreFocus(state.focus);
+    }
+
+    closePreview() {
+        this.previewState?.view.closePreview();
+        this.finishPreview();
+    }
+
+    paintQueue() {
+        if (!this.active || !this.queueEl) return;
+        const focused = this.queueEl.contains(document.activeElement) ? document.activeElement.dataset.discoveryFocus : null;
+        const queue = this.queue;
+        const remaining = queue.jobs.some(job => job.state === 'queued');
+        this.queueEl.querySelector('[data-queue-count]').textContent = '(' + queue.jobs.length + ')';
+        this.queueEl.querySelector('[data-queue-actions]').replaceChildren(
+            button(queue.paused ? 'Resume queue' : 'Start queue', () => queue.start(), (!queue.paused && queue.running) || !remaining, 'queue-start'),
+            button('Pause', () => queue.pause(), !queue.running || queue.paused),
+            button('Cancel remaining', () => queue.cancelRemaining(), !remaining),
+            button('Clear completed', () => queue.clearFinished(), !queue.jobs.some(job => ['failed','imported','skipped','cancelled'].includes(job.state))),
+        );
+        const list = this.queueEl.querySelector('[data-queue-jobs]');
+        list.replaceChildren(...queue.jobs.map(job => {
+            const line = el('li');
+            line.dataset.state = job.state;
+            line.append(el('strong', job.item.name), el('span', this.byId.get(job.item.provider).name + ' · ' +
+                (job.state === 'uncertain' ? 'Write could not be confirmed' : job.state)));
+            if (job.message) line.append(el('span', job.message));
+            if (job.state === 'failed') {
+                const wait = (job.retryAt || 0) > Date.now();
+                line.append(button(wait ? 'Retry after ' + new Date(job.retryAt).toLocaleTimeString() : 'Requeue', () => queue.retry(job), wait, job.key + '-retry'));
+            }
+            return line;
+        }));
+        this.queueEl.querySelector('[data-queue-status]').textContent = queue.running
+            ? (queue.paused ? 'Paused after current job.' : 'Import queue running.') : '';
+        if (focused && !this.panel.contains(document.activeElement)) this.restoreFocus(focused);
+        this.scheduleWake();
+    }
+
+    scheduleWake() {
+        clearTimeout(this.wake);
+        const now = Date.now();
+        const times = [...this.search.states.values(), ...this.queue.jobs].map(item => item.retryAt).filter(at => at > now);
+        if (times.length) this.wake = setTimeout(() => { this.paintResults(); this.paintQueue(); },
+            Math.min(2147483647, Math.min(...times) - now + 20));
+    }
+
+    async import(item, onWriteStart) {
+        this.indexLibrary();
+        if (this.isOwned(item)) return { state:'skipped', message:'Already in your library.' };
+        const source = this.byId.get(item.provider);
+        let skip = '';
+        const controller = new AbortController();
+        // Bound remote downloads. Once the upload starts, let ST finish and verify
+        // the write instead of treating cancellation as rollback.
+        const timer = setTimeout(() => controller.abort(new DOMException('Download timed out', 'TimeoutError')), 90000);
+        let result;
+        try {
+            result = await source.provider.importCharacter(item.id, item.raw, {
+                discovery: true, signal: controller.signal,
+                beforeWrite: async data => {
+                    clearTimeout(timer);
+                    controller.signal.throwIfAborted();
+                    this.indexLibrary();
+                    if (this.isOwned(item)) skip = 'Already in your library.';
+                    if (!skip) {
+                        const found = await this.api.checkCharacterForDuplicatesAsync(data);
+                        if (found.length) {
+                            const answer = await this.api.showPreImportDuplicateWarning(
+                                { name:data.name, creator:data.creator, avatarUrl:'/img/ai4.png' }, found, { allowReplace:false });
+                            if (answer?.choice !== 'import' && answer?.choice !== 'keep-both') skip = 'Duplicate review cancelled.';
+                        }
+                    }
+                    this.indexLibrary();
+                    if (this.isOwned(item)) skip = 'Already in your library.';
+                    if (skip) throw new Error(skip);
+                },
+                onWriteStart, writeTimeout: 30000,
+            });
+        } finally { clearTimeout(timer); }
+        if (skip) return { state:'skipped', message:skip };
+        if (!result?.success) return {
+            state:'failed', message:describeError(result?.error, result?.status),
+            status:result?.status, retryAfter:result?.retryAfter,
+        };
+        const added = await this.api.fetchAndAddCharacter(result.fileName, { signal: AbortSignal.timeout(15000) });
+        this.invalidateBrowseLookup();
+        this.indexLibrary();
+        if (!added || !this.isOwned(item)) return { state:'uncertain', message:'Check the library before importing this card again.' };
+        return { state:'imported' };
+    }
+}

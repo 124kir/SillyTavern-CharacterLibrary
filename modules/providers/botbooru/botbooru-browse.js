@@ -1284,6 +1284,11 @@ function initBotbooruView() {
 
     // Modal and document-level listeners - only attach once since these elements
     // persist in document.body across provider switches (DOM recreation)
+    wireBotbooruPreview();
+    debugLog('Botbooru view initialized');
+}
+
+function wireBotbooruPreview() {
     if (!bbModalEventsAttached) {
         bbModalEventsAttached = true;
 
@@ -1329,8 +1334,6 @@ function initBotbooruView() {
         window.registerOverlay?.({ id: 'botbooruLoginModal', tier: 6, close: () => hideModal('botbooruLoginModal') });
         window.registerOverlay?.({ id: 'botbooruCreatorBanner', tier: 9, close: () => clearUploaderFilter() });
     }
-
-    debugLog('Botbooru view initialized');
 }
 
 // ========================================
@@ -2746,7 +2749,8 @@ function closeBotbooruCharPreview() {
     hideModal('botbooruCharModal');
 }
 
-async function openBotbooruCharPreview(post) {
+async function openBotbooruCharPreview(post, { discovery = false } = {}) {
+    if (discovery) wireBotbooruPreview();
     const thisPreview = ++bbPreviewToken;
     bbSelectedPost = post;
     bbSelectedDetail = null;
@@ -2925,7 +2929,7 @@ async function openBotbooruCharPreview(post) {
     // The /post/{id} detail carries the full definition inline PLUS the uploader
     // (the list payload only has uploader_id) and tagline; the api helper caches it.
     // No abort signal on the helpers, so staleness is handled by the identity token.
-    const detail = await fetchBotbooruPost(post.id);
+    const detail = await fetchBotbooruPost(post.id, { publicOnly: discovery }).catch(() => null);
     if (thisPreview !== bbPreviewToken || bbSelectedPost !== post) return;
 
     if (!detail) {
@@ -3182,6 +3186,7 @@ async function toggleBotbooruCharFavorite() {
 // ========================================
 
 async function downloadBotbooruCharacter() {
+    if (document.getElementById('botbooruCharModal')?.hasAttribute?.('data-discovery-preview')) return;
     if (!bbSelectedPost || bbPreviewImport) return;
     const controller = new AbortController();
     bbPreviewImport = controller;

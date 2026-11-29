@@ -7,6 +7,7 @@ const providers = new Map();
 
 /** @type {string|null} */
 let activeProviderId = null;
+let discovery;
 
 /** Bumped per activateProvider call so a switch during an in-activate await can be detected. */
 let _activationGen = 0;
@@ -81,6 +82,13 @@ export async function initProviders(api) {
         }
     }
     reconcileNewDisabledByDefault();
+    try {
+        const { DiscoveryView } = await import('./discovery-view.js');
+        discovery = new DiscoveryView(getAllProviders(), api);
+        discovery.invalidateBrowseLookup = invalidateBrowseLookupBase;
+    } catch (error) {
+        console.error('[ProviderRegistry] Discovery initialization failed:', error);
+    }
     initRecoveryBannerDismiss();
 }
 
@@ -133,7 +141,13 @@ export function getViewProviders() {
  * Get the currently active provider (the one visible in the Online tab).
  * @returns {import('./provider-interface.js').ProviderBase|null}
  */
+export function getOnlineViews() {
+    const catalogs = getViewProviders();
+    return discovery ? [...catalogs, discovery] : catalogs;
+}
+
 export function getActiveProvider() {
+    if (discovery && activeProviderId === discovery.id) return discovery;
     return activeProviderId ? providers.get(activeProviderId) ?? null : null;
 }
 
@@ -164,7 +178,7 @@ export async function activateProvider(providerId, container, filterContainer) {
         try { prev.deactivate(); } catch (e) { console.error('[ProviderRegistry] deactivate error:', e); }
     }
 
-    const provider = providers.get(providerId);
+    const provider = discovery?.id === providerId ? discovery : providers.get(providerId);
     if (!provider) {
         console.error(`[ProviderRegistry] Provider "${providerId}" not found`);
         return;
@@ -312,12 +326,12 @@ export function getProviderForUrl(url, { accept } = {}) {
  * @returns {string} HTML string (empty if ≤1 view provider)
  */
 export function renderProviderSelector(activeId) {
-    const vps = getViewProviders();
+    const vps = getOnlineViews();
     if (vps.length < 2) return '';
 
     const options = vps.map(p => {
         const selected = p.id === activeId ? ' selected' : '';
-        const iconUrl = p.iconUrl || '';
+        const iconUrl = activeId === discovery?.id ? '' : p.iconUrl || '';
         const status = p.deprecated ? ' data-deprecated="true"' : (p.beta ? ' data-beta="true"' : '');
         return `<option value="${p.id}"${selected} data-icon-url="${iconUrl}"${status}>${p.name}</option>`;
     }).join('');
@@ -465,6 +479,7 @@ export default {
     getProvider,
     getAllProviders,
     getViewProviders,
+    getOnlineViews,
     getActiveProvider,
     getActiveProviderId,
     activateProvider,

@@ -3,7 +3,7 @@ const MIN_INTERVAL_MS = 3000;
 const FALLBACK_COOLDOWN_MS = 15000;
 const MAX_RETRIES = 2;
 
-function retryDelay(header, now) {
+export function retryDelay(header, now) {
     if (typeof header !== 'string' || !header.trim()) return null;
     const value = header.trim();
     if (/^\d+$/.test(value)) {

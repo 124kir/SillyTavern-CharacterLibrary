@@ -181,8 +181,8 @@ class BotbooruProvider extends ProviderBase {
         return previewChar;
     }
 
-    openPreview(previewChar) {
-        window.openBotbooruCharPreview?.(previewChar);
+    openPreview(previewChar, options) {
+        return window.openBotbooruCharPreview?.(previewChar, options);
     }
 
     // ── Local Import Enrichment ──────────────────────────────
@@ -742,17 +742,17 @@ class BotbooruProvider extends ProviderBase {
                 providerCharId: Number(id),
                 fullPath: String(id),
                 avatarUrl: post?.filename ? getBotbooruPreviewUrl(post.filename, post.card_image_revision) : null,
-                api
+                api, beforeWrite: options.beforeWrite, onWriteStart: options.onWriteStart, writeTimeout: options.writeTimeout,
             });
 
             // Ping only after the import actually landed (counts real downloads)
-            if (result?.success && api?.getSetting('botbooruTrackDownloads') !== false) {
+            if (result?.success && !options.discovery && api?.getSetting('botbooruTrackDownloads') !== false) {
                 trackBotbooruDownload(id, 'png');
             }
             return result;
         } catch (error) {
             console.error(`[BotbooruProvider] importCharacter failed for ${idHandle}:`, error);
-            return { success: false, error: error.message };
+            return { success: false, error: error.message, status: error.status, retryAfter: error.retryAfter };
         }
     }
 

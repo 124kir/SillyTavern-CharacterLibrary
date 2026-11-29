@@ -249,8 +249,8 @@ class ChartavernProvider extends ProviderBase {
         };
     }
 
-    openPreview(previewChar) {
-        window.openCtCharPreview?.(previewChar);
+    openPreview(previewChar, options) {
+        return window.openCtCharPreview?.(previewChar, options);
     }
 
     // ── Local Import Enrichment ──────────────────────────────
@@ -557,10 +557,12 @@ class ChartavernProvider extends ProviderBase {
             let cardData = null;
             let embeddedCard = null;
             try {
-                const detail = await fetchCharacterDetail(author, slug, api?.apiRequest);
+                const detail = await fetchCharacterDetail(author, slug, api?.apiRequest, { signal: options.signal });
                 if (detail?.card) cardData = detail.card;
                 if (detail?._embeddedCard?.data) embeddedCard = detail._embeddedCard;
             } catch (e) {
+                options.signal?.throwIfAborted();
+                if (options.discovery) throw e;
                 console.warn('[ChartavernProvider] Detail fetch failed, falling back to hit data:', e.message);
             }
 
@@ -611,7 +613,7 @@ class ChartavernProvider extends ProviderBase {
             const pngUrl = getCardPngUrl(path);
             let imageBuffer = null;
             try {
-                const resp = await fetchWithProxy(pngUrl);
+                const resp = await fetchWithProxy(pngUrl, { signal: options.signal });
                 imageBuffer = await resp.arrayBuffer();
             } catch (e) {
                 console.warn('[ChartavernProvider] PNG download failed:', e.message);
@@ -646,6 +648,7 @@ class ChartavernProvider extends ProviderBase {
                 } catch (_) { /* PNG extraction is best-effort */ }
             }
 
+            options.signal?.throwIfAborted();
             return await importFromPng({
                 characterCard, imageBuffer,
                 fileName: `ct_${slugify(characterName)}.png`,
@@ -653,11 +656,11 @@ class ChartavernProvider extends ProviderBase {
                 providerCharId: cardData?.id || hitData?.id || null,
                 fullPath: path,
                 avatarUrl: getAvatarUrl(path),
-                api
+                api, beforeWrite: options.beforeWrite, onWriteStart: options.onWriteStart, writeTimeout: options.writeTimeout,
             });
         } catch (error) {
             console.error(`[ChartavernProvider] importCharacter failed for ${path}:`, error);
-            return { success: false, error: error.message };
+            return { success: false, error: error.message, status: error.status, retryAfter: error.retryAfter };
         }
     }
 

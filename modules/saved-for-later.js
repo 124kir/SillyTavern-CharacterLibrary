@@ -46,6 +46,7 @@ async function change(mutator) {
     window.dispatchEvent(new Event('cl-bookmarks-changed'));
     return cache;
 }
+export function getCachedBookmarks() { return cache.slice(); }
 export async function loadBookmarks() { const data = await read(); cache = data.bookmarks; loaded = true; return cache.slice(); }
 export async function toggleBookmark(item, desired) {
     const safe = makeBookmark(item.provider, item.id, item.name, item.author, item.addedAt);

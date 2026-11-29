@@ -204,6 +204,10 @@ class SpicyChatBrowseView extends BrowseView {
         });
         document.getElementById('spicyRefresh')?.addEventListener('click', () => this.newSearch());
         document.getElementById('spicyMoreBtn')?.addEventListener('click', () => { void this.loadMore(); });
+        this.wirePreview();
+    }
+
+    wirePreview() {
         const modal = document.getElementById('spicyCharModal');
         if (modal && !modal.dataset.spicyWired) {
             modal.dataset.spicyWired = '1';
@@ -529,6 +533,7 @@ class SpicyChatBrowseView extends BrowseView {
     }
 
     async importSelected() {
+        if (document.getElementById('spicyCharModal')?.hasAttribute?.('data-discovery-preview')) return;
         const selected = this.selected;
         if (!selected?.detail || !isSpicyImportable(selected.detail)) return;
         const btn = document.getElementById('spicyImport');
@@ -668,7 +673,12 @@ class SpicyChatProvider extends ProviderBase {
         const detail = parseSpicyDetail(raw, { id });
         return { ...detail, id, title: detail.tagline };
     }
-    openPreview(hit) {
+    openPreview(hit, { discovery = false } = {}) {
+        if (discovery) {
+            this.view.injectModals();
+            this.view.wirePreview();
+            return this.view.openPreview(hit);
+        }
         const original = this.view.hits.find(item => item.id === hit?.id);
         if (original) return this.view.openPreview(original);
         return this.view.openPreview(hit);
@@ -706,7 +716,7 @@ class SpicyChatProvider extends ProviderBase {
         this.importingIds.add(id);
         try {
             options.signal?.throwIfAborted();
-            const raw = await fetchSpicyDetail(id, { refresh: true });
+            const raw = await fetchSpicyDetail(id, { refresh: true, signal: options.signal });
             const detail = parseSpicyDetail(raw, { id: String(id), ...hit });
             if (!isSpicyImportable(detail)) {
                 throw new Error('The creator has not published a complete character definition and greeting');
@@ -716,7 +726,7 @@ class SpicyChatProvider extends ProviderBase {
             let imageBuffer = null;
             if (detail.avatar) {
                 try {
-                    const image = await fetchWithProxy(detail.avatar);
+                    const image = await fetchWithProxy(detail.avatar, { signal: options.signal });
                     const mime = image.headers.get('content-type') || '';
                     if (!mime.toLowerCase().startsWith('image/')) throw new Error('Avatar is not an image');
                     const contentLength = Number(image.headers.get('content-length'));
@@ -734,11 +744,11 @@ class SpicyChatProvider extends ProviderBase {
                 characterName: detail.name,
                 providerCharId: detail.id,
                 fullPath: detail.id,
-                avatarUrl: detail.avatar, api: this.api,
+                avatarUrl: detail.avatar, api: this.api, beforeWrite: options.beforeWrite, onWriteStart: options.onWriteStart, writeTimeout: options.writeTimeout,
             });
         } catch (error) {
             console.error('[SpicyChat] Import error:', error);
-            return { success: false, error: error?.message || String(error) };
+            return { success: false, error: error?.message || String(error), status: error?.status, retryAfter: error?.retryAfter };
         } finally {
             this.importingIds.delete(id);
         }
