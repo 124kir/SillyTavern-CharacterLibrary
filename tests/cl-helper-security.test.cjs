@@ -1,6 +1,7 @@
 const { test, before } = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
+const { createHash } = require('node:crypto');
 const { mkdtempSync, mkdirSync, readFileSync, writeFileSync, symlinkSync, linkSync, readdirSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
@@ -84,6 +85,43 @@ test('CAS refuses redirected profile directories and linked documents without ch
     }
     assert.equal(readFileSync(original, 'utf8'), empty);
     assert.equal(readFileSync(alias, 'utf8'), empty);
+});
+
+test('duplicate review CAS rejects card edits, mixed conflicts, unsafe paths and profile crossing', async () => {
+    const route = 'post /duplicate-review-cas';
+    const destination = '_cl_duplicate_review.json';
+    const a = profile(), b = profile();
+    for (const dir of [a,b]) {
+        dir.characters = join(dir.root, 'characters');
+        mkdirSync(dir.characters);
+    }
+    const hash = value => createHash('sha256').update(value).digest('hex');
+    writeFileSync(join(a.characters, 'a.png'), 'synthetic card');
+    writeFileSync(join(a.characters, 'b.png'), 'changed card');
+    writeFileSync(join(b.characters, 'a.png'), 'other profile card');
+    const doc = JSON.stringify({ version:1, reviews:{}, primaries:{}, quarantine:{}, rules:[], undo:null });
+    const send = (overrides = {}, directories = a) => request(route, {
+        handle:'test', directories, body:{ expected:null, data:doc, cards:[['a.png', hash('synthetic card')]], ...overrides },
+    });
+    assert.equal((await send({}, b)).code, 409);
+    assert.equal((await send({ cards:[['../a.png', hash('synthetic card')]] })).code, 400);
+    assert.equal((await send({ cards:[['a.png', hash('synthetic card')], ['a.png', hash('synthetic card')]] })).code, 400);
+    const conflict = await send({ cards:[['a.png', hash('synthetic card')], ['b.png', hash('old card')]] });
+    assert.equal(conflict.code, 409);
+    assert.deepEqual(conflict.body.conflicts, ['b.png']);
+    assert.deepEqual(readdirSync(a.files), []);
+    const unstamped = JSON.stringify({ ...JSON.parse(doc), quarantine:{'b.png':hash('changed card')} });
+    assert.equal((await send({ data:unstamped })).code, 400);
+    assert.equal((await send()).code, 200);
+    assert.equal((await send()).code, 409);
+    assert.equal(readFileSync(join(a.files, destination), 'utf8'), doc);
+    assert.deepEqual(readdirSync(b.files), []);
+    assert.equal(readFileSync(join(a.characters, 'a.png'), 'utf8'), 'synthetic card');
+    assert.equal(readFileSync(join(a.characters, 'b.png'), 'utf8'), 'changed card');
+    const alias = join(a.characters, 'alias.png');
+    linkSync(join(b.characters, 'a.png'), alias);
+    assert.equal((await send({ expected:doc, cards:[['alias.png', hash('other profile card')]] })).code, 409);
+    assert.equal((await request(storage, { handle:'a', directories:a, body:{ name:destination, expected:doc, data:doc } })).code, 400);
 });
 
 test('CharacterTavern never shares an authenticated session across profiles or with public Discovery', async t => {

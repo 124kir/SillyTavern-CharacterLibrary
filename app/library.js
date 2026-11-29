@@ -9853,7 +9853,7 @@ function renderSidebarPlaylists(avatar) {
         const icon = pl.icon
             ? `<i class="pl-chip-icon ${escapeHtml(pl.icon)}"${iconColor}></i>`
             : '';
-        const removeBtn = `<button class="pl-chip-remove" title="Remove from playlist" aria-label="Remove from playlist"><i class="fa-solid fa-xmark"></i></button>`;
+        const removeBtn = pl.virtual ? '' : `<button class="pl-chip-remove" title="Remove from playlist" aria-label="Remove from playlist"><i class="fa-solid fa-xmark"></i></button>`;
         return `<span class="pl-chip" data-uid="${escapeHtml(pl.uid)}">${icon}${escapeHtml(pl.name)}${removeBtn}</span>`;
     }).join('') + '<button class="pl-chip pl-chip-add" title="Add to playlist"><i class="fa-solid fa-plus"></i></button>';
 
@@ -28123,7 +28123,11 @@ on('libraryQualityBtn', 'click', async () => {
     try { (await import('../modules/library-quality.js')).openModal(); }
     catch (error) { showToast('Could not open Library Quality: ' + error.message, 'error'); }
 });
-on('checkDuplicatesBtn', 'click', () => openCharDuplicatesModal());
+on('checkDuplicatesBtn', 'click', async () => {
+    try { await (await import('../modules/duplicate-manager.js')).openDuplicateManager(); }
+    catch (error) { showToast('Could not open Duplicate Manager: ' + error.message, 'error'); }
+});
+on('legacyDuplicatesBtn', 'click', () => openCharDuplicatesModal());
 
 document.getElementById('charDuplicatesResults')?.addEventListener('click', (e) => {
     const header = e.target.closest('.char-dup-group-header');

@@ -53,12 +53,18 @@ function paged(list) {
     byId('lqPrev').disabled = page === 0; byId('lqNext').disabled = page >= total - 1;
     return list.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
 }
-async function readLocalCard(char, signal, includeFileHash = false) {
+export async function readLocalCard(char, signal, includeFileHash = false, maxBytes = Infinity) {
     const response = await fetch(`/characters/${encodeURIComponent(char.avatar)}`, { cache: 'no-store', signal });
     if (response.status === 404) return { card: null, image: 'missing', fileBytes: null };
     if (!response.ok) throw new Error('Card unavailable');
+    if (Number(response.headers.get('content-length')) > maxBytes) {
+        await response.body?.cancel();
+        throw new Error('Card file exceeds the safe size limit.');
+    }
     const bytes = await response.arrayBuffer();
+    if (bytes.byteLength > maxBytes) throw new Error('Card file exceeds the safe size limit.');
     const image = response.headers.get('content-type')?.startsWith('image/') ? 'present' : 'unknown';
+    const modified = Date.parse(response.headers.get('last-modified')) || 0;
     let fileHash = null, fileHashUnavailable = false;
     if (includeFileHash) { try { fileHash = await hashPng(bytes); } catch (_) { fileHashUnavailable = true; } }
     let metadataIssue = null;
@@ -66,7 +72,7 @@ async function readLocalCard(char, signal, includeFileHash = false) {
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { card: null, image, fileBytes: bytes.byteLength, metadataIssue, fileHash, fileHashUnavailable };
     let cardHash = null, cardHashUnavailable = false;
     if (includeFileHash) { try { cardHash = await hashCardData(parsed); } catch (_) { cardHashUnavailable = true; } }
-    return { cardHash, cardHashUnavailable, card: { ...parsed, avatar: char.avatar, date_added: char.date_added ?? parsed.date_added, create_date: char.create_date ?? parsed.create_date }, image, fileBytes: bytes.byteLength, fileHash, fileHashUnavailable };
+    return { cardHash, cardHashUnavailable, modified, card: { ...parsed, avatar: char.avatar, date_added: char.date_added ?? parsed.date_added, create_date: char.create_date ?? parsed.create_date }, image, fileBytes: bytes.byteLength, fileHash, fileHashUnavailable };
 }
 export async function openLocalCharacterCard(char, signal) {
     const { card } = await readLocalCard(char, signal);

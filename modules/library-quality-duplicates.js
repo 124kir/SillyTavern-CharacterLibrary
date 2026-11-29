@@ -1,6 +1,6 @@
 const read = (card, field) => { const top = card?.[field], nested = card?.data?.[field]; return top === '' && typeof nested === 'string' ? nested : (top ?? nested); };
 const normalize = value => typeof value === 'string' ? value.toLowerCase().trim().replace(/\s+/g, ' ') : '';
-const normalizeName = value => normalize(value).split('||')[0].trim()
+export const normalizeName = value => normalize(value).split('||')[0].trim()
     .replace(/\s*[\(\[\{]?\s*v(?:er(?:sion)?)?\.?\s*\d+[\)\]\}]?\s*$/i, '')
     .replace(/\s*[\(\[\{]?(?:updated?|fixed?|new|old|alt(?:ernate)?|edit(?:ed)?|copy|backup|nsfw)[\)\]\}]?\s*$/i, '').trim();
 const fields = ['name', 'creator', 'description', 'personality', 'scenario', 'first_mes', 'mes_example', 'system_prompt', 'post_history_instructions', 'creator_notes'];
@@ -37,13 +37,15 @@ export async function summarizeDuplicates(card, links = [], digest = defaultDige
     return { name, creator, fingerprint, fileHash, identifiers, tokens, contentHash };
 }
 // Canonicalize parsed JSON only; PNG image bytes and JSON key order do not affect this hash.
-function canonicalJson(value) {
+export function canonicalJson(value) {
     if (Array.isArray(value)) return '[' + value.map(canonicalJson).join(',') + ']';
     if (value && typeof value === 'object') {
         return '{' + Object.keys(value).sort().map(key => JSON.stringify(key) + ':' + canonicalJson(value[key])).join(',') + '}';
     }
     return JSON.stringify(value);
 }
+export const duplicateDigest = defaultDigest;
+
 export async function hashCardData(card) {
     return defaultDigest(canonicalJson(card));
 }
@@ -58,7 +60,8 @@ async function defaultDigest(value) {
 
 /** Conservative prefilter; common tokens are skipped to bound pair work.
  * Results are suggestions for manual review, not proof of identity. */
-export function findContentCandidates(summaries) {
+export function findContentCandidates(summaries, { metrics, clock = () => performance.now() } = {}) {
+    const start = metrics && clock();
     const postings = new Map();
     summaries.forEach((row, index) => {
         if (!row?.tokens || row.tokens.length < 6) return;
@@ -77,8 +80,10 @@ export function findContentCandidates(summaries) {
         }
     }
     const candidates = [];
+    if (metrics) { metrics.indexMs = clock() - start; metrics.candidates = 0; }
     for (const [pair, shared] of common) {
         if (shared < 3) continue;
+        if (metrics) metrics.candidates++;
         const [a, b] = pair.split(':').map(Number);
         const first = summaries[a], second = summaries[b];
         const allShared = first.tokens.filter(token => second.tokens.includes(token)).length;
@@ -90,7 +95,7 @@ export function findContentCandidates(summaries) {
 }
 
 /** O(n) grouping of compact signatures. Same-name groups are candidates only. */
-export function groupDuplicateSummaries(summaries, { includeContent = false } = {}) {
+export function groupDuplicateSummaries(summaries, { includeContent = false, metrics } = {}) {
     const files = new Map(), cardData = new Map(), exact = new Map(), probable = new Map(), ids = new Map();
     const add = (map, key, index) => { if (!map.has(key)) map.set(key, []); map.get(key).push(index); };
     summaries.forEach((summary, index) => {
@@ -107,7 +112,7 @@ export function groupDuplicateSummaries(summaries, { includeContent = false } = 
         const hashes = new Set(group.indexes.map(i => summaries[i].fingerprint));
         return hashes.size > 1 || hashes.has(null);
     });
-    return { files: repeated(files), cardData: repeated(cardData), exact: exactGroups, probable: probableGroups, content: includeContent ? findContentCandidates(summaries) : [], identifiers: repeated(ids) };
+    return { files: repeated(files), cardData: repeated(cardData), exact: exactGroups, probable: probableGroups, content: includeContent ? findContentCandidates(summaries, { metrics }) : [], identifiers: repeated(ids) };
 }
 
 /** Only inputs used by the particular group rule invalidate its exception. */

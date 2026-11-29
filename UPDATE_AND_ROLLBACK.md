@@ -1,5 +1,7 @@
 # Character Library 7.5.0 RC1 on Windows
 
+Duplicate Manager in 7.9 uses bundled cl-helper 1.12.8 for batch decisions, rule settings and quarantine membership. Its profile file is `user/files/_cl_duplicate_review.json`. Keep that file when rolling back the extension or helper to preserve review, undo and quarantine state for a later return to 7.9.
+
 Smart Import in 7.7 uses bundled cl-helper 1.12.7. Update the helper package and restart ST to enable verified linking and the local GPT-2 count. Existing embedded links remain readable by 7.6. The protected provider routes retain the 1.12.6 floor.
 
 **Scope.** The tested host is SillyTavern 1.19.1. The package uses the bundled cl-helper 1.12.6 with Node.js 22.15.0 or newer as declared by the plugin. RC1 is currently for isolated validation. Use a reviewed local source tree or a release archive after approval. The extension and helper are separate packages.

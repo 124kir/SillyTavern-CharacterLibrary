@@ -1,5 +1,12 @@
 # Changelog
 
+## 7.9.0 — Smart Deduplication & Batch Review
+
+- Group exact PNG, canonical JSON and definition matches, retain provider-scoped source evidence and add optional local text candidates.
+- Compare fields and GPT-2 token counts, choose a primary and save batch decisions across sessions.
+- Preview and undo batches. Present Duplicate Quarantine through the existing playlist views.
+- Bundle cl-helper 1.12.8 for profile-scoped, revision-checked and verified review writes.
+
 ## 7.7.0 — Smart Import & Linking
 
 - Review duplicate candidates side by side, link the selected card, selectively apply known differences, import a separate card or skip.

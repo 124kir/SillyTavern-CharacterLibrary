@@ -1,4 +1,5 @@
 import CoreAPI from './core-api.js';
+import { QUARANTINE_ID, readReview } from './duplicate-review-storage.js';
 
 const esc = (s) => CoreAPI.escapeHtml(s);
 
@@ -13,6 +14,19 @@ let playlistsData = null;   // { version, playlists: {}, order: [] }
 let loaded = false;
 let saving = false;
 let saveQueued = false;
+let quarantine = null, quarantineEpoch = 0, quarantineAvatars = new Set();
+
+export function showDuplicateQuarantine(members) {
+    quarantineEpoch++;
+    const characters = Object.keys(members);
+    quarantineAvatars = new Set(characters);
+    quarantine = characters.length ? {
+        uid:QUARANTINE_ID, name:'Duplicate Quarantine', description:'Virtual collection managed in Duplicate Manager',
+        icon:'fa-solid fa-box-archive', characters, virtual:true,
+    } : null;
+    CoreAPI.refreshPlaylistFilterIfActive(QUARANTINE_ID);
+    CoreAPI.refreshPlaylistBadges();
+}
 
 // ========================================
 // FILE I/O
@@ -200,41 +214,39 @@ function playlistNameExists(name, excludeUid = null) {
 }
 
 function getAllPlaylists() {
-    if (!playlistsData) return [];
-    return playlistsData.order
+    const manual = (playlistsData?.order || [])
         .filter(id => playlistsData.playlists[id])
         .map(id => ({ uid: id, ...playlistsData.playlists[id] }));
+    return quarantine ? [...manual, quarantine] : manual;
 }
 
 function getPlaylist(uid) {
+    if (uid === QUARANTINE_ID) return quarantine;
     if (!playlistsData?.playlists[uid]) return null;
     return { uid, ...playlistsData.playlists[uid] };
 }
 
 function getPlaylistCharacters(uid) {
-    if (!playlistsData?.playlists[uid]) return [];
-    const avatars = playlistsData.playlists[uid].characters;
+    const avatars = getPlaylist(uid)?.characters || [];
     const all = CoreAPI.getAllCharacters() || [];
     const byAvatar = new Map(all.map(c => [c.avatar, c]));
     return avatars.map(a => byAvatar.get(a)).filter(Boolean);
 }
 
 function getPlaylistAvatarSet(uid) {
-    if (!playlistsData?.playlists[uid]) return new Set();
-    return new Set(playlistsData.playlists[uid].characters);
+    return new Set(getPlaylist(uid)?.characters || []);
 }
 
 function getPlaylistsForChar(avatar) {
-    if (!playlistsData) return [];
-    return playlistsData.order
-        .filter(id => {
-            const pl = playlistsData.playlists[id];
-            return pl && pl.characters.includes(avatar);
-        })
-        .map(id => ({ uid: id, ...playlistsData.playlists[id] }));
+    const lists = (playlistsData?.order || [])
+        .filter(id => playlistsData.playlists[id]?.characters.includes(avatar))
+        .map(id => ({ uid:id, ...playlistsData.playlists[id] }));
+    if (quarantineAvatars.has(avatar)) lists.push(quarantine);
+    return lists;
 }
 
 function isCharInAnyPlaylist(avatar) {
+    if (quarantineAvatars.has(avatar)) return true;
     if (!playlistsData) return false;
     for (const id of playlistsData.order) {
         const pl = playlistsData.playlists[id];
@@ -361,7 +373,7 @@ function closePlaylistPicker() {
 function renderPickerList() {
     const listEl = document.getElementById('playlistPickerList');
     const emptyEl = document.getElementById('playlistPickerEmpty');
-    const playlists = getAllPlaylists();
+    const playlists = getAllPlaylists().filter(playlist => !playlist.virtual);
 
     if (!playlists.length) {
         listEl.innerHTML = '';
@@ -590,7 +602,7 @@ function closePlaylistManager() {
 function renderManageList() {
     const listEl = document.getElementById('playlistManageList');
     const emptyEl = document.getElementById('playlistManageEmpty');
-    const playlists = getAllPlaylists();
+    const playlists = getAllPlaylists().filter(playlist => !playlist.virtual);
 
     if (!playlists.length) {
         listEl.innerHTML = '';
@@ -748,6 +760,10 @@ async function handleManageCreate() {
 // ========================================
 
 function init() {
+    const epoch = quarantineEpoch;
+    void readReview().then(({ doc }) => {
+        if (quarantineEpoch === epoch && Object.keys(doc.quarantine).length) showDuplicateQuarantine(doc.quarantine);
+    }).catch(() => {});
     loadPlaylists()
         .then(() => CoreAPI.refreshPlaylistBadges())
         .catch(err => {

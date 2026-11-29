@@ -4369,19 +4369,23 @@ const LIBRARY_STORAGE_KEYS = new Map([
     ['_cl_saved_for_later.json', 'bookmarks'],
 ]);
 const LIBRARY_STORAGE_LIMIT = 2_000_000;
+const DUPLICATE_REVIEW_LIMIT = 8_000_000;
 
-function writeLibraryStorage(req, res) {
-    const { name, expected, data } = req.body || {};
-    const key = LIBRARY_STORAGE_KEYS.get(name);
+function writeLibraryStorage(req, res, reviewGuard = null) {
+    const { expected, data } = req.body || {};
+    const name = reviewGuard ? '_cl_duplicate_review.json' : req.body?.name;
+    const key = reviewGuard ? 'reviews' : LIBRARY_STORAGE_KEYS.get(name);
     if (!key || !(expected === null || typeof expected === 'string') || typeof data !== 'string') {
         return res.status(400).json({ ok:false, error:'invalid request' });
     }
-    if (Buffer.byteLength(data) > LIBRARY_STORAGE_LIMIT || (expected !== null && Buffer.byteLength(expected) > LIBRARY_STORAGE_LIMIT)) {
+    const limit = reviewGuard ? DUPLICATE_REVIEW_LIMIT : LIBRARY_STORAGE_LIMIT;
+    if (Buffer.byteLength(data) > limit || (expected !== null && Buffer.byteLength(expected) > limit)) {
         return res.status(413).json({ ok:false, error:'storage limit exceeded' });
     }
     let parsed;
     try { parsed = JSON.parse(data); } catch { /* handled by the schema check */ }
-    if (parsed?.version !== 1 || !Array.isArray(parsed[key])) {
+    if (parsed?.version !== 1 || (reviewGuard ? !record(parsed[key]) || !record(parsed.primaries)
+        || !record(parsed.quarantine) || !Array.isArray(parsed.rules) : !Array.isArray(parsed[key]))) {
         return res.status(400).json({ ok:false, error:'invalid data' });
     }
 
@@ -4400,12 +4404,17 @@ function writeLibraryStorage(req, res) {
         if (info && (!info.isFile() || info.nlink !== 1)) {
             return res.status(403).json({ ok:false, error:'invalid storage file' });
         }
-        if (info?.size > LIBRARY_STORAGE_LIMIT) {
+        if (info?.size > limit) {
             return res.status(413).json({ ok:false, error:'storage limit exceeded' });
         }
         const previous = info ? readFileSync(target, 'utf8') : null;
         if (previous !== expected) return res.status(409).json({ ok:false, error:'conflict' });
 
+        if (reviewGuard) {
+            const conflicts = reviewGuard(previous, parsed);
+            if (conflicts === null) return res.status(400).json({ ok:false, error:'missing or invalid revision evidence' });
+            if (conflicts.length) return res.status(409).json({ ok:false, error:'card revision conflict', conflicts });
+        }
         replaceProfileFile(dir, name, data, info?.mode);
         return res.json({ ok:true });
     } catch {
@@ -4543,6 +4552,128 @@ async function characterLinkRoute(req, res) {
     }
 }
 
+const revisionSyntax = /^[a-f0-9]{64}$/;
+const reviewAvatarSyntax = /^(?!\s)(?!con\.|prn\.|aux\.|nul\.|com[1-9]\.|lpt[1-9]\.)[^\x00-\x1f\x7f<>:"/\\|?*]{1,251}\.png$/i;
+const sameCardStamp = (a, b) => a?.ino === b?.ino && a?.dev === b?.dev && a?.size === b?.size
+    && a?.nlink === b?.nlink && a?.mtimeNs === b?.mtimeNs && a?.ctimeNs === b?.ctimeNs;
+const acceptableCardFile = info => info.isFile() && info.nlink === 1n && info.size <= BigInt(CARD_LIMIT);
+
+async function verifyReviewCard(path, revision) {
+    let handle;
+    try {
+        const info = await lstat(path, { bigint:true });
+        if (!acceptableCardFile(info) || revision === null) return false;
+        handle = await open(path, 'r');
+        if (!sameCardStamp(info, await handle.stat({ bigint:true }))) return false;
+        const sha = createHash('sha256');
+        const buffer = Buffer.allocUnsafe(65536);
+        for (let remaining = Number(info.size); remaining > 0;) {
+            const { bytesRead } = await handle.read(buffer, 0, Math.min(buffer.length, remaining), null);
+            if (!bytesRead) return false;
+            sha.update(buffer.subarray(0, bytesRead));
+            remaining -= bytesRead;
+        }
+        if (sha.digest('hex') !== revision || !sameCardStamp(info, await handle.stat({ bigint:true }))) return false;
+        return info;
+    } catch (error) {
+        return error.code === 'ENOENT' && revision === null ? null : false;
+    } finally {
+        await handle?.close();
+    }
+}
+
+function reviewReferences(key, value) {
+    if (!Array.isArray(value) || value.length !== 2 || typeof value[0] !== 'string'
+        || !['confirm', 'reject', 'keep'].includes(value[1])) return [];
+    if (key.startsWith('[')) {
+        try {
+            const identity = JSON.parse(key);
+            return Array.isArray(identity) && identity.length === 2 && typeof identity[0] === 'string'
+                && revisionSyntax.test(value[0]) ? [identity[1]] : [];
+        } catch { return []; }
+    }
+    try {
+        const proof = JSON.parse(value[0]);
+        return Array.isArray(proof) && proof.every(pair => Array.isArray(pair) && pair.length === 2
+            && typeof pair[1] === 'string' && revisionSyntax.test(pair[1])) ? proof.map(pair => pair[0]) : [];
+    } catch { return []; }
+}
+
+function reviewChangesAreStamped(previous, next, stamps) {
+    const before = previous === null ? {} : JSON.parse(previous);
+    for (const map of ['reviews', 'primaries', 'quarantine']) {
+        const prior = before[map] || {};
+        for (const key of new Set([...Object.keys(prior), ...Object.keys(next[map])])) {
+            const left = Object.hasOwn(prior, key) ? prior[key] : undefined;
+            const right = Object.hasOwn(next[map], key) ? next[map][key] : undefined;
+            if (JSON.stringify(left) === JSON.stringify(right)) continue;
+            const value = right ?? left;
+            const names = map === 'reviews' ? reviewReferences(key, value)
+                : map === 'quarantine' ? typeof value === 'string' && revisionSyntax.test(value) ? [key] : []
+                    : Array.isArray(value) && value.length === 2 && typeof value[1] === 'string'
+                        && revisionSyntax.test(value[1]) ? [value[0]] : [];
+            if (!names.length || names.some(avatar => !stamps.has(avatar))) return false;
+        }
+    }
+    return true;
+}
+
+async function writeDuplicateReview(req, res) {
+    const { cards, expected, data } = req.body || {};
+    if (!Array.isArray(cards) || cards.length > 5000 || !(expected === null || typeof expected === 'string')
+        || typeof data !== 'string') return res.status(400).json({ ok:false, error:'invalid review request' });
+    if (Buffer.byteLength(data) > DUPLICATE_REVIEW_LIMIT || (expected !== null && Buffer.byteLength(expected) > DUPLICATE_REVIEW_LIMIT)) {
+        return res.status(413).json({ ok:false, error:'storage limit exceeded' });
+    }
+    const unique = new Set();
+    for (const pair of cards) {
+        if (!Array.isArray(pair) || pair.length !== 2 || typeof pair[0] !== 'string' || !reviewAvatarSyntax.test(pair[0])
+            || !(pair[1] === null || typeof pair[1] === 'string' && revisionSyntax.test(pair[1]))) {
+            return res.status(400).json({ ok:false, error:'invalid card revision' });
+        }
+        const name = process.platform === 'win32' ? pair[0].toLowerCase() : pair[0];
+        if (unique.has(name)) return res.status(400).json({ ok:false, error:'duplicate card revision' });
+        unique.add(name);
+    }
+    const { root, characters } = req.user?.directories || {};
+    if (!root || !characters) return res.status(403).json({ ok:false, error:'profile unavailable' });
+    try {
+        const directory = () => {
+            const dir = realpathSync(characters);
+            if (!lstatSync(root).isDirectory() || !lstatSync(characters).isDirectory()
+                || !_pathEq(dir, join(realpathSync(root), 'characters'))) throw new Error('invalid profile directory');
+            return dir;
+        };
+        const dir = directory();
+        const dirStamp = lstatSync(dir, { bigint:true });
+        let cursor = 0;
+        const stamps = new Array(cards.length);
+        await Promise.all(Array.from({ length:Math.min(cards.length, 8) }, async () => {
+            for (let i = cursor++; i < cards.length; i = cursor++) {
+                const [avatar, revision] = cards[i];
+                stamps[i] = await verifyReviewCard(join(dir, avatar), revision);
+            }
+        }));
+        const checkedAvatars = new Set(cards.map(([avatar]) => avatar));
+        return writeLibraryStorage(req, res, (previous, next) => {
+            if (!reviewChangesAreStamped(previous, next, checkedAvatars)) return null;
+            const currentDir = lstatSync(directory(), { bigint:true });
+            if (currentDir.ino !== dirStamp.ino || currentDir.dev !== dirStamp.dev) return cards.map(([avatar]) => avatar);
+            return cards.filter(([avatar], i) => {
+                if (stamps[i] === false) return true;
+                try {
+                    const current = lstatSync(join(dir, avatar), { bigint:true });
+                    return !acceptableCardFile(current) || !sameCardStamp(current, stamps[i]);
+                } catch (error) {
+                    return error.code !== 'ENOENT' || stamps[i] !== null;
+                }
+            }).map(([avatar]) => avatar);
+        });
+    } catch {
+        return res.status(500).json({ ok:false, error:'review storage unavailable' });
+    }
+}
+
 let getLocalTokenizer;
 async function countCharacterTokens(req, res) {
     const { texts } = req.body || {};
@@ -4564,7 +4695,8 @@ async function countCharacterTokens(req, res) {
 }
 
 export async function init(router) {
-    router.post('/library-storage-cas', writeLibraryStorage);
+    router.post('/library-storage-cas', (req, res) => writeLibraryStorage(req, res));
+    router.post('/duplicate-review-cas', writeDuplicateReview);
     router.post('/character-link', characterLinkRoute);
     router.post('/character-token-counts', countCharacterTokens);
     router.get('/health', (req, res) => {

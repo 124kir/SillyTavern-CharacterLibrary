@@ -245,7 +245,10 @@
                             <i class="fa-solid fa-heart-pulse"></i> Library Quality &amp; Insights
                         </button>
                         <button id="checkDuplicatesBtn" class="dropdown-item">
-                            <i class="fa-solid fa-clone"></i> Find Duplicates
+                            <i class="fa-solid fa-clone"></i> Duplicate Manager
+                        </button>
+                        <button id="legacyDuplicatesBtn" class="dropdown-item">
+                            <i class="fa-solid fa-clock-rotate-left"></i> Legacy Duplicate Scanner
                         </button>
                         <button id="bulkAutoLinkBtn" class="dropdown-item">
                             <i class="fa-solid fa-link"></i> Auto-Link Characters
@@ -1733,12 +1736,12 @@ https://jannyai.com/characters/uuid_slug
                             <h4><i class="fa-solid fa-clone"></i> Duplicate Detection</h4>
                             <p>Find potential duplicates in your library:</p>
                             <ul>
-                                <li>Open from <strong>More Options (⋮) → Find Duplicates</strong></li>
-                                <li>Compares character name, creator, description, first message, personality, scenario, and creator's notes</li>
-                                <li>Rates each match with a similarity label (Possible Match up to Identical) plus a per-field score breakdown</li>
-                                <li>Review matches and delete unwanted duplicates</li>
+                                <li>Open from <strong>More Options (⋮) → Duplicate Manager</strong></li>
+                                <li>Groups matching PNGs, canonical JSON and definitions. Enable similar text for more review candidates.</li>
+                                <li>Review exact groups, compare versions and confirm, reject or keep matches in batches</li>
+                                <li>Use Duplicate Quarantine to collect copies in a virtual playlist</li>
                             </ul>
-                            <p class="info-tip"><i class="fa-solid fa-lightbulb"></i> Adjust the minimum score threshold in Settings to control sensitivity.</p>
+                            <p class="info-tip"><i class="fa-solid fa-lightbulb"></i> The minimum score threshold in Settings applies to the Legacy Duplicate Scanner.</p>
                         </div>
                     </div>
 
@@ -1993,7 +1996,7 @@ https://jannyai.com/characters/uuid_slug
                             <ul>
                                 <li><strong>Import Characters</strong>: Import from URL or local PNG file</li>
                                 <li><strong>Create Character</strong>: AI-assisted character creation (see Character Creator section)</li>
-                                <li><strong>Find Duplicates</strong>: Scan your library for potential duplicate characters</li>
+                                <li><strong>Duplicate Manager</strong>: Review duplicate groups and manage Duplicate Quarantine</li>
                                 <li><strong>Auto-Link Characters</strong>: Bulk-link unlinked characters to providers</li>
                                 <li><strong>Card Recommender</strong>: AI-powered character recommendations</li>
                                 <li><strong>Gallery Sync Status</strong>: Check whether all characters have a gallery_id assigned</li>

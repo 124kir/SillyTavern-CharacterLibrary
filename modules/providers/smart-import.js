@@ -136,6 +136,12 @@ function tokenInputs(local, online) {
     }))]));
 }
 
+export function estimateCardTokens(card) {
+    const data = localFields(card);
+    const length = Object.values(tokenGroups).flat().reduce((total, key) => total + (tokenText(data[key], key)?.length ?? 0), 0);
+    return Math.round(length / 4);
+}
+
 export function compareTokens(local, online, estimate = count => Math.round(count / 4), exact = null) {
     const areas = tokenInputs(local, online);
     const all = Object.values(areas).flat();
@@ -158,7 +164,7 @@ export function compareTokens(local, online, estimate = count => Math.round(coun
     };
 }
 
-async function localTokenCounts(local, online, signal) {
+export async function localTokenCounts(local, online, signal) {
     const inputs = Object.values(tokenInputs(local, online)).flat();
     const texts = [...new Set(inputs.flatMap(row => [row.local, row.remote]).filter(Boolean))];
     if (!texts.length) return new Map([['', 0]]);
@@ -301,10 +307,10 @@ function display(value) {
     return text(value) ?? 'Unknown';
 }
 
-function renderTokens(container, tokens) {
+export function renderTokens(container, tokens, { left = 'Local', right = 'Online' } = {}) {
     const table = element('table');
     const head = element('thead'), body = element('tbody'), header = element('tr');
-    for (const value of ['Field or group', 'Local', 'Online']) header.append(element('th', value));
+    for (const value of ['Field or group', left, right]) header.append(element('th', value));
     head.append(header);
     const approximation = tokens.exact ? '' : '~';
     const renderCount = count => count === undefined ? 'Unknown' : approximation + count.toLocaleString();
@@ -328,20 +334,21 @@ function renderTokens(container, tokens) {
     const estimate = element('p', tokens.exact ? 'Local GPT-2 tokenizer · Sum of field counts.' : 'Estimated locally at 4 characters per token.');
     const comparison = tokens.comparable
         ? (tokens.partial ? 'Comparable fields only · ' : '') + 'Absolute difference ' + approximation + Math.abs(tokens.delta).toLocaleString()
-            + ' tokens · Online vs. local ' + (tokens.percent == null ? 'percentage unavailable (local estimate is zero)'
+            + ' tokens · ' + right + ' vs. ' + left.toLowerCase() + ' ' + (tokens.percent == null ? 'percentage unavailable (local estimate is zero)'
                 : new Intl.NumberFormat(undefined, { signDisplay:'exceptZero', maximumFractionDigits:1 }).format(tokens.percent) + '%')
         : 'Difference unavailable. There are no comparable token fields.';
     container.append(estimate, element('p', comparison), table);
 }
 
-function renderFields(container, rows, differenceOnly, selected) {
+export function renderFields(container, rows, differenceOnly, selected, { left: leftLabel = 'Local', right: rightLabel = 'Online' } = {}) {
     container.replaceChildren();
     const visible = rows.filter(row => !differenceOnly || row.different);
     if (!visible.length) container.append(element('p', 'No known differences.'));
     for (const row of visible) {
         const section = element('section', null, 'cl-smart-field');
-        const status = row.online === undefined ? 'Unknown online' : row.different ? 'Different' : 'Same';
-        const label = fields[row.key] + ' · ' + status;
+        const unknown = rightLabel === 'Online' ? 'Unknown online' : 'Unknown · ' + rightLabel;
+        const status = row.online === undefined ? unknown : row.different ? 'Different' : 'Same';
+        const label = row.label + ' · ' + status;
         if (selected?.has(row.key)) {
             const choice = element('label');
             const checkbox = element('input');
@@ -360,7 +367,7 @@ function renderFields(container, rows, differenceOnly, selected) {
             ? generateSideBySideDiff(row.local, row.online) : null;
         for (const [index, value] of [left, right].entries()) {
             const col = element('div', null, 'cl-smart-value');
-            col.append(element('small', index ? 'Online' : 'Local'));
+            col.append(element('small', index ? rightLabel : leftLabel));
             const body = element('div', value);
             if (diff && !empty(index ? row.online : row.local)) body.innerHTML = index ? diff.remoteHtml : diff.localHtml;
             col.append(body);

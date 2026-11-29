@@ -22,7 +22,9 @@ function make(lang,i,kind){
  if(kind==='unrelated') {b.description=unrelated;b.first_mes=en?'Quiet water lies beyond the bridge.':'Тихая вода видна за мостом.';}
  return [a,b];
 }
-(async()=>{
+module.exports = { make, cases, truth };
+
+if (require.main === module) (async()=>{
  const {summarizeDuplicates,findContentCandidates}=await fixture().load('modules/library-quality-duplicates.js');
  for(const lang of ['en','ru']){
   const cards=[], pairs=[]; for(const kind of cases) for(let i=0;i<25;i++){const [a,b]=make(lang,i,kind);let start=cards.length;cards.push(a,b);pairs.push({a:start,b:start+1,kind,truth:truth[kind]});}
