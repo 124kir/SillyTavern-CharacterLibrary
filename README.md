@@ -4,7 +4,7 @@
 
 ## English
 
-Universal Discovery and AI Character Finder remain available. The edition reports whether an authorized catalog is configured before search.
+Universal Discovery and AI Character Finder open in this preview. It ships with zero authorized character-search adapters, so catalog search and remote Smart Import are unavailable.
 
 This independently maintained fork extends [Sillyanonymous’s Character Library](https://github.com/Sillyanonymous/SillyTavern-CharacterLibrary) with local card diagnostics, dynamic collections, bookmarks, assisted import and batch duplicate review. Version 7.11.0 improves narrow-screen layouts, focus and keyboard navigation. Choose Auto, English or Русский under **More Options → Settings → General → Interface language**.
 
@@ -21,7 +21,7 @@ This preview supports local card files, explicit direct file links and Civitai�
 
 ## Русский
 
-Universal Discovery и AI Character Finder сохранены. Перед поиском интерфейс сообщает, доступен ли каталог с подтверждённым доступом.
+Universal Discovery и AI Character Finder открываются. В комплекте нет адаптеров с подтверждённым доступом к поиску по каталогам, поэтому сетевой поиск и Smart Import из каталогов недоступны.
 
 Независимый форк [Character Library от Sillyanonymous](https://github.com/Sillyanonymous/SillyTavern-CharacterLibrary) добавляет диагностику карточек, динамические коллекции, закладки, сравнение при импорте и пакетную проверку дубликатов. В 7.11.0 улучшены узкие экраны, управление фокусом и клавиатурная навигация. Язык Auto, English или Русский выбирается в **Дополнительные действия → Настройки → Общие → Язык интерфейса**.
 

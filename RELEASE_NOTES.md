@@ -1,21 +1,19 @@
-# Character Library 7.11.0 Preview
+# Character Library 7.11.0 Public Preview
 
 ## English
 
-Universal Discovery and AI Character Finder remain available. The edition reports whether an authorized catalog is configured before search.
+- **Local library.** Includes English and Russian localization, editor, collections, saved filters, local card diagnostics, duplicate review, PNG import and Card Recommender with review before sending an AI request.
+- **Catalog availability.** Universal Discovery and AI Character Finder open, but this release ships with zero authorized character-search adapters. Live catalog search, catalog previews and remote Smart Import are unavailable. Saved bookmarks open the source site in the browser.
+- **Supported online paths.** Import an authorized card from a direct file link, or use Botbooru’s documented export and URL import. Civitai gallery import uses the public image API for an explicit post or image link. The Civitai transport was checked with a fixture.
+- **Install and update.** Use the Windows ZIP and its SHA-256 sidecar. It pairs Character Library 7.11.0 with cl-helper 1.12.9. The paired procedure was tested on a synthetic SillyTavern 1.19.1 with Node.js 22.15.0 or later required by the helper.
 
-- Duplicate Manager shows portraits and distinguishes exact matches from suggestions. On mobile it brings results closer to the top and improves single and batch review.
-- Library Quality, Settings, Finder and Smart Import have clearer confirmations, improved focus handling and better layouts at narrow widths.
-- This preview includes the fork’s cumulative changes to localization, collections, local diagnostics, local card import.
-
-Use the Windows package with cl-helper 1.12.9 and SillyTavern 1.19.1. Follow the [installation and update guide](UPDATE_AND_ROLLBACK.md) and check the [catalog limitations](CATALOG_COMPATIBILITY_MATRIX.md). Git-based updates do not install the helper and remain outside the supported preview workflow.
+[Installation and rollback](https://github.com/124kir/SillyTavern-CharacterLibrary/blob/preview/UPDATE_AND_ROLLBACK.md) · [Provider compatibility](https://github.com/124kir/SillyTavern-CharacterLibrary/blob/preview/CATALOG_COMPATIBILITY_MATRIX.md)
 
 ## Русский
 
-Universal Discovery и AI Character Finder сохранены. Перед поиском интерфейс сообщает, доступен ли каталог с подтверждённым доступом.
+- **Локальная библиотека.** Включены интерфейс на английском и русском, редактор, коллекции, сохранённые фильтры, диагностика карточек, менеджер дубликатов, импорт PNG и рекомендации с проверкой данных перед отправкой ИИ-запроса.
+- **Доступность каталогов.** Universal Discovery и AI Character Finder открываются, но в комплекте нет адаптеров с подтверждённым доступом к поиску по каталогам персонажей. Живой поиск, предпросмотр каталога и Smart Import из удалённых источников недоступны. Сохранённые закладки открывают сайт источника в браузере.
+- **Сетевые сценарии.** Доступен импорт разрешённой карточки по прямой ссылке на файл. Botbooru документирует экспорт и импорт по URL. Civitai использует публичный API для явной ссылки на пост или изображение. Транспорт Civitai проверен на синтетическом ответе.
+- **Установка и обновление.** Используйте Windows ZIP и файл SHA-256. В комплекте Character Library 7.11.0 и cl-helper 1.12.9. Парная установка проверена на синтетическом SillyTavern 1.19.1. Для helper нужен Node.js от 22.15.0.
 
-- В Менеджере дубликатов есть аватары, пометки точных и возможных совпадений, предварительный просмотр отдельных и пакетных решений. На узких экранах список результатов виден выше.
-- В диагностике библиотеки, настройках, ИИ-поиске и умном импорте улучшены диалоги подтверждения, работа с фокусом и размещение элементов на узких экранах.
-- В комплект входят накопленные изменения форка в локализации, коллекциях, диагностике, и локальном импорте карточек.
-
-Windows-комплект рассчитан на cl-helper 1.12.9 и SillyTavern 1.19.1. См. [установку и обновление](UPDATE_AND_ROLLBACK.md) и [ограничения каталогов](CATALOG_COMPATIBILITY_MATRIX.md). Для предварительного выпуска используйте парный ZIP: штатное Git-обновление SillyTavern заменяет только расширение.
+[Установка и откат](https://github.com/124kir/SillyTavern-CharacterLibrary/blob/preview/UPDATE_AND_ROLLBACK.md) · [Совместимость провайдеров](https://github.com/124kir/SillyTavern-CharacterLibrary/blob/preview/CATALOG_COMPATIBILITY_MATRIX.md)
