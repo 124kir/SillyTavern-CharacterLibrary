@@ -3,7 +3,7 @@ import ru from './locales/ru.js';
 
 const catalogs = { en, ru };
 const languageKey = 'character-library/language/v1/';
-const formControlAttributes = ['title', 'aria-label', 'placeholder', 'alt', 'data-tooltip'];
+const formControlAttributes = ['title', 'aria-label', 'placeholder', 'alt', 'data-tooltip', 'label'];
 const textAttribute = 'data-cl-i18n';
 const inlineTextAttribute = 'data-cl-i18n-text';
 const markers = [textAttribute, inlineTextAttribute, ...formControlAttributes.map(attribute => textAttribute + '-' + attribute)];
@@ -136,7 +136,7 @@ function apply(element) {
 
 function localize(root, selects) {
     const update = element => {
-        if (apply(element) && element.tagName === 'OPTION') {
+        if (apply(element) && (element.tagName === 'OPTION' || element.tagName === 'OPTGROUP')) {
             const select = element.closest('select');
             if (select?._customSelect) selects?.add(select);
         }

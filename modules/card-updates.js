@@ -2437,20 +2437,20 @@ function injectModals() {
             <div class="cl-modal-overlay"></div>
             <div class="cl-modal-content">
                 <div class="cl-modal-header">
-                    <h3>Check for Updates: <span id="cardUpdateSingleCharName"></span></h3>
+                    <h3 data-cl-i18n-text="ui.check-for-updates-bb830c03">Check for Updates: <span id="cardUpdateSingleCharName"></span></h3>
                     <button class="cl-modal-close" id="cardUpdateSingleCloseBtn">
                         <i class="fa-solid fa-xmark"></i>
                     </button>
                 </div>
                 <div class="cl-modal-body">
-                    <div class="card-update-status" id="cardUpdateSingleStatus">
+                    <div data-cl-i18n-text="ui.checking" class="card-update-status" id="cardUpdateSingleStatus">
                         <i class="fa-solid fa-spinner fa-spin"></i> Checking...
                     </div>
                     <div id="cardUpdateSingleContent"></div>
                 </div>
                 <div class="cl-modal-footer">
-                    <button class="cl-btn cl-btn-secondary" id="cardUpdateSingleCancelBtn">Cancel</button>
-                    <button class="cl-btn cl-btn-primary" id="cardUpdateSingleApplyBtn" disabled>
+                    <button data-cl-i18n-text="ui.cancel" class="cl-btn cl-btn-secondary" id="cardUpdateSingleCancelBtn">Cancel</button>
+                    <button data-cl-i18n-text="ui.apply-selected-78d8a092" class="cl-btn cl-btn-primary" id="cardUpdateSingleApplyBtn" disabled>
                         <i class="fa-solid fa-check"></i> Apply Selected
                     </button>
                 </div>
@@ -2462,7 +2462,7 @@ function injectModals() {
             <div class="cl-modal-overlay"></div>
             <div class="cl-modal-content">
                 <div class="cl-modal-header">
-                    <h3>Check for Card Updates <span style="white-space:nowrap">(<span id="cardUpdateBatchCount">0</span> characters)</span></h3>
+                    <h3 data-cl-i18n-text="ui.check-for-card-updates-487afe80">Check for Card Updates <span data-cl-i18n-text="ui.characters-8d043fbf" style="white-space:nowrap">(<span id="cardUpdateBatchCount">0</span> characters)</span></h3>
                     <button class="cl-modal-close" id="cardUpdateBatchCloseBtn">
                         <i class="fa-solid fa-xmark"></i>
                     </button>
@@ -2473,32 +2473,32 @@ function injectModals() {
                             <div class="card-update-field-title">
                                 <i class="fa-solid fa-filter"></i>
                                 <div>
-                                    <div class="card-update-field-heading">Choose fields to compare</div>
-                                    <div class="card-update-field-sub">Unselected fields will be ignored for search and sync.</div>
+                                    <div data-cl-i18n-text="ui.choose-fields-to-compare-846f431d" class="card-update-field-heading">Choose fields to compare</div>
+                                    <div data-cl-i18n-text="ui.unselected-fields-will-be-ignored-for-f7104dfd" class="card-update-field-sub">Unselected fields will be ignored for search and sync.</div>
                                 </div>
                             </div>
                             <div class="card-update-field-actions">
                                 <span class="card-update-field-count" id="cardUpdateBatchFieldCount">0/0</span>
-                                <button class="cl-btn cl-btn-secondary" id="cardUpdateBatchFieldSelectAll">All</button>
-                                <button class="cl-btn cl-btn-secondary" id="cardUpdateBatchFieldSelectNone">None</button>
+                                <button data-cl-i18n-text="ui.all" class="cl-btn cl-btn-secondary" id="cardUpdateBatchFieldSelectAll">All</button>
+                                <button data-cl-i18n-text="ui.none" class="cl-btn cl-btn-secondary" id="cardUpdateBatchFieldSelectNone">None</button>
                             </div>
                         </div>
                         <div id="cardUpdateBatchFieldGrid" class="card-update-field-grid"></div>
                     </div>
                     <div id="cardUpdateBatchFilterBar" class="card-update-batch-filter-bar hidden">
                         <div class="card-update-filter-pills">
-                            <button class="card-update-filter-pill active" data-filter="all">All <span class="filter-count" id="batchFilterCountAll">0</span></button>
-                            <button class="card-update-filter-pill" data-filter="has-updates">Updates <span class="filter-count" id="batchFilterCountUpdates">0</span></button>
-                            <button class="card-update-filter-pill" data-filter="up-to-date">Up to Date <span class="filter-count" id="batchFilterCountUpToDate">0</span></button>
-                            <button class="card-update-filter-pill" data-filter="errors">Errors <span class="filter-count" id="batchFilterCountErrors">0</span></button>
-                            <button class="card-update-filter-pill" data-filter="unavailable">Unavailable <span class="filter-count" id="batchFilterCountUnavailable">0</span></button>
-                            <button class="card-update-filter-pill" data-filter="locked">Locked <span class="filter-count" id="batchFilterCountLocked">0</span></button>
-                            <button class="card-update-filter-pill" data-filter="applied">Applied <span class="filter-count" id="batchFilterCountApplied">0</span></button>
+                            <button data-cl-i18n-text="ui.all" class="card-update-filter-pill active" data-filter="all">All <span class="filter-count" id="batchFilterCountAll">0</span></button>
+                            <button data-cl-i18n-text="ui.updates-e4a3c395" class="card-update-filter-pill" data-filter="has-updates">Updates <span class="filter-count" id="batchFilterCountUpdates">0</span></button>
+                            <button data-cl-i18n-text="ui.up-to-date-4f88f690" class="card-update-filter-pill" data-filter="up-to-date">Up to Date <span class="filter-count" id="batchFilterCountUpToDate">0</span></button>
+                            <button data-cl-i18n-text="ui.errors" class="card-update-filter-pill" data-filter="errors">Errors <span class="filter-count" id="batchFilterCountErrors">0</span></button>
+                            <button data-cl-i18n-text="ui.unavailable" class="card-update-filter-pill" data-filter="unavailable">Unavailable <span class="filter-count" id="batchFilterCountUnavailable">0</span></button>
+                            <button data-cl-i18n-text="ui.locked" class="card-update-filter-pill" data-filter="locked">Locked <span class="filter-count" id="batchFilterCountLocked">0</span></button>
+                            <button data-cl-i18n-text="ui.applied-131ed1b9" class="card-update-filter-pill" data-filter="applied">Applied <span class="filter-count" id="batchFilterCountApplied">0</span></button>
                         </div>
                         <div class="card-update-batch-selection-controls">
-                            <button class="card-update-select-link" id="cardUpdateBatchSelectAll">Select All</button>
+                            <button data-cl-i18n-text="ui.select-all" class="card-update-select-link" id="cardUpdateBatchSelectAll">Select All</button>
                             <span class="card-update-select-divider">|</span>
-                            <button class="card-update-select-link" id="cardUpdateBatchDeselectAll">Deselect All</button>
+                            <button data-cl-i18n-text="ui.deselect-all" class="card-update-select-link" id="cardUpdateBatchDeselectAll">Deselect All</button>
                         </div>
                     </div>
                     <div id="cardUpdateBatchList" class="card-update-batch-list"></div>
@@ -2507,29 +2507,29 @@ function injectModals() {
                 </div>
                 <div class="cl-modal-footer">
                     <div id="cardUpdateBatchApplyProgress" class="card-update-apply-progress" style="display: none;">
-                        <div class="card-update-apply-text" id="cardUpdateBatchApplyText">Applying updates...</div>
+                        <div data-cl-i18n-text="ui.applying-updates-c365f3af" class="card-update-apply-text" id="cardUpdateBatchApplyText">Applying updates...</div>
                         <div class="card-update-apply-bar">
                             <div class="card-update-apply-fill" id="cardUpdateBatchApplyFill"></div>
                         </div>
                     </div>
                     <div id="cardUpdateBatchActions" class="card-update-batch-actions" style="display: none;">
-                        <button class="cl-btn cl-btn-primary" id="cardUpdateBatchApplyAllBtn">
+                        <button data-cl-i18n-text="ui.apply-all-selected-0-1c456cbd" class="cl-btn cl-btn-primary" id="cardUpdateBatchApplyAllBtn">
                             <i class="fa-solid fa-clipboard-check"></i> Apply All Selected (0)
                         </button>
                     </div>
-                    <button class="cl-btn cl-btn-primary" id="cardUpdateBatchStartBtn">
+                    <button data-cl-i18n-text="ui.start-check-65962385" class="cl-btn cl-btn-primary" id="cardUpdateBatchStartBtn">
                         <i class="fa-solid fa-magnifying-glass"></i> Start Check
                     </button>
-                    <button class="cl-btn cl-btn-warning card-update-pause-btn" id="cardUpdateBatchPauseBtn" style="display: none;">
+                    <button data-cl-i18n-text="ui.pause-2541bca6" class="cl-btn cl-btn-warning card-update-pause-btn" id="cardUpdateBatchPauseBtn" style="display: none;">
                         <i class="fa-solid fa-pause"></i> Pause
                     </button>
-                    <button class="cl-btn cl-btn-secondary" id="cardUpdateBatchSummaryBackBtn" style="display: none;">
+                    <button data-cl-i18n-text="ui.back-7bb0d03e" class="cl-btn cl-btn-secondary" id="cardUpdateBatchSummaryBackBtn" style="display: none;">
                         <i class="fa-solid fa-arrow-left"></i> Back
                     </button>
-                    <button class="cl-btn cl-btn-primary" id="cardUpdateBatchSummaryConfirmBtn" style="display: none;">
+                    <button data-cl-i18n-text="ui.confirm-apply-041ef4c9" class="cl-btn cl-btn-primary" id="cardUpdateBatchSummaryConfirmBtn" style="display: none;">
                         <i class="fa-solid fa-check-double"></i> Confirm & Apply
                     </button>
-                    <button class="cl-btn cl-btn-secondary" id="cardUpdateBatchCloseFooterBtn">Close</button>
+                    <button data-cl-i18n-text="ui.close" class="cl-btn cl-btn-secondary" id="cardUpdateBatchCloseFooterBtn">Close</button>
                 </div>
             </div>
         </div>

@@ -2422,44 +2422,44 @@ class PygmalionBrowseView extends BrowseView {
         return `
             <!-- Mode Toggle -->
             <div class="chub-view-toggle">
-                <button class="pyg-view-btn active" data-pyg-view="browse" title="Browse all characters">
-                    <i class="fa-solid fa-compass"></i> <span>Browse</span>
+                <button data-cl-i18n-title="ui.browse-all-characters-463497e9" class="pyg-view-btn active" data-pyg-view="browse" title="Browse all characters">
+                    <i class="fa-solid fa-compass"></i> <span data-cl-i18n-text="ui.browse-d64fe04c">Browse</span>
                 </button>
-                <button class="pyg-view-btn" data-pyg-view="following" title="New from followed authors (requires token)">
+                <button data-cl-i18n-title="ui.new-from-followed-authors-requires-token-20b67401" class="pyg-view-btn" data-pyg-view="following" title="New from followed authors (requires token)">
                     <i class="fa-solid fa-users"></i> <span data-cl-i18n-text="ui.following">Following</span>
                 </button>
             </div>
 
             <!-- Sort (Browse mode) -->
             <div class="browse-sort-container">
-                <select id="pygSortSelect" class="glass-select" title="Sort order">
-                    <option value="downloads" selected>⬇️ Downloads</option>
-                    <option value="stars">⭐ Stars</option>
-                    <option value="views">👁️ Views</option>
-                    <option value="approved_at">🆕 Newest</option>
-                    <option value="token_count">📝 Tokens</option>
-                    <option value="display_name">🔤 Name</option>
+                <select data-cl-i18n-title="ui.sort-order-799585ae" id="pygSortSelect" class="glass-select" title="Sort order">
+                    <option data-cl-i18n-text="ui.downloads-ace50212" value="downloads" selected>⬇️ Downloads</option>
+                    <option data-cl-i18n-text="ui.stars-58adfb8b" value="stars">⭐ Stars</option>
+                    <option data-cl-i18n-text="ui.views-d77acb77" value="views">👁️ Views</option>
+                    <option data-cl-i18n-text="ui.newest-687de836" value="approved_at">🆕 Newest</option>
+                    <option data-cl-i18n-text="ui.tokens-19bc5e49" value="token_count">📝 Tokens</option>
+                    <option data-cl-i18n-text="ui.name-b9a3be6f" value="display_name">🔤 Name</option>
                 </select>
 
                 <!-- Sort (Following mode) -->
-                <select id="pygFollowingSortSelect" class="glass-select browse-filter-hidden" title="Sort following timeline">
-                    <option value="newest" selected>🆕 Newest Created</option>
-                    <option value="oldest">🕐 Oldest First</option>
-                    <option value="name_asc">📝 Name A-Z</option>
-                    <option value="name_desc">📝 Name Z-A</option>
-                    <option value="downloads">📥 Most Downloads</option>
-                    <option value="stars">⭐ Most Stars</option>
+                <select data-cl-i18n-title="ui.sort-following-timeline-6fc12aa9" id="pygFollowingSortSelect" class="glass-select browse-filter-hidden" title="Sort following timeline">
+                    <option data-cl-i18n-text="ui.newest-created-e685009a" value="newest" selected>🆕 Newest Created</option>
+                    <option data-cl-i18n-text="ui.oldest-first-5262783a" value="oldest">🕐 Oldest First</option>
+                    <option data-cl-i18n-text="ui.name-a-z-b6a70c26" value="name_asc">📝 Name A-Z</option>
+                    <option data-cl-i18n-text="ui.name-z-a-73e66f73" value="name_desc">📝 Name Z-A</option>
+                    <option data-cl-i18n-text="ui.most-downloads-255b059e" value="downloads">📥 Most Downloads</option>
+                    <option data-cl-i18n-text="ui.most-stars-b1a1d1cb" value="stars">⭐ Most Stars</option>
                 </select>
             </div>
 
             <!-- Tags Dropdown -->
             <div class="browse-tags-dropdown-container" style="position: relative;">
-                <button id="pygTagsBtn" class="glass-btn" title="Tag filters">
+                <button data-cl-i18n-title="ui.tag-filters-1b5ae2db" id="pygTagsBtn" class="glass-btn" title="Tag filters">
                     <i class="fa-solid fa-tags"></i> <span data-cl-i18n-text="ui.tags" id="pygTagsBtnLabel">Tags</span>
                 </button>
                 <div id="pygTagsDropdown" class="dropdown-menu browse-tags-dropdown hidden">
                     <div class="browse-tags-search-row">
-                        <input type="search" id="pygTagsSearchInput" placeholder="Search tags..." autocomplete="one-time-code">
+                        <input data-cl-i18n-placeholder="ui.search-tags-cfb5bae7" type="search" id="pygTagsSearchInput" placeholder="Search tags..." autocomplete="one-time-code">
                         <button data-cl-i18n-title="ui.clear-all-tag-filters" id="pygTagsClearBtn" class="glass-btn icon-only" title="Clear all tag filters">
                             <i class="fa-solid fa-rotate-left"></i>
                         </button>
@@ -2470,21 +2470,21 @@ class PygmalionBrowseView extends BrowseView {
 
             <!-- Feature Filters -->
             <div class="browse-more-filters" style="position: relative;">
-                <button id="pygFiltersBtn" class="glass-btn" title="Additional filters">
+                <button data-cl-i18n-title="ui.additional-filters-993bd546" id="pygFiltersBtn" class="glass-btn" title="Additional filters">
                     <i class="fa-solid fa-sliders"></i> <span data-cl-i18n-text="ui.features">Features</span>
                 </button>
                 <div id="pygFiltersDropdown" class="dropdown-menu browse-features-dropdown hidden" style="width: 240px;">
-                    <div class="dropdown-section-title">Sort:</div>
-                    <label class="filter-checkbox"><input type="checkbox" id="pygFilterSortDir"> <i class="fa-solid fa-arrow-up-short-wide"></i> Ascending Order</label>
+                    <div data-cl-i18n-text="ui.sort-32f3bd74" class="dropdown-section-title">Sort:</div>
+                    <label data-cl-i18n-text="ui.ascending-order-4a91ea9b" class="filter-checkbox"><input type="checkbox" id="pygFilterSortDir"> <i class="fa-solid fa-arrow-up-short-wide"></i> Ascending Order</label>
                     <hr style="margin: 8px 0; border-color: var(--glass-border);">
-                    <div class="dropdown-section-title">Library:</div>
-                    <label class="filter-checkbox"><input type="checkbox" id="pygFilterHideOwned"> <i class="fa-solid fa-check"></i> Hide Owned Characters</label>
-                    <label class="filter-checkbox"><input type="checkbox" id="pygFilterHidePossible"> <i class="fa-solid fa-check" style="color: #f0a500;"></i> Hide Possible Matches</label>
+                    <div data-cl-i18n-text="ui.library-a357c0f3" class="dropdown-section-title">Library:</div>
+                    <label data-cl-i18n-text="ui.hide-owned-characters-116f50ea" class="filter-checkbox"><input type="checkbox" id="pygFilterHideOwned"> <i class="fa-solid fa-check"></i> Hide Owned Characters</label>
+                    <label data-cl-i18n-text="ui.hide-possible-matches-0a3e7870" class="filter-checkbox"><input type="checkbox" id="pygFilterHidePossible"> <i class="fa-solid fa-check" style="color: #f0a500;"></i> Hide Possible Matches</label>
                 </div>
             </div>
 
             <!-- NSFW toggle (requires auth token for sensitive content) -->
-            <button id="pygNsfwToggle" class="glass-btn nsfw-toggle" title="Showing SFW only - click to include NSFW (requires auth token)" style="opacity: 0.5;">
+            <button data-cl-i18n-title="ui.showing-sfw-only-click-to-include-e6368d52" id="pygNsfwToggle" class="glass-btn nsfw-toggle" title="Showing SFW only - click to include NSFW (requires auth token)" style="opacity: 0.5;">
                 <i class="fa-solid fa-shield-halved"></i> <span data-cl-i18n-text="ui.sfw-only">SFW Only</span>
             </button>
 
@@ -2504,7 +2504,7 @@ class PygmalionBrowseView extends BrowseView {
                 <div class="browse-search-bar">
                     <div class="browse-search-input-wrapper">
                         <i class="fa-solid fa-search"></i>
-                        <input type="search" id="pygSearchInput" placeholder="Search Pygmalion characters..." autocomplete="one-time-code">
+                        <input data-cl-i18n-placeholder="ui.search-pygmalion-characters-130e7c9e" type="search" id="pygSearchInput" placeholder="Search Pygmalion characters..." autocomplete="one-time-code">
                         <button data-cl-i18n-title="ui.clear-search" id="pygClearSearchBtn" class="browse-search-clear hidden" title="Clear search">
                             <i class="fa-solid fa-xmark"></i>
                         </button>
@@ -2517,16 +2517,16 @@ class PygmalionBrowseView extends BrowseView {
                 <div id="pygAuthorBanner" class="browse-author-banner hidden">
                     <div class="browse-author-banner-content">
                         <i class="fa-solid fa-user"></i>
-                        <span>Showing characters by <strong data-cl-i18n-text="smart.field.creator" id="pygAuthorBannerName">Author</strong></span>
+                        <span data-cl-i18n-text="ui.showing-characters-by-3fd1e033">Showing characters by <strong data-cl-i18n-text="smart.field.creator" id="pygAuthorBannerName">Author</strong></span>
                     </div>
                     <div class="browse-author-banner-actions">
-                        <select id="pygAuthorSortSelect" class="glass-select" title="Sort author's characters">
-                            <option value="approved_at" selected>🆕 Newest Created</option>
-                            <option value="downloads">📥 Most Downloads</option>
-                            <option value="stars">⭐ Top Rated</option>
-                            <option value="views">👁️ Most Views</option>
+                        <select data-cl-i18n-title="ui.sort-author-s-characters-decb81b8" id="pygAuthorSortSelect" class="glass-select" title="Sort author's characters">
+                            <option data-cl-i18n-text="ui.newest-created-e685009a" value="approved_at" selected>🆕 Newest Created</option>
+                            <option data-cl-i18n-text="ui.most-downloads-255b059e" value="downloads">📥 Most Downloads</option>
+                            <option data-cl-i18n-text="ui.top-rated-2d1d11e2" value="stars">⭐ Top Rated</option>
+                            <option data-cl-i18n-text="ui.most-views-6e6034b2" value="views">👁️ Most Views</option>
                         </select>
-                        <button id="pygFollowAuthorBtn" class="glass-btn" title="Follow this author" style="display: none;">
+                        <button data-cl-i18n-title="ui.follow-this-author-bf9cef01" id="pygFollowAuthorBtn" class="glass-btn" title="Follow this author" style="display: none;">
                             <i class="fa-solid fa-heart"></i> <span data-cl-i18n-text="ui.follow">Follow</span>
                         </button>
                         <button data-cl-i18n-title="ui.clear-author-filter" id="pygClearAuthorBtn" class="glass-btn icon-only" title="Clear author filter">
@@ -2551,7 +2551,7 @@ class PygmalionBrowseView extends BrowseView {
                 <div class="chub-timeline-header">
                     <div class="chub-timeline-header-left">
                         <h3 data-cl-i18n-text="ui.timeline"><i class="fa-solid fa-clock"></i> Timeline</h3>
-                        <p>New characters from authors you follow</p>
+                        <p data-cl-i18n-text="ui.new-characters-from-authors-you-follow-abfc4af5">New characters from authors you follow</p>
                     </div>
                     <div class="chub-timeline-header-right">
                         <button data-cl-i18n-title="ui.manage-followed-creators" data-cl-i18n-text="ui.manage" class="follow-mgr-toggle-btn glass-btn" id="pygmalionFollowMgrToggle"

@@ -119,8 +119,8 @@ function markup(file, markupText, line, full = false, expressions = []) {
         const lineNr = line + (node.sourceCodeLocation?.startLine ?? 1) - 1;
         for (const [attr, value] of Object.entries(attrs)) {
             if (attr.startsWith(markerPrefix)) {
-                for (const key of value.split(' ')) keyExists(key, file, lineNr);
-            } else if (uiAttributes.has(attr) && !attrs[markerPrefix + '-' + attr]) {
+                for (const key of value.split(' ')) if (!/^\{arg\d+\}$/.test(key)) keyExists(key, file, lineNr);
+            } else if ((uiAttributes.has(attr) || node.tagName === 'optgroup' && attr === 'label') && !attrs[markerPrefix + '-' + attr]) {
                 add(file, lineNr, attr, value);
                 interpolation(attr, value);
             }
@@ -186,18 +186,20 @@ function auditScript(file) {
         if (!node?.type) return;
         if (node.type === 'Literal' && typeof node.value === 'string' && /^\s*<[a-z][^>]*>/i.test(node.value)) {
             markup(file, node.value, node.loc.start.line);
-        } else if (node.type === 'TemplateLiteral' && /^\s*<[a-z][a-z0-9-]*(?:\s|\/?>)/i.test(node.quasis[0].value.raw)) {
+        } else if (node.type === 'TemplateLiteral') {
             const html = node.quasis.map((part, index) =>
                 (index ? '{arg' + (index - 1) + '}' : '') + (part.value.cooked ?? part.value.raw)).join('');
-            markup(file, html, node.loc.start.line, false, node.expressions);
+            if (/^\s*(?:(?:\{arg\d+\}|<!--[\s\S]*?-->)\s*)*<[a-z][a-z0-9-]*(?:\s|\/?>)/i.test(html)) {
+                markup(file, html, node.loc.start.line, false, node.expressions);
+            }
         } else if (node.type === 'AssignmentExpression' && node.left.type === 'MemberExpression' && textProperties.has(node.left.property.name)) {
             textExpression(file, node.left.property.name, node.right);
         } else if (node.type === 'NewExpression' && node.callee.name === 'Option' && node.arguments.length >= 2) {
             textExpression(file, 'option label', node.arguments[0]);
         } else if (node.type === 'CallExpression') {
             const method = node.callee.name ?? node.callee.property?.name;
-            if (['t','clText','clTranslateUi','clLocaleText','clLocaleLabel','clLocaleMarkup','clTranslateMarkup','markupText','translate','bindText','localizedOption'].includes(method)) {
-                const key = node.arguments[method === 'bindText' || method === 'translate' ? 1 : 0]?.value;
+            if (['t','clText','clTranslateUi','clLocaleText','clLocaleLabel','clLocaleMarkup','clTranslateMarkup','markupText','translate','bindText','localizedOption','sortOpt'].includes(method)) {
+                const key = node.arguments[['bindText','translate','sortOpt'].includes(method) ? 1 : 0]?.value;
                 if (typeof key === 'string' && /^(?:ui\.|app\.|settings\.|duplicate\.|finder\.|smart\.|discovery\.|quality\.|collection\.)/.test(key)) {
                     keyExists(key, file, node.loc.start.line);
                 }

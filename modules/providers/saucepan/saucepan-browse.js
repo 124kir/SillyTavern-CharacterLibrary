@@ -1988,19 +1988,19 @@ class SaucepanBrowseView extends BrowseView {
         return `
             <!-- Sort -->
             <div class="browse-sort-container">
-                <select id="saucepanSortSelect" class="glass-select" title="Sort order">
+                <select data-cl-i18n-title="ui.sort-order-799585ae" id="saucepanSortSelect" class="glass-select" title="Sort order">
                     ${buildSortOptionsHtml(saucepanSortMode)}
                 </select>
             </div>
 
             <!-- Tags -->
             <div class="browse-tags-dropdown-container" style="position: relative;">
-                <button id="saucepanTagsBtn" class="glass-btn" title="Tag filters">
+                <button data-cl-i18n-title="ui.tag-filters-1b5ae2db" id="saucepanTagsBtn" class="glass-btn" title="Tag filters">
                     <i class="fa-solid fa-tags"></i> <span data-cl-i18n-text="ui.tags" id="saucepanTagsBtnLabel">Tags</span>
                 </button>
                 <div id="saucepanTagsDropdown" class="dropdown-menu browse-tags-dropdown hidden">
                     <div class="browse-tags-search-row">
-                        <input type="search" id="saucepanTagsSearchInput" placeholder="Search tags..." autocomplete="one-time-code">
+                        <input data-cl-i18n-placeholder="ui.search-tags-cfb5bae7" type="search" id="saucepanTagsSearchInput" placeholder="Search tags..." autocomplete="one-time-code">
                         <button data-cl-i18n-title="ui.clear-all-tag-filters" id="saucepanTagsClearBtn" class="glass-btn icon-only" title="Clear all tag filters">
                             <i class="fa-solid fa-rotate-left"></i>
                         </button>
@@ -2011,13 +2011,13 @@ class SaucepanBrowseView extends BrowseView {
 
             <!-- Fandoms -->
             <div class="browse-tags-dropdown-container" style="position: relative;">
-                <button id="saucepanFandomsBtn" class="glass-btn" title="Fandom (franchise) filters">
-                    <i class="fa-solid fa-masks-theater"></i> <span id="saucepanFandomsBtnLabel">Fandoms</span>
+                <button data-cl-i18n-title="ui.fandom-franchise-filters-e401202c" id="saucepanFandomsBtn" class="glass-btn" title="Fandom (franchise) filters">
+                    <i class="fa-solid fa-masks-theater"></i> <span data-cl-i18n-text="ui.fandoms-4a51ab98" id="saucepanFandomsBtnLabel">Fandoms</span>
                 </button>
                 <div id="saucepanFandomsDropdown" class="dropdown-menu browse-tags-dropdown hidden">
                     <div class="browse-tags-search-row">
-                        <input type="search" id="saucepanFandomsSearchInput" placeholder="Search fandoms..." autocomplete="one-time-code">
-                        <button id="saucepanFandomsClearBtn" class="glass-btn icon-only" title="Clear all fandom filters">
+                        <input data-cl-i18n-placeholder="ui.search-fandoms-5e7ab6c4" type="search" id="saucepanFandomsSearchInput" placeholder="Search fandoms..." autocomplete="one-time-code">
+                        <button data-cl-i18n-title="ui.clear-all-fandom-filters-f9d5c3ee" id="saucepanFandomsClearBtn" class="glass-btn icon-only" title="Clear all fandom filters">
                             <i class="fa-solid fa-rotate-left"></i>
                         </button>
                     </div>
@@ -2027,21 +2027,21 @@ class SaucepanBrowseView extends BrowseView {
 
             <!-- Filters -->
             <div class="browse-more-filters" style="position: relative;">
-                <button id="saucepanFiltersBtn" class="glass-btn" title="Filter by character features">
+                <button data-cl-i18n-title="ui.filter-by-character-features-053d043c" id="saucepanFiltersBtn" class="glass-btn" title="Filter by character features">
                     <i class="fa-solid fa-sliders"></i> <span data-cl-i18n-text="ui.features">Features</span>
                 </button>
                 <div id="saucepanFiltersDropdown" class="dropdown-menu browse-features-dropdown hidden" style="width: 260px;">
-                    <div class="dropdown-section-title">Library:</div>
-                    <label class="filter-checkbox"><input type="checkbox" id="saucepanFilterHideOwned"> <i class="fa-solid fa-check"></i> Hide Owned Characters</label>
-                    <label class="filter-checkbox"><input type="checkbox" id="saucepanFilterHidePossible"> <i class="fa-solid fa-check" style="color: #f0a500;"></i> Hide Possible Matches</label>
-                    <div class="dropdown-section-title">Content:</div>
-                    <label class="filter-checkbox" title="Exclude gore, noncon, self-harm and other extreme-content tags (Saucepan's default content-warning list)"><input type="checkbox" id="saucepanHideExtreme"> <i class="fa-solid fa-triangle-exclamation" style="color: var(--cl-error-bright);"></i> Hide Extreme Content</label>
-                    <label class="filter-checkbox" title="Also list characters whose definition is locked by the creator; these can only be imported as incomplete cards"><input type="checkbox" id="saucepanShowLocked"> <i class="fa-solid fa-lock"></i> Show Locked Definitions</label>
+                    <div data-cl-i18n-text="ui.library-a357c0f3" class="dropdown-section-title">Library:</div>
+                    <label data-cl-i18n-text="ui.hide-owned-characters-116f50ea" class="filter-checkbox"><input type="checkbox" id="saucepanFilterHideOwned"> <i class="fa-solid fa-check"></i> Hide Owned Characters</label>
+                    <label data-cl-i18n-text="ui.hide-possible-matches-0a3e7870" class="filter-checkbox"><input type="checkbox" id="saucepanFilterHidePossible"> <i class="fa-solid fa-check" style="color: #f0a500;"></i> Hide Possible Matches</label>
+                    <div data-cl-i18n-text="ui.content-a9e0777d" class="dropdown-section-title">Content:</div>
+                    <label data-cl-i18n-title="ui.exclude-gore-noncon-self-harm-and-d3580135" data-cl-i18n-text="ui.hide-extreme-content-abd5db72" class="filter-checkbox" title="Exclude gore, noncon, self-harm and other extreme-content tags (Saucepan's default content-warning list)"><input type="checkbox" id="saucepanHideExtreme"> <i class="fa-solid fa-triangle-exclamation" style="color: var(--cl-error-bright);"></i> Hide Extreme Content</label>
+                    <label data-cl-i18n-title="ui.also-list-characters-whose-definition-is-bf8b7a80" data-cl-i18n-text="ui.show-locked-definitions-ba868250" class="filter-checkbox" title="Also list characters whose definition is locked by the creator; these can only be imported as incomplete cards"><input type="checkbox" id="saucepanShowLocked"> <i class="fa-solid fa-lock"></i> Show Locked Definitions</label>
                 </div>
             </div>
 
             <!-- NSFW toggle -->
-            <button id="saucepanNsfwToggle" class="glass-btn nsfw-toggle" title="Toggle NSFW content">
+            <button data-cl-i18n-title="ui.toggle-nsfw-content-37b1c187" id="saucepanNsfwToggle" class="glass-btn nsfw-toggle" title="Toggle NSFW content">
                 <i class="fa-solid fa-shield-halved"></i> <span data-cl-i18n-text="ui.sfw-only">SFW Only</span>
             </button>
 

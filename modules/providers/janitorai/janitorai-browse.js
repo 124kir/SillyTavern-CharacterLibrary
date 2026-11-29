@@ -2008,42 +2008,42 @@ class JanitoraiBrowseView extends BrowseView {
     // ── Filter Bar ──────────────────────────────────────────
 
     renderFilterBar() {
-        const sortOpt = (value, label) =>
-            `<option value="${value}" ${jaSortMode === value ? 'selected' : ''}>${label}</option>`;
+        const sortOpt = (value, labelKey) =>
+            `<option data-cl-i18n="${labelKey}" value="${value}" ${jaSortMode === value ? 'selected' : ''}>${clLocaleMarkup(labelKey, [])}</option>`;
         return `
             <!-- Mode toggle sits in the filter bar, outside both sections, so switching mode cannot hide it. -->
             <div class="chub-view-toggle">
-                <button class="chub-view-btn active" data-janitorai-view="browse" title="Browse all characters">
-                    <i class="fa-solid fa-compass"></i> <span>Browse</span>
+                <button data-cl-i18n-title="ui.browse-all-characters-463497e9" class="chub-view-btn active" data-janitorai-view="browse" title="Browse all characters">
+                    <i class="fa-solid fa-compass"></i> <span data-cl-i18n-text="ui.browse-d64fe04c">Browse</span>
                 </button>
-                <button class="chub-view-btn" data-janitorai-view="following" title="New from creators you follow (requires login)">
+                <button data-cl-i18n-title="ui.new-from-creators-you-follow-requires-ab8bdf27" class="chub-view-btn" data-janitorai-view="following" title="New from creators you follow (requires login)">
                     <i class="fa-solid fa-users"></i> <span data-cl-i18n-text="ui.following">Following</span>
                 </button>
             </div>
 
             <div class="browse-sort-container">
-                <select id="janitoraiSortSelect" class="glass-select" title="Sort order">
-                    <optgroup label="Popularity">
-                        ${sortOpt('popular', '👑 Popular')}
-                        ${sortOpt('trending', '🔥 Trending')}
-                        ${sortOpt('trending24', '🔥 Trending (24h)')}
+                <select data-cl-i18n-title="ui.sort-order-799585ae" id="janitoraiSortSelect" class="glass-select" title="Sort order">
+                    <optgroup data-cl-i18n-label="ui.popularity-00e130f5" label="Popularity">
+                        ${sortOpt('popular', "ui.popular-0bc7d9a1")}
+                        ${sortOpt('trending', "ui.trending-7874fd3b")}
+                        ${sortOpt('trending24', "ui.trending-24h-e4c6998f")}
                     </optgroup>
-                    <optgroup label="Date">
-                        ${sortOpt('latest', '🆕 Latest')}
+                    <optgroup data-cl-i18n-label="ui.date-e45e1b9d" label="Date">
+                        ${sortOpt('latest', "ui.latest-744c0d3f")}
                     </optgroup>
-                    <optgroup label="Search">
-                        ${sortOpt('relevance', '🔍 Relevance')}
+                    <optgroup data-cl-i18n-label="ui.search" label="Search">
+                        ${sortOpt('relevance', "ui.relevance-a8c3a6b0")}
                     </optgroup>
                 </select>
             </div>
 
             <div class="browse-tags-dropdown-container" style="position: relative;">
-                <button id="janitoraiTagsBtn" class="glass-btn" title="Tag filters">
+                <button data-cl-i18n-title="ui.tag-filters-1b5ae2db" id="janitoraiTagsBtn" class="glass-btn" title="Tag filters">
                     <i class="fa-solid fa-tags"></i> <span data-cl-i18n-text="ui.tags" id="janitoraiTagsBtnLabel">Tags</span>
                 </button>
                 <div id="janitoraiTagsDropdown" class="dropdown-menu browse-tags-dropdown hidden">
                     <div class="browse-tags-search-row">
-                        <input type="search" id="janitoraiTagsSearchInput" placeholder="Search tags..." autocomplete="one-time-code">
+                        <input data-cl-i18n-placeholder="ui.search-tags-cfb5bae7" type="search" id="janitoraiTagsSearchInput" placeholder="Search tags..." autocomplete="one-time-code">
                         <button data-cl-i18n-title="ui.clear-all-tag-filters" id="janitoraiTagsClearBtn" class="glass-btn icon-only" title="Clear all tag filters">
                             <i class="fa-solid fa-rotate-left"></i>
                         </button>
@@ -2053,19 +2053,19 @@ class JanitoraiBrowseView extends BrowseView {
             </div>
 
             <div class="browse-more-filters" style="position: relative;">
-                <button id="janitoraiFiltersBtn" class="glass-btn" title="Additional filters">
+                <button data-cl-i18n-title="ui.additional-filters-993bd546" id="janitoraiFiltersBtn" class="glass-btn" title="Additional filters">
                     <i class="fa-solid fa-sliders"></i> <span data-cl-i18n-text="ui.features">Features</span>
                 </button>
                 <div id="janitoraiFiltersDropdown" class="dropdown-menu browse-features-dropdown hidden" style="width: 260px;">
-                    <div class="dropdown-section-title">Library:</div>
-                    <label class="filter-checkbox"><input type="checkbox" id="janitoraiFilterHideOwned"> <i class="fa-solid fa-check"></i> Hide Owned Characters</label>
-                    <label class="filter-checkbox"><input type="checkbox" id="janitoraiFilterHidePossible"> <i class="fa-solid fa-check" style="color: #f0a500;"></i> Hide Possible Matches</label>
-                    <div class="dropdown-section-title">Definitions:</div>
-                    <label class="filter-checkbox" title="Creators who turn off proxy access make a locked definition unrecoverable by the normal extraction."><input type="checkbox" id="janitoraiFilterHideNoProxy"> <i class="fa-solid fa-lock"></i> Hide No-Proxy Characters</label>
+                    <div data-cl-i18n-text="ui.library-a357c0f3" class="dropdown-section-title">Library:</div>
+                    <label data-cl-i18n-text="ui.hide-owned-characters-116f50ea" class="filter-checkbox"><input type="checkbox" id="janitoraiFilterHideOwned"> <i class="fa-solid fa-check"></i> Hide Owned Characters</label>
+                    <label data-cl-i18n-text="ui.hide-possible-matches-0a3e7870" class="filter-checkbox"><input type="checkbox" id="janitoraiFilterHidePossible"> <i class="fa-solid fa-check" style="color: #f0a500;"></i> Hide Possible Matches</label>
+                    <div data-cl-i18n-text="ui.definitions-9bcb042c" class="dropdown-section-title">Definitions:</div>
+                    <label data-cl-i18n-title="ui.creators-who-turn-off-proxy-access-2bef3a31" data-cl-i18n-text="ui.hide-no-proxy-characters-fdde5db9" class="filter-checkbox" title="Creators who turn off proxy access make a locked definition unrecoverable by the normal extraction."><input type="checkbox" id="janitoraiFilterHideNoProxy"> <i class="fa-solid fa-lock"></i> Hide No-Proxy Characters</label>
                 </div>
             </div>
 
-            <button id="janitoraiNsfwToggle" class="glass-btn nsfw-toggle" title="Toggle NSFW content">
+            <button data-cl-i18n-title="ui.toggle-nsfw-content-37b1c187" id="janitoraiNsfwToggle" class="glass-btn nsfw-toggle" title="Toggle NSFW content">
                 <i class="fa-solid fa-shield-halved"></i> <span data-cl-i18n-text="ui.sfw-only">SFW Only</span>
             </button>
 

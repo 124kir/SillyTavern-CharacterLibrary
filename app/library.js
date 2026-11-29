@@ -24789,9 +24789,9 @@ function showBulkSummary(wasAborted = false, skippedCompleted = 0) {
     bulkSummaryOverview.innerHTML = `
         <!-- Summary header row -->
         <div class="bulk-summary-header-row">
-            <div class="bulk-summary-stat main" title="Characters processed in this scan">
+            <div data-cl-i18n-title="ui.characters-processed-in-this-scan-7eb59a6c" class="bulk-summary-stat main" title="Characters processed in this scan">
                 <span class="stat-value">${totals.characters}</span>
-                <span class="stat-label"><i class="fa-solid fa-user"></i> ${wasAborted ? 'Processed' : 'Scanned'}</span>
+                <span class="stat-label"><i class="fa-solid fa-user"></i> ${wasAborted ? (globalThis.clTranslateMarkup?.("ui.processed-524025ea", []) ?? 'Processed') : (globalThis.clTranslateMarkup?.("ui.scanned-f65c6003", []) ?? 'Scanned')}</span>
             </div>
             ${skippedCompleted > 0 ? `
             <div data-cl-i18n-title="ui.characters-skipped-because-media-was-already-3a39e245" class="bulk-summary-stat previously-done" title="Characters skipped because media was already localized in a previous run">
@@ -24813,24 +24813,24 @@ function showBulkSummary(wasAborted = false, skippedCompleted = 0) {
             <div class="bulk-summary-source embedded ${!hasEmbedded ? 'empty' : ''}">
                 <div class="source-header">
                     <i class="fa-solid fa-file-code"></i>
-                    <span>Embedded Media</span>
-                    <span class="source-hint" title="Images and media URLs found within character description, personality, first message, and other text fields">?</span>
+                    <span data-cl-i18n-text="ui.embedded-media">Embedded Media</span>
+                    <span data-cl-i18n-title="ui.images-and-media-urls-found-within-68389e95" class="source-hint" title="Images and media URLs found within character description, personality, first message, and other text fields">?</span>
                 </div>
                 <div class="source-stats">
-                    <div class="source-stat downloaded" title="New files downloaded from remote URLs embedded in character data and saved to gallery">
+                    <div data-cl-i18n-title="ui.new-files-downloaded-from-remote-urls-6d45b38d" class="source-stat downloaded" title="New files downloaded from remote URLs embedded in character data and saved to gallery">
                         <i class="fa-solid fa-download"></i>
                         <span class="value">${totals.downloaded}</span>
-                        <span class="label">Downloaded</span>
+                        <span data-cl-i18n-text="ui.downloaded-74c10348" class="label">Downloaded</span>
                     </div>
-                    <div class="source-stat skipped" title="${totals.filenameSkipped > 0 ? `${totals.skipped} files already local — ${totals.filenameSkipped} matched by filename, ${totals.skipped - totals.filenameSkipped} by content hash` : 'Files that were already present in the local gallery (matched by content hash)'}">
+                    <div class="source-stat skipped" title="${totals.filenameSkipped > 0 ? (globalThis.clTranslateMarkup?.("ui.files-already-local-matched-by-11c4b8d4", [totals.skipped, totals.filenameSkipped, totals.skipped - totals.filenameSkipped]) ?? `${totals.skipped} files already local — ${totals.filenameSkipped} matched by filename, ${totals.skipped - totals.filenameSkipped} by content hash`) : (globalThis.clTranslateMarkup?.("ui.files-that-were-already-present-43aa21c9", []) ?? 'Files that were already present in the local gallery (matched by content hash)')}">
                         <i class="fa-solid fa-check"></i>
                         <span class="value">${totals.skipped}</span>
-                        <span class="label">Already Local</span>
+                        <span data-cl-i18n-text="ui.already-local-d9201473" class="label">Already Local</span>
                     </div>
-                    <div class="source-stat errors" title="Files that failed to download due to network errors, missing files, or access restrictions">
+                    <div data-cl-i18n-title="ui.files-that-failed-to-download-due-802e04a0" class="source-stat errors" title="Files that failed to download due to network errors, missing files, or access restrictions">
                         <i class="fa-solid fa-xmark"></i>
                         <span class="value">${totals.errors}</span>
-                        <span class="label">Failed</span>
+                        <span data-cl-i18n-text="ui.failed-0e750759" class="label">Failed</span>
                     </div>
                     ${totals.renamed > 0 ? `
                     <div data-cl-i18n-title="ui.existing-gallery-files-that-were-renamed-bbb5b969" class="source-stat renamed" title="Existing gallery files that were renamed to their correct prefix format for proper hash-based lookup">
@@ -24847,24 +24847,24 @@ function showBulkSummary(wasAborted = false, skippedCompleted = 0) {
             <div class="bulk-summary-source gallery ${!hasGallery ? 'empty' : ''}">
                 <div class="source-header">
                     <i class="fa-solid fa-images"></i>
-                    <span>Provider Gallery</span>
-                    <span class="source-hint" title="Gallery images from linked providers. Downloaded from the character's public gallery page.">?</span>
+                    <span data-cl-i18n-text="ui.provider-gallery-e7358017">Provider Gallery</span>
+                    <span data-cl-i18n-title="ui.gallery-images-from-linked-providers-downloaded-bad796a5" class="source-hint" title="Gallery images from linked providers. Downloaded from the character's public gallery page.">?</span>
                 </div>
                 <div class="source-stats">
-                    <div class="source-stat downloaded" title="New gallery images downloaded and saved to the character's local gallery">
+                    <div data-cl-i18n-title="ui.new-gallery-images-downloaded-and-saved-27493e96" class="source-stat downloaded" title="New gallery images downloaded and saved to the character's local gallery">
                         <i class="fa-solid fa-download"></i>
                         <span class="value">${totals.galleryDownloaded}</span>
-                        <span class="label">Downloaded</span>
+                        <span data-cl-i18n-text="ui.downloaded-74c10348" class="label">Downloaded</span>
                     </div>
-                    <div class="source-stat skipped" title="${totals.galleryFilenameSkipped > 0 ? `${totals.gallerySkipped} gallery images already local — ${totals.galleryFilenameSkipped} matched by filename, ${totals.gallerySkipped - totals.galleryFilenameSkipped} by content hash` : 'Gallery images that were already present locally (matched by content hash)'}">
+                    <div class="source-stat skipped" title="${totals.galleryFilenameSkipped > 0 ? (globalThis.clTranslateMarkup?.("ui.gallery-images-already-local-matched-bde3eac9", [totals.gallerySkipped, totals.galleryFilenameSkipped, totals.gallerySkipped - totals.galleryFilenameSkipped]) ?? `${totals.gallerySkipped} gallery images already local — ${totals.galleryFilenameSkipped} matched by filename, ${totals.gallerySkipped - totals.galleryFilenameSkipped} by content hash`) : (globalThis.clTranslateMarkup?.("ui.gallery-images-that-were-already-301c9cd8", []) ?? 'Gallery images that were already present locally (matched by content hash)')}">
                         <i class="fa-solid fa-check"></i>
                         <span class="value">${totals.gallerySkipped}</span>
-                        <span class="label">Already Local</span>
+                        <span data-cl-i18n-text="ui.already-local-d9201473" class="label">Already Local</span>
                     </div>
-                    <div class="source-stat errors" title="Gallery images that failed to download">
+                    <div data-cl-i18n-title="ui.gallery-images-that-failed-to-download-0be65c77" class="source-stat errors" title="Gallery images that failed to download">
                         <i class="fa-solid fa-xmark"></i>
                         <span class="value">${totals.galleryErrors}</span>
-                        <span class="label">Failed</span>
+                        <span data-cl-i18n-text="ui.failed-0e750759" class="label">Failed</span>
                     </div>
                 </div>
                 ${!hasGallery ? "<div data-cl-i18n-text=\"ui.no-provider-galleries-processed-1d73e3ae\" class=\"source-empty\">No provider galleries processed</div>" : ''}
@@ -24903,20 +24903,20 @@ function showBulkSummary(wasAborted = false, skippedCompleted = 0) {
         
         <!-- Grand totals row -->
         <div class="bulk-summary-totals">
-            <div class="total-item downloaded" title="Total new files downloaded from all sources">
+            <div data-cl-i18n-title="ui.total-new-files-downloaded-from-all-be928d5e" class="total-item downloaded" title="Total new files downloaded from all sources">
                 <i class="fa-solid fa-download"></i>
                 <span class="total-value">${totalDownloaded}</span>
-                <span class="total-label">Total Downloaded</span>
+                <span data-cl-i18n-text="ui.total-downloaded-2d6f0e66" class="total-label">Total Downloaded</span>
             </div>
-            <div class="total-item skipped" title="${(totals.filenameSkipped + totals.galleryFilenameSkipped) > 0 ? `${totalSkipped} total already local, ${totals.filenameSkipped + totals.galleryFilenameSkipped} matched by filename` : 'Total files already present locally'}">
+            <div class="total-item skipped" title="${(totals.filenameSkipped + totals.galleryFilenameSkipped) > 0 ? (globalThis.clTranslateMarkup?.("ui.total-already-local-matched-by-60a90545", [totalSkipped, totals.filenameSkipped + totals.galleryFilenameSkipped]) ?? `${totalSkipped} total already local, ${totals.filenameSkipped + totals.galleryFilenameSkipped} matched by filename`) : (globalThis.clTranslateMarkup?.("ui.total-files-already-present-locally-fb2b7da3", []) ?? 'Total files already present locally')}">
                 <i class="fa-solid fa-check"></i>
                 <span class="total-value">${totalSkipped}</span>
-                <span class="total-label">Already Local</span>
+                <span data-cl-i18n-text="ui.already-local-d9201473" class="total-label">Already Local</span>
             </div>
-            <div class="total-item errors" title="Total files that failed to download">
+            <div data-cl-i18n-title="ui.total-files-that-failed-to-download-6ccc413b" class="total-item errors" title="Total files that failed to download">
                 <i class="fa-solid fa-xmark"></i>
                 <span class="total-value">${totalErrors}</span>
-                <span class="total-label">Failed</span>
+                <span data-cl-i18n-text="ui.failed-0e750759" class="total-label">Failed</span>
             </div>
         </div>
     `;

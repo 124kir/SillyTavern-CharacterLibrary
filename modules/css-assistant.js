@@ -721,8 +721,8 @@ function renderAssistantMessage(content, messageIndex) {
         <div class="css-assistant-code-wrap">
             <pre class="css-assistant-code"><code>${escapeHtml(cssBlock)}</code></pre>
             <div class="css-assistant-code-actions">
-                <button class="cl-btn cl-btn-sm cl-btn-secondary css-assistant-copy" data-msg-index="${messageIndex}" title="Copy CSS"><i class="fa-solid fa-copy"></i> Copy</button>
-                <button class="cl-btn cl-btn-sm ${addBtnVariant} css-assistant-add-snippet" data-msg-index="${messageIndex}"><i class="fa-solid fa-plus"></i> Save as new</button>
+                <button data-cl-i18n-title="ui.copy-css-c311daf9" data-cl-i18n-text="ui.copy" class="cl-btn cl-btn-sm cl-btn-secondary css-assistant-copy" data-msg-index="${messageIndex}" title="Copy CSS"><i class="fa-solid fa-copy"></i> Copy</button>
+                <button data-cl-i18n-text="ui.save-as-new-f29d12b2" class="cl-btn cl-btn-sm ${addBtnVariant} css-assistant-add-snippet" data-msg-index="${messageIndex}"><i class="fa-solid fa-plus"></i> Save as new</button>
                 ${updateBtn}
             </div>
         </div>

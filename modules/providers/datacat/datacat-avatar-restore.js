@@ -269,7 +269,7 @@ function renderReview() {
     byId('datacatRestoreFooter').innerHTML = `
         ${progressHtml('datacatRestoreApplyProgress', 'Applying...')}
         <div class="datacat-restore-actions" id="datacatRestoreActions">
-            <button id="datacatRestoreToggleAll" class="cl-btn">Select None</button>
+            <button data-cl-i18n-text="ui.select-none-762aab78" id="datacatRestoreToggleAll" class="cl-btn">Select None</button>
             <button id="datacatRestoreApplyBtn" class="cl-btn cl-btn-primary"></button>
         </div>`;
     byId('datacatRestoreApplyProgress').style.display = 'none';

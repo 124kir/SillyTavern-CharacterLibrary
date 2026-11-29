@@ -1590,23 +1590,23 @@ class ChartavernBrowseView extends BrowseView {
         return `
             <!-- Sort -->
             <div class="browse-sort-container">
-                <select id="ctSortSelect" class="glass-select" title="Sort order">
-                    <option value="most_popular" selected>🔥 Most Popular</option>
-                    <option value="trending">📈 Trending</option>
-                    <option value="newest">🆕 Newest</option>
-                    <option value="oldest">🕐 Oldest</option>
-                    <option value="most_likes">❤️ Most Liked</option>
+                <select data-cl-i18n-title="ui.sort-order-799585ae" id="ctSortSelect" class="glass-select" title="Sort order">
+                    <option data-cl-i18n-text="ui.most-popular-1eb16058" value="most_popular" selected>🔥 Most Popular</option>
+                    <option data-cl-i18n-text="ui.trending-ddff816f" value="trending">📈 Trending</option>
+                    <option data-cl-i18n-text="ui.newest-687de836" value="newest">🆕 Newest</option>
+                    <option data-cl-i18n-text="ui.oldest-0cd893d5" value="oldest">🕐 Oldest</option>
+                    <option data-cl-i18n-text="ui.most-liked-97c5689a" value="most_likes">❤️ Most Liked</option>
                 </select>
             </div>
 
             <!-- Tags & Advanced Filters -->
             <div class="browse-tags-dropdown-container" style="position: relative;">
-                <button id="ctTagsBtn" class="glass-btn" title="Tag filters and advanced options">
+                <button data-cl-i18n-title="ui.tag-filters-and-advanced-options-e01e902e" id="ctTagsBtn" class="glass-btn" title="Tag filters and advanced options">
                     <i class="fa-solid fa-tags"></i> <span data-cl-i18n-text="ui.tags" id="ctTagsBtnLabel">Tags</span>
                 </button>
                 <div id="ctTagsDropdown" class="dropdown-menu browse-tags-dropdown hidden">
                     <div class="browse-tags-search-row">
-                        <input type="search" id="ctTagsSearchInput" placeholder="Search tags..." autocomplete="one-time-code">
+                        <input data-cl-i18n-placeholder="ui.search-tags-cfb5bae7" type="search" id="ctTagsSearchInput" placeholder="Search tags..." autocomplete="one-time-code">
                         <button data-cl-i18n-title="ui.clear-all-tag-filters" id="ctTagsClearBtn" class="glass-btn icon-only" title="Clear all tag filters">
                             <i class="fa-solid fa-rotate-left"></i>
                         </button>
@@ -1615,31 +1615,31 @@ class ChartavernBrowseView extends BrowseView {
                         <div data-cl-i18n-text="ui.loading-tags" class="browse-tags-loading"><i class="fa-solid fa-spinner fa-spin"></i> Loading tags...</div>
                     </div>
                     <hr style="margin: 10px 0; border-color: var(--glass-border);">
-                    <div class="dropdown-section-title"><i class="fa-solid fa-gear"></i> Advanced Options</div>
+                    <div data-cl-i18n-text="ui.advanced-options-a51bfd9c" class="dropdown-section-title"><i class="fa-solid fa-gear"></i> Advanced Options</div>
                     <div class="browse-advanced-option">
-                        <label><i class="fa-solid fa-text-width"></i> Min Tokens</label>
+                        <label data-cl-i18n-text="ui.min-tokens-5390c431"><i class="fa-solid fa-text-width"></i> Min Tokens</label>
                         <input type="number" id="ctMinTokens" class="glass-input-small" value="0" min="0" max="100000" step="100">
                     </div>
                     <div class="browse-advanced-option">
-                        <label><i class="fa-solid fa-text-width"></i> Max Tokens</label>
-                        <input type="number" id="ctMaxTokens" class="glass-input-small" value="0" min="0" max="500000" step="1000" placeholder="No limit">
+                        <label data-cl-i18n-text="ui.max-tokens-f0b14690"><i class="fa-solid fa-text-width"></i> Max Tokens</label>
+                        <input data-cl-i18n-placeholder="ui.no-limit-2c0e8716" type="number" id="ctMaxTokens" class="glass-input-small" value="0" min="0" max="500000" step="1000" placeholder="No limit">
                     </div>
                 </div>
             </div>
 
             <!-- Feature Filters -->
             <div class="browse-more-filters" style="position: relative;">
-                <button id="ctFiltersBtn" class="glass-btn" title="Additional filters">
+                <button data-cl-i18n-title="ui.additional-filters-993bd546" id="ctFiltersBtn" class="glass-btn" title="Additional filters">
                     <i class="fa-solid fa-sliders"></i> <span data-cl-i18n-text="ui.features">Features</span>
                 </button>
                 <div id="ctFiltersDropdown" class="dropdown-menu browse-features-dropdown hidden" style="width: 240px;">
-                    <div class="dropdown-section-title">Character must have:</div>
+                    <div data-cl-i18n-text="ui.character-must-have-c6a4a030" class="dropdown-section-title">Character must have:</div>
                     <label data-cl-i18n-text="ui.lorebook" class="filter-checkbox"><input type="checkbox" id="ctFilterHasLorebook"> <i class="fa-solid fa-book"></i> Lorebook</label>
-                    <label class="filter-checkbox"><input type="checkbox" id="ctFilterIsOC"> <i class="fa-solid fa-star"></i> Original Character</label>
+                    <label data-cl-i18n-text="ui.original-character-053d7e43" class="filter-checkbox"><input type="checkbox" id="ctFilterIsOC"> <i class="fa-solid fa-star"></i> Original Character</label>
                     <hr style="margin: 8px 0; border-color: var(--glass-border);">
-                    <div class="dropdown-section-title">Library:</div>
-                    <label class="filter-checkbox"><input type="checkbox" id="ctFilterHideOwned"> <i class="fa-solid fa-check"></i> Hide Owned Characters</label>
-                    <label class="filter-checkbox"><input type="checkbox" id="ctFilterHidePossible"> <i class="fa-solid fa-check" style="color: #f0a500;"></i> Hide Possible Matches</label>
+                    <div data-cl-i18n-text="ui.library-a357c0f3" class="dropdown-section-title">Library:</div>
+                    <label data-cl-i18n-text="ui.hide-owned-characters-116f50ea" class="filter-checkbox"><input type="checkbox" id="ctFilterHideOwned"> <i class="fa-solid fa-check"></i> Hide Owned Characters</label>
+                    <label data-cl-i18n-text="ui.hide-possible-matches-0a3e7870" class="filter-checkbox"><input type="checkbox" id="ctFilterHidePossible"> <i class="fa-solid fa-check" style="color: #f0a500;"></i> Hide Possible Matches</label>
                 </div>
             </div>
 

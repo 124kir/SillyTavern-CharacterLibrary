@@ -299,35 +299,35 @@ class WyvernBrowseView extends BrowseView {
         return `
             <!-- Mode Toggle -->
             <div class="chub-view-toggle">
-                <button class="wyvern-view-btn active" data-wyvern-view="browse" title="Browse all characters">
-                    <i class="fa-solid fa-compass"></i> <span>Browse</span>
+                <button data-cl-i18n-title="ui.browse-all-characters-463497e9" class="wyvern-view-btn active" data-wyvern-view="browse" title="Browse all characters">
+                    <i class="fa-solid fa-compass"></i> <span data-cl-i18n-text="ui.browse-d64fe04c">Browse</span>
                 </button>
-                <button class="wyvern-view-btn" data-wyvern-view="following" title="New from followed authors (requires login)">
+                <button data-cl-i18n-title="ui.new-from-followed-authors-requires-login-3d517df6" class="wyvern-view-btn" data-wyvern-view="following" title="New from followed authors (requires login)">
                     <i class="fa-solid fa-users"></i> <span data-cl-i18n-text="ui.following">Following</span>
                 </button>
             </div>
 
             <!-- Sort dropdown -->
             <div class="browse-sort-container">
-                <select id="wyvernSortSelect" class="glass-select" title="Sort characters">
-                    <option value="popular" selected>🔥 Popular</option>
-                    <option value="nsfw-popular">🔞 Popular NSFW</option>
-                    <option value="recommended">⭐ Recommended</option>
-                    <option value="created_at">🆕 New</option>
-                    <option value="votes">❤️ Most Likes</option>
-                    <option value="messages">💬 Most Messages</option>
+                <select data-cl-i18n-title="ui.sort-characters-706eff46" id="wyvernSortSelect" class="glass-select" title="Sort characters">
+                    <option data-cl-i18n-text="ui.popular-048039ec" value="popular" selected>🔥 Popular</option>
+                    <option data-cl-i18n-text="ui.popular-nsfw-5c5fdf9c" value="nsfw-popular">🔞 Popular NSFW</option>
+                    <option data-cl-i18n-text="ui.recommended-d8f27e08" value="recommended">⭐ Recommended</option>
+                    <option data-cl-i18n-text="ui.new-ee3747e0" value="created_at">🆕 New</option>
+                    <option data-cl-i18n-text="ui.most-likes-3826442b" value="votes">❤️ Most Likes</option>
+                    <option data-cl-i18n-text="ui.most-messages-14f38601" value="messages">💬 Most Messages</option>
                 </select>
             </div>
 
             <!-- Tag Filter -->
             <div class="browse-tags-dropdown-container" style="position: relative;">
-                <button id="wyvernTagsBtn" class="glass-btn" title="Filter by tag">
+                <button data-cl-i18n-title="ui.filter-by-tag-f8f622a1" id="wyvernTagsBtn" class="glass-btn" title="Filter by tag">
                     <i class="fa-solid fa-tags"></i> <span data-cl-i18n-text="ui.tags" id="wyvernTagsBtnLabel">Tags</span>
                 </button>
                 <div id="wyvernTagsDropdown" class="dropdown-menu browse-tags-dropdown hidden">
                     <div class="browse-tags-search-row">
-                        <input type="search" id="wyvernTagsSearchInput" placeholder="Type a tag name..." autocomplete="one-time-code">
-                        <button id="wyvernTagsClearBtn" class="glass-btn icon-only" title="Clear tag filter">
+                        <input data-cl-i18n-placeholder="ui.type-a-tag-name-e8d10453" type="search" id="wyvernTagsSearchInput" placeholder="Type a tag name..." autocomplete="one-time-code">
+                        <button data-cl-i18n-title="ui.clear-tag-filter-b1197c3c" id="wyvernTagsClearBtn" class="glass-btn icon-only" title="Clear tag filter">
                             <i class="fa-solid fa-rotate-left"></i>
                         </button>
                     </div>
@@ -337,17 +337,17 @@ class WyvernBrowseView extends BrowseView {
 
             <!-- Feature Filters -->
             <div class="browse-more-filters" style="position: relative;">
-                <button id="wyvernFiltersBtn" class="glass-btn" title="Filter options">
+                <button data-cl-i18n-title="ui.filter-options-5444ee88" id="wyvernFiltersBtn" class="glass-btn" title="Filter options">
                     <i class="fa-solid fa-sliders"></i> <span data-cl-i18n-text="ui.features">Features</span>
                 </button>
                 <div id="wyvernFiltersDropdown" class="dropdown-menu browse-features-dropdown hidden" style="width: 240px;">
-                    <div class="dropdown-section-title">Character must have:</div>
+                    <div data-cl-i18n-text="ui.character-must-have-c6a4a030" class="dropdown-section-title">Character must have:</div>
                     <label data-cl-i18n-text="ui.lorebook" class="filter-checkbox"><input type="checkbox" id="wyvernFilterLorebook"> <i class="fa-solid fa-book"></i> Lorebook</label>
                     <label data-cl-i18n-text="ui.alt-greetings" class="filter-checkbox"><input type="checkbox" id="wyvernFilterGreetings"> <i class="fa-solid fa-comments"></i> Alt Greetings</label>
                     <hr style="margin: 8px 0; border-color: var(--glass-border);">
-                    <div class="dropdown-section-title">Library:</div>
-                    <label class="filter-checkbox"><input type="checkbox" id="wyvernFilterHideOwned"> <i class="fa-solid fa-check"></i> Hide Owned Characters</label>
-                    <label class="filter-checkbox"><input type="checkbox" id="wyvernFilterHidePossible"> <i class="fa-solid fa-check" style="color: #f0a500;"></i> Hide Possible Matches</label>
+                    <div data-cl-i18n-text="ui.library-a357c0f3" class="dropdown-section-title">Library:</div>
+                    <label data-cl-i18n-text="ui.hide-owned-characters-116f50ea" class="filter-checkbox"><input type="checkbox" id="wyvernFilterHideOwned"> <i class="fa-solid fa-check"></i> Hide Owned Characters</label>
+                    <label data-cl-i18n-text="ui.hide-possible-matches-0a3e7870" class="filter-checkbox"><input type="checkbox" id="wyvernFilterHidePossible"> <i class="fa-solid fa-check" style="color: #f0a500;"></i> Hide Possible Matches</label>
                 </div>
             </div>
 

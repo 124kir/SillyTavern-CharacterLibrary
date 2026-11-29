@@ -390,10 +390,10 @@ class ChubBrowseView extends BrowseView {
         return `
             <!-- Discovery Mode Toggle -->
             <div class="chub-view-toggle">
-                <button class="chub-view-btn active" data-chub-view="browse" title="Browse all characters">
-                    <i class="fa-solid fa-compass"></i> <span>Browse</span>
+                <button data-cl-i18n-title="ui.browse-all-characters-463497e9" class="chub-view-btn active" data-chub-view="browse" title="Browse all characters">
+                    <i class="fa-solid fa-compass"></i> <span data-cl-i18n-text="ui.browse-d64fe04c">Browse</span>
                 </button>
-                <button class="chub-view-btn" data-chub-view="timeline" title="New from followed authors (requires token)">
+                <button data-cl-i18n-title="ui.new-from-followed-authors-requires-token-20b67401" class="chub-view-btn" data-chub-view="timeline" title="New from followed authors (requires token)">
                     <i class="fa-solid fa-users"></i> <span data-cl-i18n-text="ui.following">Following</span>
                 </button>
             </div>
@@ -401,47 +401,47 @@ class ChubBrowseView extends BrowseView {
             <!-- Sort dropdown container -->
             <div class="browse-sort-container">
                 <!-- Discovery Preset (Browse mode) -->
-                <select id="chubDiscoveryPreset" class="glass-select" title="Discovery mode">
-                    <optgroup label="Popular">
-                        <option value="trending">🚀 Trending</option>
-                        <option value="popular_week" selected>🔥 Hot This Week</option>
-                        <option value="popular_month">📈 Hot This Month</option>
-                        <option value="popular_year">📅 Popular This Year</option>
-                        <option value="popular_all">👑 Most Downloaded</option>
+                <select data-cl-i18n-title="ui.discovery-mode-21458493" id="chubDiscoveryPreset" class="glass-select" title="Discovery mode">
+                    <optgroup data-cl-i18n-label="ui.popular-2a7deddb" label="Popular">
+                        <option data-cl-i18n-text="ui.trending-fb80860b" value="trending">🚀 Trending</option>
+                        <option data-cl-i18n-text="ui.hot-this-week-3a511be8" value="popular_week" selected>🔥 Hot This Week</option>
+                        <option data-cl-i18n-text="ui.hot-this-month-cf227789" value="popular_month">📈 Hot This Month</option>
+                        <option data-cl-i18n-text="ui.popular-this-year-ab36ec5d" value="popular_year">📅 Popular This Year</option>
+                        <option data-cl-i18n-text="ui.most-downloaded-5db64fc4" value="popular_all">👑 Most Downloaded</option>
                     </optgroup>
-                    <optgroup label="Quality">
-                        <option value="rated_week">⭐ Top Rated (Week)</option>
-                        <option value="rated_all">⭐ Top Rated (All Time)</option>
+                    <optgroup data-cl-i18n-label="ui.quality-06a66d8d" label="Quality">
+                        <option data-cl-i18n-text="ui.top-rated-week-7db9328e" value="rated_week">⭐ Top Rated (Week)</option>
+                        <option data-cl-i18n-text="ui.top-rated-all-time-2ec81245" value="rated_all">⭐ Top Rated (All Time)</option>
                     </optgroup>
-                    <optgroup label="Discovery">
-                        <option value="newest">🆕 Newest</option>
-                        <option value="updated">🔄 Recently Updated</option>
-                        <option value="recent_hits">🌟 Recent Hits</option>
-                        <option value="random">🎲 Random</option>
+                    <optgroup data-cl-i18n-label="ui.discovery-174f426d" label="Discovery">
+                        <option data-cl-i18n-text="ui.newest-687de836" value="newest">🆕 Newest</option>
+                        <option data-cl-i18n-text="ui.recently-updated-c4a273f0" value="updated">🔄 Recently Updated</option>
+                        <option data-cl-i18n-text="ui.recent-hits-eab80c31" value="recent_hits">🌟 Recent Hits</option>
+                        <option data-cl-i18n-text="ui.random-da4ff87f" value="random">🎲 Random</option>
                     </optgroup>
                 </select>
 
                 <!-- Timeline Sort (Following mode) -->
-                <select id="chubTimelineSortHeader" class="glass-select browse-filter-hidden" title="Sort timeline">
-                    <option value="newest">🆕 Newest Created</option>
-                    <option value="updated">🔄 Recently Updated</option>
-                    <option value="oldest">🕐 Oldest First</option>
-                    <option value="name_asc">📝 Name A-Z</option>
-                    <option value="name_desc">📝 Name Z-A</option>
-                    <option value="downloads">📥 Most Downloads</option>
-                    <option value="favorites">❤️ Most Favorites</option>
-                    <option value="rating">⭐ Top Rated</option>
+                <select data-cl-i18n-title="ui.sort-timeline-52991dba" id="chubTimelineSortHeader" class="glass-select browse-filter-hidden" title="Sort timeline">
+                    <option data-cl-i18n-text="ui.newest-created-e685009a" value="newest">🆕 Newest Created</option>
+                    <option data-cl-i18n-text="ui.recently-updated-c4a273f0" value="updated">🔄 Recently Updated</option>
+                    <option data-cl-i18n-text="ui.oldest-first-5262783a" value="oldest">🕐 Oldest First</option>
+                    <option data-cl-i18n-text="ui.name-a-z-b6a70c26" value="name_asc">📝 Name A-Z</option>
+                    <option data-cl-i18n-text="ui.name-z-a-73e66f73" value="name_desc">📝 Name Z-A</option>
+                    <option data-cl-i18n-text="ui.most-downloads-255b059e" value="downloads">📥 Most Downloads</option>
+                    <option data-cl-i18n-text="ui.most-favorites-bbe40993" value="favorites">❤️ Most Favorites</option>
+                    <option data-cl-i18n-text="ui.top-rated-2d1d11e2" value="rating">⭐ Top Rated</option>
                 </select>
             </div>
 
             <!-- Tags & Advanced Filters -->
             <div class="browse-tags-dropdown-container" style="position: relative;">
-                <button id="chubTagsBtn" class="glass-btn" title="Tag filters and advanced options">
+                <button data-cl-i18n-title="ui.tag-filters-and-advanced-options-e01e902e" id="chubTagsBtn" class="glass-btn" title="Tag filters and advanced options">
                     <i class="fa-solid fa-tags"></i> <span data-cl-i18n-text="ui.tags" id="chubTagsBtnLabel">Tags</span>
                 </button>
                 <div id="chubTagsDropdown" class="dropdown-menu browse-tags-dropdown hidden">
                     <div class="browse-tags-search-row">
-                        <input type="search" id="chubTagsSearchInput" placeholder="Search tags..." autocomplete="one-time-code">
+                        <input data-cl-i18n-placeholder="ui.search-tags-cfb5bae7" type="search" id="chubTagsSearchInput" placeholder="Search tags..." autocomplete="one-time-code">
                         <button data-cl-i18n-title="ui.clear-all-tag-filters" id="chubTagsClearBtn" class="glass-btn icon-only" title="Clear all tag filters">
                             <i class="fa-solid fa-rotate-left"></i>
                         </button>
@@ -451,24 +451,24 @@ class ChubBrowseView extends BrowseView {
                     </div>
                     <hr id="chubAdvancedDivider" style="margin: 10px 0; border-color: var(--glass-border);">
                     <div id="chubAdvancedOptions">
-                    <div class="dropdown-section-title"><i class="fa-solid fa-gear"></i> Advanced Options</div>
+                    <div data-cl-i18n-text="ui.advanced-options-a51bfd9c" class="dropdown-section-title"><i class="fa-solid fa-gear"></i> Advanced Options</div>
                     <div class="browse-advanced-option">
-                        <label><i class="fa-solid fa-arrow-down-wide-short"></i> Sort Direction</label>
+                        <label data-cl-i18n-text="ui.sort-direction-c429e43a"><i class="fa-solid fa-arrow-down-wide-short"></i> Sort Direction</label>
                         <select id="chubSortDirection" class="glass-select-small">
-                            <option value="desc" selected data-icon="fa-solid fa-arrow-down-wide-short">Descending</option>
-                            <option value="asc" data-icon="fa-solid fa-arrow-up-short-wide">Ascending</option>
+                            <option data-cl-i18n-text="ui.descending-7cf87882" value="desc" selected data-icon="fa-solid fa-arrow-down-wide-short">Descending</option>
+                            <option data-cl-i18n-text="ui.ascending-0000c7bc" value="asc" data-icon="fa-solid fa-arrow-up-short-wide">Ascending</option>
                         </select>
                     </div>
                     <div class="browse-advanced-option">
-                        <label><i class="fa-solid fa-text-width"></i> Min Tokens</label>
+                        <label data-cl-i18n-text="ui.min-tokens-5390c431"><i class="fa-solid fa-text-width"></i> Min Tokens</label>
                         <input type="number" id="chubMinTokens" class="glass-input-small" value="50" min="0" max="100000" step="100">
                     </div>
                     <div class="browse-advanced-option">
-                        <label><i class="fa-solid fa-text-width"></i> Max Tokens</label>
+                        <label data-cl-i18n-text="ui.max-tokens-f0b14690"><i class="fa-solid fa-text-width"></i> Max Tokens</label>
                         <input type="number" id="chubMaxTokens" class="glass-input-small" value="100000" min="0" max="500000" step="1000">
                     </div>
-                    <div class="browse-advanced-option" title="ChubAI's automated quality score from 0 to 100, not the user star rating. 0 disables the filter. ChubAI scores cards roughly two weeks after upload, so newer cards are always excluded while this is set, and the Trending, Hot This Week, Top Rated (Week), and Recent Hits sorts don't support it at all.">
-                        <label><i class="fa-solid fa-ranking-star"></i> Min AI Score</label>
+                    <div data-cl-i18n-title="ui.chubai-s-automated-quality-score-from-755f3817" class="browse-advanced-option" title="ChubAI's automated quality score from 0 to 100, not the user star rating. 0 disables the filter. ChubAI scores cards roughly two weeks after upload, so newer cards are always excluded while this is set, and the Trending, Hot This Week, Top Rated (Week), and Recent Hits sorts don't support it at all.">
+                        <label data-cl-i18n-text="ui.min-ai-score-9eac9d9e"><i class="fa-solid fa-ranking-star"></i> Min AI Score</label>
                         <input type="number" id="chubMinAiRating" class="glass-input-small" value="0" min="0" max="100" step="5">
                     </div>
                     </div>
@@ -477,30 +477,30 @@ class ChubBrowseView extends BrowseView {
 
             <!-- Feature Filters -->
             <div class="browse-more-filters" style="position: relative;">
-                <button id="chubFiltersBtn" class="glass-btn" title="Filter by character features">
+                <button data-cl-i18n-title="ui.filter-by-character-features-053d043c" id="chubFiltersBtn" class="glass-btn" title="Filter by character features">
                     <i class="fa-solid fa-sliders"></i> <span data-cl-i18n-text="ui.features">Features</span>
                 </button>
                 <div id="chubFiltersDropdown" class="dropdown-menu browse-features-dropdown hidden" style="width: 240px;">
-                    <div class="dropdown-section-title">Character must have:</div>
-                    <label class="filter-checkbox"><input type="checkbox" id="chubFilterImages"> <i class="fa-solid fa-images"></i> Image Gallery</label>
+                    <div data-cl-i18n-text="ui.character-must-have-c6a4a030" class="dropdown-section-title">Character must have:</div>
+                    <label data-cl-i18n-text="ui.image-gallery-90a9e238" class="filter-checkbox"><input type="checkbox" id="chubFilterImages"> <i class="fa-solid fa-images"></i> Image Gallery</label>
                     <label data-cl-i18n-text="ui.lorebook" class="filter-checkbox"><input type="checkbox" id="chubFilterLore"> <i class="fa-solid fa-book"></i> Lorebook</label>
                     <label data-cl-i18n-text="ui.alt-greetings" class="filter-checkbox"><input type="checkbox" id="chubFilterGreetings"> <i class="fa-solid fa-comments"></i> Alt Greetings</label>
-                    <label class="filter-checkbox"><input type="checkbox" id="chubFilterCustomPrompt"> <i class="fa-solid fa-terminal"></i> Custom System Prompt</label>
-                    <label class="filter-checkbox"><input type="checkbox" id="chubFilterExampleDialogues"> <i class="fa-solid fa-comment-dots"></i> Example Dialogues</label>
+                    <label data-cl-i18n-text="ui.custom-system-prompt-2d298a28" class="filter-checkbox"><input type="checkbox" id="chubFilterCustomPrompt"> <i class="fa-solid fa-terminal"></i> Custom System Prompt</label>
+                    <label data-cl-i18n-text="ui.example-dialogues-37f275ec" class="filter-checkbox"><input type="checkbox" id="chubFilterExampleDialogues"> <i class="fa-solid fa-comment-dots"></i> Example Dialogues</label>
                     <hr style="margin: 8px 0; border-color: var(--glass-border);">
-                    <label class="filter-checkbox"><input type="checkbox" id="chubExcludeForks"> <i class="fa-solid fa-code-branch"></i> Exclude Forks</label>
+                    <label data-cl-i18n-text="ui.exclude-forks-e1b53787" class="filter-checkbox"><input type="checkbox" id="chubExcludeForks"> <i class="fa-solid fa-code-branch"></i> Exclude Forks</label>
                     <hr style="margin: 8px 0; border-color: var(--glass-border);">
-                    <div class="dropdown-section-title">Personal <span style="font-size: 0.8em; opacity: 0.6;">(requires login)</span>:</div>
-                    <label class="filter-checkbox"><input type="checkbox" id="chubFilterFavorites"> <i class="fa-solid fa-heart" style="color: #e74c3c;"></i> My Favorites</label>
+                    <div data-cl-i18n-text="ui.personal-73db1de3" class="dropdown-section-title">Personal <span data-cl-i18n-text="ui.requires-login-302a7c65" style="font-size: 0.8em; opacity: 0.6;">(requires login)</span>:</div>
+                    <label data-cl-i18n-text="ui.my-favorites-cc0a6fb5" class="filter-checkbox"><input type="checkbox" id="chubFilterFavorites"> <i class="fa-solid fa-heart" style="color: #e74c3c;"></i> My Favorites</label>
                     <hr style="margin: 8px 0; border-color: var(--glass-border);">
-                    <div class="dropdown-section-title">Library:</div>
-                    <label class="filter-checkbox"><input type="checkbox" id="chubFilterHideOwned"> <i class="fa-solid fa-check"></i> Hide Owned Characters</label>
-                    <label class="filter-checkbox"><input type="checkbox" id="chubFilterHidePossible"> <i class="fa-solid fa-check" style="color: #f0a500;"></i> Hide Possible Matches</label>
+                    <div data-cl-i18n-text="ui.library-a357c0f3" class="dropdown-section-title">Library:</div>
+                    <label data-cl-i18n-text="ui.hide-owned-characters-116f50ea" class="filter-checkbox"><input type="checkbox" id="chubFilterHideOwned"> <i class="fa-solid fa-check"></i> Hide Owned Characters</label>
+                    <label data-cl-i18n-text="ui.hide-possible-matches-0a3e7870" class="filter-checkbox"><input type="checkbox" id="chubFilterHidePossible"> <i class="fa-solid fa-check" style="color: #f0a500;"></i> Hide Possible Matches</label>
                 </div>
             </div>
 
             <!-- Content Toggles -->
-            <button id="chubNsfwToggle" class="glass-btn nsfw-toggle" title="Toggle NSFW content">
+            <button data-cl-i18n-title="ui.toggle-nsfw-content-37b1c187" id="chubNsfwToggle" class="glass-btn nsfw-toggle" title="Toggle NSFW content">
                 <i class="fa-solid fa-shield-halved"></i> <span data-cl-i18n-text="ui.sfw-only">SFW Only</span>
             </button>
 
@@ -520,7 +520,7 @@ class ChubBrowseView extends BrowseView {
                 <div class="browse-search-bar">
                     <div class="browse-search-input-wrapper">
                         <i class="fa-solid fa-search"></i>
-                        <input type="search" id="chubSearchInput" placeholder="Search ChubAI characters..." autocomplete="one-time-code">
+                        <input data-cl-i18n-placeholder="ui.search-chubai-characters-358a18b4" type="search" id="chubSearchInput" placeholder="Search ChubAI characters..." autocomplete="one-time-code">
                         <button data-cl-i18n-title="ui.clear-search" id="chubClearSearchBtn" class="browse-search-clear hidden" title="Clear search">
                             <i class="fa-solid fa-xmark"></i>
                         </button>
@@ -531,8 +531,8 @@ class ChubBrowseView extends BrowseView {
                     <div class="browse-creator-search">
                         <div class="browse-creator-search-wrapper">
                             <i class="fa-solid fa-user"></i>
-                            <input type="search" id="chubCreatorSearchInput" placeholder="Search by creator..." autocomplete="one-time-code">
-                            <button id="chubCreatorSearchBtn" class="browse-search-submit" title="Search by creator">
+                            <input data-cl-i18n-placeholder="ui.search-by-creator-c471684b" type="search" id="chubCreatorSearchInput" placeholder="Search by creator..." autocomplete="one-time-code">
+                            <button data-cl-i18n-title="ui.search-by-creator-9c923379" id="chubCreatorSearchBtn" class="browse-search-submit" title="Search by creator">
                                 <i class="fa-solid fa-arrow-right"></i>
                             </button>
                         </div>
@@ -543,16 +543,16 @@ class ChubBrowseView extends BrowseView {
                 <div id="chubAuthorBanner" class="chub-author-banner hidden">
                     <div class="chub-author-banner-content">
                         <i class="fa-solid fa-user"></i>
-                        <span>Showing characters by <strong data-cl-i18n-text="smart.field.creator" id="chubAuthorBannerName">Author</strong></span>
+                        <span data-cl-i18n-text="ui.showing-characters-by-3fd1e033">Showing characters by <strong data-cl-i18n-text="smart.field.creator" id="chubAuthorBannerName">Author</strong></span>
                     </div>
                     <div class="chub-author-banner-actions">
-                        <select id="chubAuthorSortSelect" class="glass-select" title="Sort author's characters">
-                            <option value="id" selected>🆕 Newest Created</option>
-                            <option value="last_activity_at">🔄 Recently Updated</option>
-                            <option value="download_count">📥 Most Downloaded</option>
-                            <option value="star_count">⭐ Top Rated</option>
+                        <select data-cl-i18n-title="ui.sort-author-s-characters-decb81b8" id="chubAuthorSortSelect" class="glass-select" title="Sort author's characters">
+                            <option data-cl-i18n-text="ui.newest-created-e685009a" value="id" selected>🆕 Newest Created</option>
+                            <option data-cl-i18n-text="ui.recently-updated-c4a273f0" value="last_activity_at">🔄 Recently Updated</option>
+                            <option data-cl-i18n-text="ui.most-downloaded-e4d1bf9a" value="download_count">📥 Most Downloaded</option>
+                            <option data-cl-i18n-text="ui.top-rated-2d1d11e2" value="star_count">⭐ Top Rated</option>
                         </select>
-                        <button id="chubFollowAuthorBtn" class="glass-btn browse-author-follow-btn" title="Follow this author on ChubAI">
+                        <button data-cl-i18n-title="ui.follow-this-author-on-chubai-3aac4091" id="chubFollowAuthorBtn" class="glass-btn browse-author-follow-btn" title="Follow this author on ChubAI">
                             <i class="fa-solid fa-heart"></i> <span data-cl-i18n-text="ui.follow">Follow</span>
                         </button>
                         <button data-cl-i18n-title="ui.clear-author-filter" id="chubClearAuthorBtn" class="glass-btn icon-only" title="Clear author filter">
@@ -577,7 +577,7 @@ class ChubBrowseView extends BrowseView {
                 <div class="chub-timeline-header">
                     <div class="chub-timeline-header-left">
                         <h3 data-cl-i18n-text="ui.timeline"><i class="fa-solid fa-clock"></i> Timeline</h3>
-                        <p>New characters from authors you follow</p>
+                        <p data-cl-i18n-text="ui.new-characters-from-authors-you-follow-abfc4af5">New characters from authors you follow</p>
                     </div>
                     <div class="chub-timeline-header-right">
                         <button data-cl-i18n-title="ui.manage-followed-creators" data-cl-i18n-text="ui.manage" class="follow-mgr-toggle-btn glass-btn" id="chubFollowMgrToggle"

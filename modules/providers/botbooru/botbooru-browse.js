@@ -516,10 +516,10 @@ class BotbooruBrowseView extends BrowseView {
         return `
             <!-- Mode Toggle (reuses the canonical chub-view-toggle styling) -->
             <div class="chub-view-toggle">
-                <button class="chub-view-btn active" data-botbooru-view="browse" title="Browse all characters">
-                    <i class="fa-solid fa-compass"></i> <span>Browse</span>
+                <button data-cl-i18n-title="ui.browse-all-characters-463497e9" class="chub-view-btn active" data-botbooru-view="browse" title="Browse all characters">
+                    <i class="fa-solid fa-compass"></i> <span data-cl-i18n-text="ui.browse-d64fe04c">Browse</span>
                 </button>
-                <button class="chub-view-btn" data-botbooru-view="following" title="New from followed uploaders (requires login)">
+                <button data-cl-i18n-title="ui.new-from-followed-uploaders-requires-login-021c7bb6" class="chub-view-btn" data-botbooru-view="following" title="New from followed uploaders (requires login)">
                     <i class="fa-solid fa-users"></i> <span data-cl-i18n-text="ui.following">Following</span>
                 </button>
             </div>
@@ -527,59 +527,59 @@ class BotbooruBrowseView extends BrowseView {
             <!-- Sort presets -->
             <div class="browse-sort-container">
                 <select data-cl-i18n-title="ui.sort" id="botbooruSortPreset" class="glass-select" title="Sort">
-                    <optgroup label="Discovery">
-                        <option value="latest" selected>🆕 Latest</option>
-                        <option value="curated">⭐ Curated</option>
-                        <option value="random">🎲 Random</option>
+                    <optgroup data-cl-i18n-label="ui.discovery-174f426d" label="Discovery">
+                        <option data-cl-i18n-text="ui.latest-cc9acf8a" value="latest" selected>🆕 Latest</option>
+                        <option data-cl-i18n-text="ui.curated-e40721d8" value="curated">⭐ Curated</option>
+                        <option data-cl-i18n-text="ui.random-da4ff87f" value="random">🎲 Random</option>
                     </optgroup>
-                    <optgroup label="Favorites">
-                        <option value="hot_day">🔥 Hot Today</option>
-                        <option value="hot_week">🔥 Hot This Week</option>
-                        <option value="hot_month">📈 Hot This Month</option>
-                        <option value="hot_all">🏆 Most Favorited (All Time)</option>
+                    <optgroup data-cl-i18n-label="ui.favorites" label="Favorites">
+                        <option data-cl-i18n-text="ui.hot-today-3f503d68" value="hot_day">🔥 Hot Today</option>
+                        <option data-cl-i18n-text="ui.hot-this-week-3a511be8" value="hot_week">🔥 Hot This Week</option>
+                        <option data-cl-i18n-text="ui.hot-this-month-cf227789" value="hot_month">📈 Hot This Month</option>
+                        <option data-cl-i18n-text="ui.most-favorited-all-time-ec43cf39" value="hot_all">🏆 Most Favorited (All Time)</option>
                     </optgroup>
-                    <optgroup label="Views">
-                        <option value="views_day">👀 Most Viewed (Day)</option>
-                        <option value="views_week">👀 Most Viewed (Week)</option>
-                        <option value="views_month">👀 Most Viewed (Month)</option>
-                        <option value="views_all">👀 Most Viewed (All Time)</option>
+                    <optgroup data-cl-i18n-label="ui.views-de84283b" label="Views">
+                        <option data-cl-i18n-text="ui.most-viewed-day-a6833f72" value="views_day">👀 Most Viewed (Day)</option>
+                        <option data-cl-i18n-text="ui.most-viewed-week-5d4d8bd3" value="views_week">👀 Most Viewed (Week)</option>
+                        <option data-cl-i18n-text="ui.most-viewed-month-620e46b9" value="views_month">👀 Most Viewed (Month)</option>
+                        <option data-cl-i18n-text="ui.most-viewed-all-time-9139c1f8" value="views_all">👀 Most Viewed (All Time)</option>
                     </optgroup>
-                    <optgroup label="Downloads">
-                        <option value="dl_day">📥 Most Downloaded (Day)</option>
-                        <option value="dl_week">📥 Most Downloaded (Week)</option>
-                        <option value="dl_month">📥 Most Downloaded (Month)</option>
-                        <option value="dl_all">📥 Most Downloaded (All Time)</option>
+                    <optgroup data-cl-i18n-label="ui.downloads" label="Downloads">
+                        <option data-cl-i18n-text="ui.most-downloaded-day-2700cb42" value="dl_day">📥 Most Downloaded (Day)</option>
+                        <option data-cl-i18n-text="ui.most-downloaded-week-1644318d" value="dl_week">📥 Most Downloaded (Week)</option>
+                        <option data-cl-i18n-text="ui.most-downloaded-month-a0dde45e" value="dl_month">📥 Most Downloaded (Month)</option>
+                        <option data-cl-i18n-text="ui.most-downloaded-all-time-8bdf3443" value="dl_all">📥 Most Downloaded (All Time)</option>
                     </optgroup>
                 </select>
 
                 <!-- Timeline Sort (Following mode) -->
-                <select id="botbooruTimelineSortHeader" class="glass-select browse-filter-hidden" title="Sort timeline">
-                    <option value="newest">🆕 Newest</option>
-                    <option value="oldest">🕐 Oldest First</option>
-                    <option value="name_asc">📝 Name A-Z</option>
-                    <option value="name_desc">📝 Name Z-A</option>
-                    <option value="favorites">❤️ Most Favorited</option>
-                    <option value="views">👀 Most Viewed</option>
-                    <option value="downloads">📥 Most Downloaded</option>
-                    <option value="random">🎲 Random</option>
+                <select data-cl-i18n-title="ui.sort-timeline-52991dba" id="botbooruTimelineSortHeader" class="glass-select browse-filter-hidden" title="Sort timeline">
+                    <option data-cl-i18n-text="ui.newest-687de836" value="newest">🆕 Newest</option>
+                    <option data-cl-i18n-text="ui.oldest-first-5262783a" value="oldest">🕐 Oldest First</option>
+                    <option data-cl-i18n-text="ui.name-a-z-b6a70c26" value="name_asc">📝 Name A-Z</option>
+                    <option data-cl-i18n-text="ui.name-z-a-73e66f73" value="name_desc">📝 Name Z-A</option>
+                    <option data-cl-i18n-text="ui.most-favorited-11dd2be9" value="favorites">❤️ Most Favorited</option>
+                    <option data-cl-i18n-text="ui.most-viewed-ca5a1cad" value="views">👀 Most Viewed</option>
+                    <option data-cl-i18n-text="ui.most-downloaded-e4d1bf9a" value="downloads">📥 Most Downloaded</option>
+                    <option data-cl-i18n-text="ui.random-da4ff87f" value="random">🎲 Random</option>
                 </select>
 
                 <!-- Curated sub-sort (weighted-tag accounts only) -->
-                <select id="botbooruCuratedSort" class="glass-select browse-filter-hidden" title="Curated ordering (weighted tags)">
-                    <option value="recent" selected>🕐 Recent</option>
-                    <option value="score">⭐ Tag Score</option>
-                    <option value="followed">📌 Only Followed</option>
+                <select data-cl-i18n-title="ui.curated-ordering-weighted-tags-aa3e9c8f" id="botbooruCuratedSort" class="glass-select browse-filter-hidden" title="Curated ordering (weighted tags)">
+                    <option data-cl-i18n-text="ui.recent-4622ca77" value="recent" selected>🕐 Recent</option>
+                    <option data-cl-i18n-text="ui.tag-score-3b4e4680" value="score">⭐ Tag Score</option>
+                    <option data-cl-i18n-text="ui.only-followed-8f366a32" value="followed">📌 Only Followed</option>
                 </select>
             </div>
 
             <!-- Tags & Advanced Filters -->
             <div class="browse-tags-dropdown-container" style="position: relative;">
-                <button id="botbooruTagsBtn" class="glass-btn" title="Tag filters and advanced options">
+                <button data-cl-i18n-title="ui.tag-filters-and-advanced-options-e01e902e" id="botbooruTagsBtn" class="glass-btn" title="Tag filters and advanced options">
                     <i class="fa-solid fa-tags"></i> <span data-cl-i18n-text="ui.tags" id="botbooruTagsBtnLabel">Tags</span>
                 </button>
                 <div id="botbooruTagsDropdown" class="dropdown-menu browse-tags-dropdown hidden">
                     <div class="browse-tags-search-row">
-                        <input type="search" id="botbooruTagsSearchInput" placeholder="Search tags..." autocomplete="one-time-code">
+                        <input data-cl-i18n-placeholder="ui.search-tags-cfb5bae7" type="search" id="botbooruTagsSearchInput" placeholder="Search tags..." autocomplete="one-time-code">
                         <button data-cl-i18n-title="ui.clear-all-tag-filters" id="botbooruTagsClearBtn" class="glass-btn icon-only" title="Clear all tag filters">
                             <i class="fa-solid fa-rotate-left"></i>
                         </button>
@@ -588,21 +588,21 @@ class BotbooruBrowseView extends BrowseView {
                         <div data-cl-i18n-text="ui.loading-tags" class="browse-tags-loading"><i class="fa-solid fa-spinner fa-spin"></i> Loading tags...</div>
                     </div>
                     <hr style="margin: 10px 0; border-color: var(--glass-border);">
-                    <div class="dropdown-section-title"><i class="fa-solid fa-gear"></i> Advanced Options</div>
+                    <div data-cl-i18n-text="ui.advanced-options-a51bfd9c" class="dropdown-section-title"><i class="fa-solid fa-gear"></i> Advanced Options</div>
                     <div class="browse-advanced-option">
-                        <label><i class="fa-solid fa-text-width"></i> Min Tokens</label>
+                        <label data-cl-i18n-text="ui.min-tokens-5390c431"><i class="fa-solid fa-text-width"></i> Min Tokens</label>
                         <input type="number" id="botbooruMinTokens" class="glass-input-small" value="0" min="0" max="100000" step="100">
                     </div>
                     <div class="browse-advanced-option">
-                        <label title="Count lorebook text toward Min Tokens"><i class="fa-solid fa-book"></i> Count lorebook tokens</label>
+                        <label data-cl-i18n-title="ui.count-lorebook-text-toward-min-tokens-a9ab674e" data-cl-i18n-text="ui.count-lorebook-tokens-48b05bb3" title="Count lorebook text toward Min Tokens"><i class="fa-solid fa-book"></i> Count lorebook tokens</label>
                         <input type="checkbox" id="botbooruIncludeLorebookTokens">
                     </div>
                     <div class="browse-advanced-option">
-                        <label><i class="fa-solid fa-calendar-day"></i> Uploaded after</label>
+                        <label data-cl-i18n-text="ui.uploaded-after-dd1edb4d"><i class="fa-solid fa-calendar-day"></i> Uploaded after</label>
                         <input type="date" id="botbooruUploadedAfter" class="glass-input-small botbooru-date-input">
                     </div>
                     <div class="browse-advanced-option">
-                        <label><i class="fa-solid fa-calendar-day"></i> Uploaded before</label>
+                        <label data-cl-i18n-text="ui.uploaded-before-bd0fadcb"><i class="fa-solid fa-calendar-day"></i> Uploaded before</label>
                         <input type="date" id="botbooruUploadedBefore" class="glass-input-small botbooru-date-input">
                     </div>
                 </div>
@@ -610,34 +610,34 @@ class BotbooruBrowseView extends BrowseView {
 
             <!-- Feature + Library Filters -->
             <div class="browse-more-filters" style="position: relative;">
-                <button id="botbooruFiltersBtn" class="glass-btn" title="Personal and library filters">
+                <button data-cl-i18n-title="ui.personal-and-library-filters-43bd0073" id="botbooruFiltersBtn" class="glass-btn" title="Personal and library filters">
                     <i class="fa-solid fa-sliders"></i> <span data-cl-i18n-text="ui.features">Features</span>
                 </button>
                 <div id="botbooruFiltersDropdown" class="dropdown-menu browse-features-dropdown hidden" style="width: 240px;">
                     <div id="botbooruCuratedSection" class="hidden">
-                        <div class="dropdown-section-title">Curated:</div>
-                        <label class="filter-checkbox" title="New uploads only (exclude bumped/updated cards)"><input type="checkbox" id="botbooruCuratedFresh"> <i class="fa-solid fa-seedling"></i> New Uploads Only</label>
+                        <div data-cl-i18n-text="ui.curated-17c13481" class="dropdown-section-title">Curated:</div>
+                        <label data-cl-i18n-title="ui.new-uploads-only-exclude-bumped-updated-ed452111" data-cl-i18n-text="ui.new-uploads-only-9e40d2f7" class="filter-checkbox" title="New uploads only (exclude bumped/updated cards)"><input type="checkbox" id="botbooruCuratedFresh"> <i class="fa-solid fa-seedling"></i> New Uploads Only</label>
                         <hr style="margin: 8px 0; border-color: var(--glass-border);">
                     </div>
-                    <div class="dropdown-section-title">Personal <span style="font-size: 0.8em; opacity: 0.6;">(requires login)</span>:</div>
-                    <label class="filter-checkbox"><input type="checkbox" id="botbooruFilterFavorites"> <i class="fa-solid fa-heart" style="color: #e74c3c;"></i> My Favorites</label>
+                    <div data-cl-i18n-text="ui.personal-73db1de3" class="dropdown-section-title">Personal <span data-cl-i18n-text="ui.requires-login-302a7c65" style="font-size: 0.8em; opacity: 0.6;">(requires login)</span>:</div>
+                    <label data-cl-i18n-text="ui.my-favorites-cc0a6fb5" class="filter-checkbox"><input type="checkbox" id="botbooruFilterFavorites"> <i class="fa-solid fa-heart" style="color: #e74c3c;"></i> My Favorites</label>
                     <hr style="margin: 8px 0; border-color: var(--glass-border);">
-                    <div class="dropdown-section-title">Library:</div>
-                    <label class="filter-checkbox"><input type="checkbox" id="botbooruFilterHideOwned"> <i class="fa-solid fa-check"></i> Hide Owned Characters</label>
-                    <label class="filter-checkbox"><input type="checkbox" id="botbooruFilterHidePossible"> <i class="fa-solid fa-check" style="color: #f0a500;"></i> Hide Possible Matches</label>
+                    <div data-cl-i18n-text="ui.library-a357c0f3" class="dropdown-section-title">Library:</div>
+                    <label data-cl-i18n-text="ui.hide-owned-characters-116f50ea" class="filter-checkbox"><input type="checkbox" id="botbooruFilterHideOwned"> <i class="fa-solid fa-check"></i> Hide Owned Characters</label>
+                    <label data-cl-i18n-text="ui.hide-possible-matches-0a3e7870" class="filter-checkbox"><input type="checkbox" id="botbooruFilterHidePossible"> <i class="fa-solid fa-check" style="color: #f0a500;"></i> Hide Possible Matches</label>
                     <hr style="margin: 8px 0; border-color: var(--glass-border);">
-                    <div class="dropdown-section-title">Content:</div>
-                    <label class="filter-checkbox"><input type="checkbox" id="botbooruFilterHideAi"> <i class="fa-solid fa-robot"></i> Hide AI-generated</label>
+                    <div data-cl-i18n-text="ui.content-a9e0777d" class="dropdown-section-title">Content:</div>
+                    <label data-cl-i18n-text="ui.hide-ai-generated-ed51c6d0" class="filter-checkbox"><input type="checkbox" id="botbooruFilterHideAi"> <i class="fa-solid fa-robot"></i> Hide AI-generated</label>
                 </div>
             </div>
 
             <!-- Content Toggles -->
-            <button id="botbooruNsfwToggle" class="glass-btn nsfw-toggle" title="Toggle NSFW content (requires login)">
+            <button data-cl-i18n-title="ui.toggle-nsfw-content-requires-login-9f49c026" id="botbooruNsfwToggle" class="glass-btn nsfw-toggle" title="Toggle NSFW content (requires login)">
                 <i class="fa-solid fa-shield-halved"></i> <span data-cl-i18n-text="ui.sfw-only">SFW Only</span>
             </button>
 
             <!-- Auth -->
-            <button id="botbooruAuthBtn" class="glass-btn icon-only" title="Botbooru login">
+            <button data-cl-i18n-title="ui.botbooru-login-d5b2d5d3" id="botbooruAuthBtn" class="glass-btn icon-only" title="Botbooru login">
                 <i class="fa-solid fa-key"></i>
             </button>
 

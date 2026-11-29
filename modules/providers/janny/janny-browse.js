@@ -1213,42 +1213,42 @@ class JannyBrowseView extends BrowseView {
         return `
             <!-- Sort -->
             <div class="browse-sort-container">
-                <select id="jannySortSelect" class="glass-select" title="Sort order">
-                    <optgroup label="Date">
-                        <option value="newest" ${jannySortMode === 'newest' ? 'selected' : ''}>🆕 Newest</option>
-                        <option value="oldest" ${jannySortMode === 'oldest' ? 'selected' : ''}>🕐 Oldest</option>
+                <select data-cl-i18n-title="ui.sort-order-799585ae" id="jannySortSelect" class="glass-select" title="Sort order">
+                    <optgroup data-cl-i18n-label="ui.date-e45e1b9d" label="Date">
+                        <option data-cl-i18n-text="ui.newest-687de836" value="newest" ${jannySortMode === 'newest' ? 'selected' : ''}>🆕 Newest</option>
+                        <option data-cl-i18n-text="ui.oldest-0cd893d5" value="oldest" ${jannySortMode === 'oldest' ? 'selected' : ''}>🕐 Oldest</option>
                     </optgroup>
-                    <optgroup label="Tokens">
-                        <option value="tokens_desc" ${jannySortMode === 'tokens_desc' ? 'selected' : ''}>📊 Most Tokens</option>
-                        <option value="tokens_asc" ${jannySortMode === 'tokens_asc' ? 'selected' : ''}>📊 Least Tokens</option>
+                    <optgroup data-cl-i18n-label="ui.tokens-726934ea" label="Tokens">
+                        <option data-cl-i18n-text="ui.most-tokens-654c6052" value="tokens_desc" ${jannySortMode === 'tokens_desc' ? 'selected' : ''}>📊 Most Tokens</option>
+                        <option data-cl-i18n-text="ui.least-tokens-7fb71882" value="tokens_asc" ${jannySortMode === 'tokens_asc' ? 'selected' : ''}>📊 Least Tokens</option>
                     </optgroup>
-                    <optgroup label="Search">
-                        <option value="relevant" ${jannySortMode === 'relevant' ? 'selected' : ''}>🔍 Relevance</option>
+                    <optgroup data-cl-i18n-label="ui.search" label="Search">
+                        <option data-cl-i18n-text="ui.relevance-902b2ccd" value="relevant" ${jannySortMode === 'relevant' ? 'selected' : ''}>🔍 Relevance</option>
                     </optgroup>
                 </select>
             </div>
 
             <!-- Tags & Advanced Filters -->
             <div class="browse-tags-dropdown-container" style="position: relative;">
-                <button id="jannyTagsBtn" class="glass-btn" title="Tag filters and advanced options">
+                <button data-cl-i18n-title="ui.tag-filters-and-advanced-options-e01e902e" id="jannyTagsBtn" class="glass-btn" title="Tag filters and advanced options">
                     <i class="fa-solid fa-tags"></i> <span data-cl-i18n-text="ui.tags" id="jannyTagsBtnLabel">Tags</span>
                 </button>
                 <div id="jannyTagsDropdown" class="dropdown-menu browse-tags-dropdown hidden">
                     <div class="browse-tags-search-row">
-                        <input type="search" id="jannyTagsSearchInput" placeholder="Search tags..." autocomplete="one-time-code">
+                        <input data-cl-i18n-placeholder="ui.search-tags-cfb5bae7" type="search" id="jannyTagsSearchInput" placeholder="Search tags..." autocomplete="one-time-code">
                         <button data-cl-i18n-title="ui.clear-all-tag-filters" id="jannyTagsClearBtn" class="glass-btn icon-only" title="Clear all tag filters">
                             <i class="fa-solid fa-rotate-left"></i>
                         </button>
                     </div>
                     <div class="browse-tags-list" id="jannyTagsList"></div>
                     <hr style="margin: 10px 0; border-color: var(--glass-border);">
-                    <div class="dropdown-section-title"><i class="fa-solid fa-gear"></i> Advanced Options</div>
+                    <div data-cl-i18n-text="ui.advanced-options-a51bfd9c" class="dropdown-section-title"><i class="fa-solid fa-gear"></i> Advanced Options</div>
                     <div class="browse-advanced-option">
-                        <label><i class="fa-solid fa-text-width"></i> Min Tokens</label>
+                        <label data-cl-i18n-text="ui.min-tokens-5390c431"><i class="fa-solid fa-text-width"></i> Min Tokens</label>
                         <input type="number" id="jannyMinTokens" class="glass-input-small" value="${jannyMinTokens}" min="0" max="100000" step="100">
                     </div>
                     <div class="browse-advanced-option">
-                        <label><i class="fa-solid fa-text-width"></i> Max Tokens</label>
+                        <label data-cl-i18n-text="ui.max-tokens-f0b14690"><i class="fa-solid fa-text-width"></i> Max Tokens</label>
                         <input type="number" id="jannyMaxTokens" class="glass-input-small" value="${jannyMaxTokens}" min="0" max="500000" step="1000">
                     </div>
                 </div>
@@ -1256,21 +1256,21 @@ class JannyBrowseView extends BrowseView {
 
             <!-- Feature Filters -->
             <div class="browse-more-filters" style="position: relative;">
-                <button id="jannyFiltersBtn" class="glass-btn" title="Additional filters">
+                <button data-cl-i18n-title="ui.additional-filters-993bd546" id="jannyFiltersBtn" class="glass-btn" title="Additional filters">
                     <i class="fa-solid fa-sliders"></i> <span data-cl-i18n-text="ui.features">Features</span>
                 </button>
                 <div id="jannyFiltersDropdown" class="dropdown-menu browse-features-dropdown hidden" style="width: 240px;">
-                    <div class="dropdown-section-title">Content:</div>
-                    <label class="filter-checkbox"><input type="checkbox" id="jannyFilterLowQuality"> <i class="fa-solid fa-filter-circle-xmark"></i> Show Low-Quality</label>
+                    <div data-cl-i18n-text="ui.content-a9e0777d" class="dropdown-section-title">Content:</div>
+                    <label data-cl-i18n-text="ui.show-low-quality-c591aca0" class="filter-checkbox"><input type="checkbox" id="jannyFilterLowQuality"> <i class="fa-solid fa-filter-circle-xmark"></i> Show Low-Quality</label>
                     <hr style="margin: 8px 0; border-color: var(--glass-border);">
-                    <div class="dropdown-section-title">Library:</div>
-                    <label class="filter-checkbox"><input type="checkbox" id="jannyFilterHideOwned"> <i class="fa-solid fa-check"></i> Hide Owned Characters</label>
-                    <label class="filter-checkbox"><input type="checkbox" id="jannyFilterHidePossible"> <i class="fa-solid fa-check" style="color: #f0a500;"></i> Hide Possible Matches</label>
+                    <div data-cl-i18n-text="ui.library-a357c0f3" class="dropdown-section-title">Library:</div>
+                    <label data-cl-i18n-text="ui.hide-owned-characters-116f50ea" class="filter-checkbox"><input type="checkbox" id="jannyFilterHideOwned"> <i class="fa-solid fa-check"></i> Hide Owned Characters</label>
+                    <label data-cl-i18n-text="ui.hide-possible-matches-0a3e7870" class="filter-checkbox"><input type="checkbox" id="jannyFilterHidePossible"> <i class="fa-solid fa-check" style="color: #f0a500;"></i> Hide Possible Matches</label>
                 </div>
             </div>
 
             <!-- NSFW toggle -->
-            <button id="jannyNsfwToggle" class="glass-btn nsfw-toggle" title="Toggle NSFW content">
+            <button data-cl-i18n-title="ui.toggle-nsfw-content-37b1c187" id="jannyNsfwToggle" class="glass-btn nsfw-toggle" title="Toggle NSFW content">
                 <i class="fa-solid fa-shield-halved"></i> <span data-cl-i18n-text="ui.sfw-only">SFW Only</span>
             </button>
 

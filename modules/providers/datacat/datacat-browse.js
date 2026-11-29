@@ -1051,7 +1051,7 @@ function isKnownSortMode(mode) {
 
 function buildSortOptionsHtml(selected) {
     let html = `<option data-cl-i18n-text="ui.recent-d3096230" value="recent" ${selected === 'recent' ? 'selected' : ''}>🆕 Recent</option>`;
-    html += '<optgroup label="Last 24 Hours">';
+    html += "<optgroup data-cl-i18n-label=\"ui.last-24-hours-2f577776\" label=\"Last 24 Hours\">";
     for (const o of FRESH_SORT_LABELS) {
         const val = `${o.value}_24h`;
         html += `<option value="${val}" ${val === selected ? 'selected' : ''}>${o.label}</option>`;
@@ -2410,8 +2410,8 @@ async function fetchAndPopulateDetails(hit, token) {
                     <i class="fa-solid fa-wand-magic-sparkles datacat-modal-extract-icon"></i>
                 </div>
                 <p class="datacat-modal-extract-message">${escapeHtml(message)}</p>
-                <p class="datacat-modal-extract-hint">Use DataCat's extraction service to retrieve this character's full definition from ${cfg.label}.</p>
-                <button class="action-btn primary datacat-modal-extract-btn" data-extract-id="${escapeHtml(String(charId))}" data-extract-source="${source}">
+                <p class="datacat-modal-extract-hint">${clLocaleMarkup("ui.use-datacat-s-extraction-service-to-8bf58145", [(cfg.label)])}</p>
+                <button data-cl-i18n-text="ui.extract-character" class="action-btn primary datacat-modal-extract-btn" data-extract-id="${escapeHtml(String(charId))}" data-extract-source="${source}">
                     <i class="fa-solid fa-cloud-arrow-down"></i> Extract Character
                 </button>
             </div>
@@ -3640,36 +3640,36 @@ const datacatBrowseView = new (class DatacatBrowseView extends BrowseView {
         return `
             <!-- Mode Toggle -->
             <div class="chub-view-toggle">
-                <button class="datacat-view-btn active" data-datacat-view="browse" title="Browse all characters">
-                    <i class="fa-solid fa-compass"></i> <span>Browse</span>
+                <button data-cl-i18n-title="ui.browse-all-characters-463497e9" class="datacat-view-btn active" data-datacat-view="browse" title="Browse all characters">
+                    <i class="fa-solid fa-compass"></i> <span data-cl-i18n-text="ui.browse-d64fe04c">Browse</span>
                 </button>
-                <button class="datacat-view-btn" data-datacat-view="following" title="Characters from creators you follow">
+                <button data-cl-i18n-title="ui.characters-from-creators-you-follow-d0490663" class="datacat-view-btn" data-datacat-view="following" title="Characters from creators you follow">
                     <i class="fa-solid fa-users"></i> <span data-cl-i18n-text="ui.following">Following</span>
                 </button>
             </div>
 
             <!-- Sort -->
             <div id="datacatSortContainer" class="browse-sort-container">
-                <select id="datacatSortSelect" class="glass-select" title="Sort order">
+                <select data-cl-i18n-title="ui.sort-order-799585ae" id="datacatSortSelect" class="glass-select" title="Sort order">
                     ${buildSortOptionsHtml(datacatSortMode)}
                 </select>
-                <select id="datacatFollowingSortSelect" class="glass-select hidden" title="Sort following timeline">
-                    <option value="newest" selected>🆕 Newest Created</option>
-                    <option value="oldest">🕐 Oldest First</option>
-                    <option value="name_asc">📝 Name A-Z</option>
-                    <option value="name_desc">📝 Name Z-A</option>
-                    <option value="chat_count">💬 Most Messages</option>
+                <select data-cl-i18n-title="ui.sort-following-timeline-6fc12aa9" id="datacatFollowingSortSelect" class="glass-select hidden" title="Sort following timeline">
+                    <option data-cl-i18n-text="ui.newest-created-e685009a" value="newest" selected>🆕 Newest Created</option>
+                    <option data-cl-i18n-text="ui.oldest-first-5262783a" value="oldest">🕐 Oldest First</option>
+                    <option data-cl-i18n-text="ui.name-a-z-b6a70c26" value="name_asc">📝 Name A-Z</option>
+                    <option data-cl-i18n-text="ui.name-z-a-73e66f73" value="name_desc">📝 Name Z-A</option>
+                    <option data-cl-i18n-text="ui.most-messages-14f38601" value="chat_count">💬 Most Messages</option>
                 </select>
             </div>
 
             <!-- Tags -->
             <div class="browse-tags-dropdown-container" style="position: relative;">
-                <button id="datacatTagsBtn" class="glass-btn" title="Tag filters">
+                <button data-cl-i18n-title="ui.tag-filters-1b5ae2db" id="datacatTagsBtn" class="glass-btn" title="Tag filters">
                     <i class="fa-solid fa-tags"></i> <span data-cl-i18n-text="ui.tags" id="datacatTagsBtnLabel">Tags</span>
                 </button>
                 <div id="datacatTagsDropdown" class="dropdown-menu browse-tags-dropdown hidden">
                     <div class="browse-tags-search-row">
-                        <input type="search" id="datacatTagsSearchInput" placeholder="Search tags..." autocomplete="one-time-code">
+                        <input data-cl-i18n-placeholder="ui.search-tags-cfb5bae7" type="search" id="datacatTagsSearchInput" placeholder="Search tags..." autocomplete="one-time-code">
                         <button data-cl-i18n-title="ui.clear-all-tag-filters" id="datacatTagsClearBtn" class="glass-btn icon-only" title="Clear all tag filters">
                             <i class="fa-solid fa-rotate-left"></i>
                         </button>
@@ -3680,23 +3680,23 @@ const datacatBrowseView = new (class DatacatBrowseView extends BrowseView {
 
             <!-- Filters -->
             <div class="browse-more-filters" style="position: relative;">
-                <button id="datacatFiltersBtn" class="glass-btn" title="Filter by character features">
+                <button data-cl-i18n-title="ui.filter-by-character-features-053d043c" id="datacatFiltersBtn" class="glass-btn" title="Filter by character features">
                     <i class="fa-solid fa-sliders"></i> <span data-cl-i18n-text="ui.features">Features</span>
                 </button>
                 <div id="datacatFiltersDropdown" class="dropdown-menu browse-features-dropdown hidden" style="width: 240px;">
-                    <div class="dropdown-section-title">Library:</div>
-                    <label class="filter-checkbox"><input type="checkbox" id="datacatFilterHideOwned"> <i class="fa-solid fa-check"></i> Hide Owned Characters</label>
-                    <label class="filter-checkbox"><input type="checkbox" id="datacatFilterHidePossible"> <i class="fa-solid fa-check" style="color: #f0a500;"></i> Hide Possible Matches</label>
+                    <div data-cl-i18n-text="ui.library-a357c0f3" class="dropdown-section-title">Library:</div>
+                    <label data-cl-i18n-text="ui.hide-owned-characters-116f50ea" class="filter-checkbox"><input type="checkbox" id="datacatFilterHideOwned"> <i class="fa-solid fa-check"></i> Hide Owned Characters</label>
+                    <label data-cl-i18n-text="ui.hide-possible-matches-0a3e7870" class="filter-checkbox"><input type="checkbox" id="datacatFilterHidePossible"> <i class="fa-solid fa-check" style="color: #f0a500;"></i> Hide Possible Matches</label>
                     <div id="datacatFilterSourceSection">
-                        <div class="dropdown-section-title">Source:</div>
-                        <label class="filter-checkbox"><input type="checkbox" id="datacatFilterHideJanitor"> <i class="fa-solid fa-cat"></i> Hide JanitorAI</label>
-                        <label class="filter-checkbox"><input type="checkbox" id="datacatFilterHideSaucepan"> <i class="fa-solid fa-bowl-food"></i> Hide Saucepan</label>
+                        <div data-cl-i18n-text="ui.source-75479284" class="dropdown-section-title">Source:</div>
+                        <label data-cl-i18n-text="ui.hide-janitorai-c3abdabd" class="filter-checkbox"><input type="checkbox" id="datacatFilterHideJanitor"> <i class="fa-solid fa-cat"></i> Hide JanitorAI</label>
+                        <label data-cl-i18n-text="ui.hide-saucepan-6af0b8d6" class="filter-checkbox"><input type="checkbox" id="datacatFilterHideSaucepan"> <i class="fa-solid fa-bowl-food"></i> Hide Saucepan</label>
                     </div>
                 </div>
             </div>
 
             <!-- NSFW toggle -->
-            <button id="datacatNsfwToggle" class="glass-btn nsfw-toggle" title="Toggle NSFW content">
+            <button data-cl-i18n-title="ui.toggle-nsfw-content-37b1c187" id="datacatNsfwToggle" class="glass-btn nsfw-toggle" title="Toggle NSFW content">
                 <i class="fa-solid fa-shield-halved"></i> <span data-cl-i18n-text="ui.sfw-only">SFW Only</span>
             </button>
 
@@ -3716,7 +3716,7 @@ const datacatBrowseView = new (class DatacatBrowseView extends BrowseView {
                 <div class="browse-search-bar">
                     <div class="browse-search-input-wrapper">
                         <i class="fa-solid fa-search"></i>
-                        <input type="search" id="datacatSearchInput" placeholder="Paste a DataCat or JanitorAI character URL..." autocomplete="one-time-code">
+                        <input data-cl-i18n-placeholder="ui.paste-a-datacat-or-janitorai-character-614a389d" type="search" id="datacatSearchInput" placeholder="Paste a DataCat or JanitorAI character URL..." autocomplete="one-time-code">
                         <button data-cl-i18n-title="ui.clear-search" id="datacatClearSearchBtn" class="browse-search-clear hidden" title="Clear search">
                             <i class="fa-solid fa-xmark"></i>
                         </button>
@@ -3727,8 +3727,8 @@ const datacatBrowseView = new (class DatacatBrowseView extends BrowseView {
                     <div class="browse-creator-search">
                         <div class="browse-creator-search-wrapper">
                             <i class="fa-solid fa-user"></i>
-                            <input type="search" id="datacatCreatorSearchInput" placeholder="Creator name or URL..." autocomplete="one-time-code">
-                            <button id="datacatCreatorSearchBtn" class="browse-search-submit" title="Search by creator">
+                            <input data-cl-i18n-placeholder="ui.creator-name-or-url-b6723c82" type="search" id="datacatCreatorSearchInput" placeholder="Creator name or URL..." autocomplete="one-time-code">
+                            <button data-cl-i18n-title="ui.search-by-creator-9c923379" id="datacatCreatorSearchBtn" class="browse-search-submit" title="Search by creator">
                                 <i class="fa-solid fa-arrow-right"></i>
                             </button>
                         </div>
@@ -3739,13 +3739,13 @@ const datacatBrowseView = new (class DatacatBrowseView extends BrowseView {
                 <div id="datacatCreatorBanner" class="browse-author-banner hidden">
                     <div class="browse-author-banner-content">
                         <i class="fa-solid fa-cat"></i>
-                        <span>Browsing characters by <strong data-cl-i18n-text="ui.creator" id="datacatCreatorBannerName">Creator</strong></span>
+                        <span data-cl-i18n-text="ui.browsing-characters-by-47f9e743">Browsing characters by <strong data-cl-i18n-text="ui.creator" id="datacatCreatorBannerName">Creator</strong></span>
                     </div>
                     <div class="browse-author-banner-actions">
                         <select data-cl-i18n-title="ui.sort-creator-s-characters" id="datacatCreatorSortSelect" class="glass-select" title="Sort creator's characters">
                             ${CREATOR_SORT_OPTIONS.map(o => `<option value="${o.value}">${o.label}</option>`).join('')}
                         </select>
-                        <button id="datacatFollowCreatorBtn" class="glass-btn" title="Follow this creator" style="display: none;">
+                        <button data-cl-i18n-title="ui.follow-this-creator-2ab623c0" id="datacatFollowCreatorBtn" class="glass-btn" title="Follow this creator" style="display: none;">
                             <i class="fa-regular fa-heart"></i> <span data-cl-i18n-text="ui.follow">Follow</span>
                         </button>
                         <button data-cl-i18n-title="ui.clear-creator-filter" id="datacatClearCreatorBtn" class="glass-btn icon-only" title="Clear creator filter">
@@ -3770,7 +3770,7 @@ const datacatBrowseView = new (class DatacatBrowseView extends BrowseView {
                 <div class="chub-timeline-header">
                     <div class="chub-timeline-header-left">
                         <h3 data-cl-i18n-text="ui.timeline"><i class="fa-solid fa-clock"></i> Timeline</h3>
-                        <p>New characters from creators you follow</p>
+                        <p data-cl-i18n-text="ui.new-characters-from-creators-you-follow-1707bdab">New characters from creators you follow</p>
                     </div>
                     <div class="chub-timeline-header-right">
                         <button data-cl-i18n-title="ui.manage-followed-creators" data-cl-i18n-text="ui.manage" class="follow-mgr-toggle-btn glass-btn" id="datacatFollowMgrToggle"
