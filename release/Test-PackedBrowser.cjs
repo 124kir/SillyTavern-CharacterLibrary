@@ -86,6 +86,7 @@ async function checkLibrary(width, language) {
         await page.locator('#gallerySettingsModal').evaluate(modal => modal.classList.remove('visible'));
     }
     if (width === 1440 && !rollback) {
+        await page.locator('#clContextMenu').waitFor({ ...wait, state: 'attached' });
         await page.locator('.char-card[data-avatar]').first().click({ ...wait, button: 'right' });
         const action = page.locator('#clContextMenu.visible [data-action="Open Character"]');
         await action.waitFor(wait);
