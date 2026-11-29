@@ -10,7 +10,6 @@
 const JANNY_SEARCH_URL = 'https://search.jannyai.com/multi-search';
 export const JANNY_IMAGE_BASE = 'https://image.jannyai.com/bot-avatars/';
 export const JANNY_SITE_BASE = 'https://jannyai.com';
-const JANNY_FALLBACK_TOKEN = '88a6463b66e04fb07ba87ee3db06af337f492ce511d93df6e2d2968cb2ff2b30';
 
 // Tag ID → name mapping (JannyAI uses numeric IDs internally)
 export const TAG_MAP = {
@@ -37,7 +36,6 @@ let _tokenFetchPromise = null;
 
 /**
  * Fetch the MeiliSearch API key from JannyAI's client config JS bundle.
- * Falls back to a known hardcoded key if scraping fails.
  * Token is cached across calls (shared between provider and browse view).
  */
 async function getSearchToken() {
@@ -78,10 +76,11 @@ async function getSearchToken() {
             }
 
             throw new Error('Could not extract MeiliSearch token');
-        } catch (e) {
-            console.warn('[JannyAPI] Token fetch failed, using fallback:', e.message);
-            _cachedToken = JANNY_FALLBACK_TOKEN;
-            return _cachedToken;
+        } catch (error) {
+            throw Object.assign(new Error('Search setup is unavailable. JannyAI must provide an accessible search configuration.'), {
+                status: error.status,
+                retryAfter: error.retryAfter,
+            });
         } finally {
             _tokenFetchPromise = null;
         }

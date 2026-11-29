@@ -390,7 +390,7 @@ async function loadCharacters(append = false) {
                 error: err,
                 message: `Search failed: ${err.message}`,
                 flags: { nsfw: jannyNsfwEnabled },
-                retry: () => loadCharacters(false),
+                retry: [401, 403].includes(err.status) ? undefined : () => loadCharacters(false),
             });
         }
     } finally {
