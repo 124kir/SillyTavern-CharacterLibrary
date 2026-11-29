@@ -2619,7 +2619,7 @@ function createBotbooruCard(post) {
     const tooltip = escapeHtml(post.tagline || post.creator_notes_excerpt || '');
 
     return `
-        <div class="${cardClass}" data-post-id="${escapeHtml(id)}" ${tooltip ? `title="${tooltip}"` : ''}>
+        <div class="${cardClass}" data-post-id="${escapeHtml(id)}" data-bookmark-author="${escapeHtml(String(creatorName || post.uploader_name || ''))}" ${tooltip ? `title="${tooltip}"` : ''}>
             <div class="browse-card-image">
                 <img data-src="${escapeHtml(avatarUrl)}" src="${IMG_PLACEHOLDER}" alt="${escapeHtml(name)}" decoding="async" fetchpriority="low">
                 ${isNsfl ? '<span class="browse-nsfw-badge botbooru-nsfl-badge">NSFL</span>' : isNsfw ? '<span class="browse-nsfw-badge">NSFW</span>' : ''}
@@ -2752,6 +2752,7 @@ async function openBotbooruCharPreview(post) {
     bbSelectedDetail = null;
 
     const modal = document.getElementById('botbooruCharModal');
+    window.clAttachBookmarkPreview?.(modal, { provider:'botbooru', id:post.id, name:post.character_name || post.name, author:post.uploader_name });
     CoreAPI.resetBrowseSectionCollapseState(modal);
 
     const avatarImg = document.getElementById('botbooruCharAvatar');

@@ -1,5 +1,21 @@
 # SillyTavern Character Library
 
+## Smart Collections — 7.4
+
+Open **More Options → My Library**. Use playlists for manual collections and create dynamic collections from card fields or a compatible Filter Preset; choose whether all or any rules match. Card tags and connected-host local ST tags are separate. Pin and order collections, select the screen at startup, and open the last in-session Quality results without rescanning. Text length is unavailable for slim records, and past Quality results can become stale.
+
+**Saved for Later** works with SpicyChat, CharacterTavern and Botbooru. Save from the catalog or preview, then search/filter the local list and explicitly open a provider preview to import. Opening the list does not contact catalogs. Only minimal public display metadata is saved.
+
+Writing new collections and bookmarks requires the bundled **cl-helper 1.12.4** for profile-scoped atomic conflict protection. Without it, the lists can be read but changes fail safely. Updating the extension does not update an installed plugin; update the plugin and restart ST separately when authorized. Conflict protection assumes one server process and does not cover external direct overwrites. See [acceptance](SMART_COLLECTIONS_REPORT.en.md).
+
+## Smart Collections — 7.4 (русский)
+
+Откройте **More Options → My Library**. Ручные коллекции используют плейлисты; динамические можно настроить по полям карточек или загрузить совместимый Filter Preset, выбрав AND либо OR. Авторские и локальные теги ST разделены; локальные доступны при подключённом хосте. Коллекции можно закреплять и упорядочивать, а My Library — выбрать стартовым экраном. Предыдущие результаты Quality открываются без сканирования и могут устареть. Для неполных карточек точная длина текста недоступна.
+
+**Saved for Later** поддерживает SpicyChat, CharacterTavern и Botbooru: закладки из каталога и предпросмотра, локальный поиск и фильтр по источнику, явный переход к предпросмотру импорта. Сам список не обращается к каталогам и хранит минимум публичных метаданных.
+
+Для записи новых коллекций и закладок необходим комплектный **cl-helper 1.12.4**, который защищает файлы профиля от конфликтующих записей. Без него данные доступны для чтения, но изменения безопасно отклоняются. Обновление расширения не обновляет установленный плагин; его замену и перезапуск ST выполняют отдельно после согласования. Защита рассчитана на один серверный процесс и не покрывает прямую внешнюю перезапись файлов. См. [отчёт](SMART_COLLECTIONS_REPORT.ru.md).
+
 <!-- 124kir-fork-overview-v1 -->
 > [!IMPORTANT]
 > **Unofficial community fork.** This version is maintained independently from the original extension. See [the upstream project](https://github.com/Sillyanonymous/SillyTavern-CharacterLibrary).

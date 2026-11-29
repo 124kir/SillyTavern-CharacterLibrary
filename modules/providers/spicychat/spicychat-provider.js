@@ -474,6 +474,7 @@ class SpicyChatBrowseView extends BrowseView {
         const token = ++this.detailToken;
         const modal = document.getElementById('spicyCharModal');
         if (!modal) return;
+        window.clAttachBookmarkPreview?.(modal, { provider:'spicychat', id:hit.id, name:hit.name, author:hit.creator });
         const set = (id, text) => {
             const node = document.getElementById(id);
             if (node) node.textContent = text || '';

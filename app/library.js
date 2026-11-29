@@ -5763,7 +5763,7 @@ function activateOnlineProvider(requestedId) {
     }
 
     lastOnlineProviderId = targetId;
-    registry.activateProvider(targetId, container, filterContent);
+    return registry.activateProvider(targetId, container, filterContent);
 }
 
 /**
@@ -5881,6 +5881,9 @@ function switchView(view) {
         show('onlineView');
         requestAnimationFrame(() => activateOnlineProvider());
     }
+
+    const collectionChip = document.getElementById('activeCollectionFilter');
+    if (collectionChip) collectionChip.style.display = view === 'characters' ? '' : 'none';
 
     // Fire registered callbacks for this view
     const callbacks = viewEnterCallbacks[view];
@@ -8431,6 +8434,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         try { await applyFilterPreset(defaultPresetUid, { silent: true }); }
         catch (e) { console.warn('[DefaultFilterPreset] Failed to apply:', e); }
     }
+    window.clLibraryReady = true;
+    window.dispatchEvent(new Event('cl-library-ready'));
 });
 
 function resetFiltersAndSearch() {
@@ -9502,6 +9507,7 @@ function updateTagLogicRowVisibility() {
 // The jump promises the manager's carrier count, so every other AND-ing constraint clears.
 function filterLibraryByTag(tag) {
     if (!tag) return;
+    if (activeCollectionFilter) setCollectionFilter(null);
     if ((getCurrentView() || 'characters') !== 'characters') {
         switchView('characters');
     }
@@ -14509,8 +14515,8 @@ async function toggleCharacterFavorite(char) {
 
         showToast(newFavStatus ? 'Added to favorites!' : 'Removed from favorites', 'success');
 
-        // If showing favorites only and just unfavorited, refresh grid
-        if (showFavoritesOnly && !newFavStatus) {
+        // Refresh when the visible favorites or active collection membership may have changed.
+        if ((showFavoritesOnly && !newFavStatus) || activeCollectionFilter) {
             performSearch();
         }
     } catch (e) {
@@ -16734,6 +16740,35 @@ function getAdvFilterRulesForChats() {
     return chatAdvFilterRules;
 }
 
+// The collection predicate is an additional, removable constraint on the existing grid.
+let activeCollectionFilter = null;
+let activeCollectionId = null;
+function setCollectionFilter(predicate, name = '', id = null) {
+    if (predicate !== null && typeof predicate !== 'function') throw new TypeError('Invalid collection filter');
+    activeCollectionFilter = predicate;
+    activeCollectionId = predicate ? id : null;
+    const chip = document.getElementById('activeCollectionFilter');
+    if (chip) {
+        chip.classList.toggle('hidden', !predicate);
+        chip.textContent = predicate ? 'Collection: ' + name + ' ×' : '';
+    }
+    if (currentView === 'characters') performSearch();
+}
+function openCollectionFilter(predicate, name, id = null) {
+    resetFiltersAndSearch();
+    showFavoritesOnly = false;
+    const favorite = document.getElementById('searchFavoritesOnly');
+    if (favorite) favorite.checked = false;
+    document.getElementById('searchSettingsBtn')?.classList.remove('active');
+    activePlaylistFilter = null;
+    updatePlaylistFilterLabel();
+    charAdvFilterRules = [];
+    updateAdvFilterIndicator();
+    rerenderAdvFilterRows();
+    setCollectionFilter(predicate, name, id);
+    if (currentView !== 'characters') switchView('characters');
+}
+
 // Search and Filter Functionality (Global so it can be called from view switching)
 function performSearch() {
     updateMobileFilterIndicator();
@@ -16817,6 +16852,7 @@ function performSearch() {
     const excludedTagSet = new Set(excludedTags);
 
     const filtered = allCharacters.filter(c => {
+        if (activeCollectionFilter && !activeCollectionFilter(c)) return false;
         
         // Prefix filters: each is an AND constraint
         
@@ -17107,6 +17143,7 @@ function setupNotificationsCenter() {
 
 // Event Listeners
 function setupEventListeners() {
+    document.getElementById('activeCollectionFilter')?.addEventListener('click', () => setCollectionFilter(null));
     setupNotificationsCenter();
 
     // View Toggle Buttons (Characters / Chats / Online)
@@ -29706,6 +29743,21 @@ window.filterListWithInlineCreate = filterListWithInlineCreate;
 window.sanitizeTaglineHtml = sanitizeTaglineHtml;
 
 // Character Data
+window.getCollectionFilterPresets = async () => { const data = await loadFilterPresets(); return data.char.filter(p => p && typeof p.name === 'string' && Array.isArray(p.rules)).map(p => ({ uid:p.uid, name:p.name, rules:p.rules.map(r => ({ field:r?.field, operator:r?.operator, value:r?.value })) })); };
+window.evaluateCollectionRule = (character, rule) => {
+    if (rule.field !== 'textLength') return evaluateAdvFilterRule(character, rule);
+    // Slim summaries do not promise complete text; never guess or fetch PNGs here.
+    if (character._slim) return false;
+    const data = character.data || character;
+    const length = ['description', 'personality', 'scenario', 'first_mes', 'mes_example', 'creator_notes']
+        .reduce((sum, field) => { const value = data[field] ?? character[field]; return sum + (typeof value === 'string' ? value.length : 0); }, 0);
+    return evalNumberOp(length, rule.operator, rule.value);
+};
+window.openCollectionFilter = openCollectionFilter;
+window.setCollectionFilter = setCollectionFilter;
+window.getActiveCollectionId = () => activeCollectionId;
+window.openPlaylistCollection = uid => { openCollectionFilter(null, ''); setPlaylistFilter(uid); };
+window.clearCollectionFilter = () => setCollectionFilter(null);
 window.getAllCharacters = function() { return allCharacters; };
 window.getCurrentCharacters = function() { return currentCharacters; };
 window.getActiveChar = function() { return activeChar; };
@@ -29755,6 +29807,17 @@ window.showImportSummaryModal = showImportSummaryModal;
 window.queueImportMediaJobs = queueImportMediaJobs;
 
 // View Management
+window.openSavedImport = async item => {
+    if (currentView !== 'online') switchView('online');
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    await activateOnlineProvider(item.provider);
+    const provider = window.ProviderRegistry?.getProvider(item.provider);
+    if (!provider?.openPreview) throw new Error('Provider preview is unavailable');
+    const hit = item.provider === 'spicychat' ? { id:item.id, name:item.name, creator:item.author, tags:[], avatar:'', title:'', url:item.url }
+        : item.provider === 'chartavern' ? { path:item.id, name:item.name, author:item.author }
+        : { id:item.id, character_name:item.name, uploader_name:item.author, tags:[] };
+    return provider.openPreview(hit);
+};
 window.switchView = switchView;
 window.getCurrentView = getCurrentView;
 window.onViewEnter = onViewEnter;

@@ -43,6 +43,9 @@ function setup() {
 }
 function close() { insightEpoch++; controller?.abort(); modal?.classList.remove('visible'); }
 export function openModal() { setup(); modal.classList.add('visible'); byId('lqClose').focus(); }
+// A session result is available without starting a new scan; it may become stale after edits.
+window.libraryQualityHasResults = () => hasScan;
+window.openLibraryQualityResults = openModal;
 function status(message) { byId('lqMessage').textContent = message; }
 function paged(list) {
     const total = Math.max(1, Math.ceil(list.length / PAGE_SIZE)); page = Math.min(page, total - 1);

@@ -310,6 +310,14 @@ async function initModuleSystem() {
     }
 
     try {
+        const myLibrary = await import('./my-library.js');
+        myLibrary.init();
+        window.openMyLibrary = myLibrary.openMyLibrary;
+    } catch (err) {
+        console.warn('[ModuleLoader] Could not load My Library:', err);
+    }
+
+    try {
         loadModuleCSS('./media-download-queue.css');
         const mediaQueueModule = await import('./media-download-queue.js');
         ModuleLoader.register('media-download-queue', mediaQueueModule.default);

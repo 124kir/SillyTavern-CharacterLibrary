@@ -1,0 +1,22 @@
+const {start,base,app,context,launch,seed,assert}=require('./stand74.cjs');
+let stop,browser;
+(async()=>{
+ stop=await start();browser=await launch();const {context:c}=await context(browser);const avatar=await seed(c,'Host Tag Synthetic');
+ const csrf=await (await c.request.get(base+'/csrf-token')).json();const page=await c.newPage();
+ await page.route(base+'/synthetic-parent',route=>route.fulfill({status:200,contentType:'text/html',body:'<!doctype html><title>Synthetic host</title>'}));
+ await page.goto(base+'/synthetic-parent');
+ await page.evaluate(({avatar,src})=>{window.syntheticTagContext={tags:[{id:'fixture-tag',name:'Host Exclusive'}],tagMap:{[avatar]:['fixture-tag']}};window.SillyTavern={getContext:()=>window.syntheticTagContext};const frame=document.createElement('iframe');frame.id='library-frame';frame.style='width:1400px;height:900px';frame.src=src;document.body.append(frame)},{avatar,src:app+'?csrf='+encodeURIComponent(csrf.token)});
+ const frame=await (await page.locator('#library-frame').elementHandle()).contentFrame();
+ await frame.waitForFunction(()=>window.clLibraryReady && window.openMyLibrary && window.getAllCharacters().length===1,null,{timeout:30000});
+ const before=await page.evaluate(()=>JSON.stringify(window.syntheticTagContext));const forbidden=[];
+ page.on('request',r=>{if(r.frame()!==frame)return;const u=new URL(r.url());if(u.origin!==base||/^\/api\/(settings|chats|characters\/(all|get|chats))/.test(u.pathname))forbidden.push(u.pathname)});
+ await frame.evaluate(()=>window.openMyLibrary());await frame.locator('[data-action=create]').click();
+ await frame.locator('[data-role=name]').fill('Host tags');await frame.locator('[data-rule=field]').selectOption('localTags');
+ await frame.locator('[data-rule=value]').fill('Host Exclusive');await frame.getByText(/1 matching cards/).waitFor();
+ await frame.locator('[data-rule=field]').selectOption('tags');await frame.locator('[data-rule=value]').fill('Host Exclusive');await frame.getByText(/0 matching cards/).waitFor();
+ await frame.locator('[data-rule=field]').selectOption('localTags');await frame.locator('[data-rule=value]').fill('Host Exclusive');
+ await frame.locator('[data-action=save]').click();await frame.getByText('Host tags',{exact:true}).waitFor();
+ await frame.locator('[data-action=open-dynamic]').click();await frame.waitForFunction(()=>window.getCurrentCharacters().length===1);
+ assert.equal(await page.evaluate(()=>JSON.stringify(window.syntheticTagContext)),before);assert.deepEqual(forbidden,[]);
+ console.log('PASS host tag context read-only; card tags stay distinct; no monitored requests');await c.close();
+})().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{if(browser)await browser.close();if(stop)await stop()});

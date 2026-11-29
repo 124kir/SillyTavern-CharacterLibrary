@@ -4413,6 +4413,34 @@ async function recoverLockedDefinition(page, token, detail, report = () => {}, c
 
 
 export async function init(router) {
+    // A synchronous compare-and-swap prevents separate browser instances from
+    // silently overwriting each other's profile-scoped 7.4 changes.
+    router.post('/library-storage-cas', async (req, res) => {
+        const { name, expected, data } = req.body || {};
+        if (!['_cl_smart_collections.json', '_cl_saved_for_later.json'].includes(name) ||
+            !(expected === null || typeof expected === 'string') || typeof data !== 'string' ||
+            data.length > 2_000_000 || (typeof expected === 'string' && expected.length > 2_000_000)) {
+            return res.status(400).json({ ok:false, error:'invalid request' });
+        }
+        const dir = req.user?.directories?.files;
+        if (!dir) return res.status(403).json({ ok:false, error:'profile unavailable' });
+        let writeFileAtomic;
+        try { ({ default:writeFileAtomic } = await import('write-file-atomic')); }
+        catch { return res.status(503).json({ ok:false, error:'atomic storage unavailable' }); }
+        try {
+            const parsed = JSON.parse(data);
+            const key = name === '_cl_smart_collections.json' ? 'collections' : 'bookmarks';
+            if (parsed?.version !== 1 || !Array.isArray(parsed[key])) return res.status(400).json({ ok:false, error:'invalid data' });
+            const target = join(dir, name);
+            let previous = null;
+            try { previous = readFileSync(target, 'utf8'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+            if (previous !== expected) return res.status(409).json({ ok:false, error:'conflict' });
+            writeFileAtomic.sync(target, data, { encoding:'utf8' });
+            return res.json({ ok:true });
+        } catch {
+            return res.status(500).json({ ok:false, error:'storage unavailable' });
+        }
+    });
     router.get('/health', (req, res) => {
         const auth = req.headers.authorization;
         res.json({

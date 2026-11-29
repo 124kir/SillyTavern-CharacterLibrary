@@ -237,6 +237,7 @@
                         <button id="creatorBtn" class="dropdown-item">
                             <i class="fa-solid fa-plus-circle"></i> Create Character
                         </button>
+                        <button id="myLibraryBtn" class="dropdown-item"><i class="fa-solid fa-layer-group"></i> My Library</button>
                         <button id="libraryQualityBtn" class="dropdown-item">
                             <i class="fa-solid fa-heart-pulse"></i> Library Quality &amp; Insights
                         </button>
@@ -329,6 +330,7 @@
                 <div class="loading-subtitle">Loading your collection</div>
             </div>
             
+            <button type="button" id="activeCollectionFilter" class="glass-btn hidden" title="Clear collection filter"></button>
             <div id="characterGrid" class="character-grid">
                 <!-- Cards will be injected here -->
             </div>
@@ -3631,8 +3633,8 @@ https://jannyai.com/characters/uuid_slug
     <div id="toastContainer" class="toast-container"></div>
 
     <!-- Scripts -->
-    <script src="library.js?v=202"></script>
-    <script type="module" src="../modules/module-loader.js?v=52"></script>
+    <script src="library.js?v=203"></script>
+    <script type="module" src="../modules/module-loader.js?v=53"></script>
     <script src="library-mobile.js?v=27"></script>
 </body>
 </html>

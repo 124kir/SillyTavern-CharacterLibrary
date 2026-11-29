@@ -405,6 +405,7 @@ function openPreviewModal(hit) {
 
     const modal = document.getElementById('ctCharModal');
     if (!modal) return;
+    window.clAttachBookmarkPreview?.(modal, { provider:'chartavern', id:hit.path, name:hit.name, author:hit.author });
     CoreAPI.resetBrowseSectionCollapseState(modal);
 
     const name = hit.name || 'Unknown';
