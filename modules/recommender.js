@@ -4,7 +4,7 @@
 import * as CoreAPI from './core-api.js';
 import { indexLibraryForRecommendations } from './recommendation-metadata.js';
 import { randomSample, sampleForQuery } from './recommendation-ranking.js';
-import { connectionForReview, estimateInputTokens, reviewRequest } from './recommendation-review.js';
+import { connectionForReview, customReviewSelection, estimateInputTokens, reviewRequest } from './recommendation-review.js';
 // Canonical XSS-safe rich-text config (shared, never redefined) for rendering the chat's LLM output.
 import { BROWSE_PURIFY_CONFIG } from './providers/provider-utils.js';
 
@@ -1275,10 +1275,7 @@ function updateCustomConnectionStatus() {
 
 function getReviewedConnection(temperature) {
     return connectionForReview({
-        mode: getOpt('apiMode'),
-        url: getOpt('customApiUrl'),
-        apiKey: getOpt('customApiKey'),
-        model: getOpt('customModel'),
+        ...(getOpt('apiMode') === 'custom' && customReviewSelection()),
         profile: structuredClone(getSelectedProfile()),
         activeSource, activeModel, activePreset: structuredClone(activePreset), temperature,
     });

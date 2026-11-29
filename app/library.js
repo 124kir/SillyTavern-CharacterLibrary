@@ -938,7 +938,7 @@ async function callLLM(messages, opts = {}) {
         profile = null, activeSource = '', activeModel = '', activePreset = null,
         temperature = 0.7, maxTokens = 4000, signal,
         returnRawOnNonJson = false, checkFinishReason = false, stripSurrogates = false,
-        onRaw, debugTag = 'LLM', extraUnreachableHint = '', resolvedProxy, rejectRedirects = false,
+        onRaw, debugTag = 'LLM', extraUnreachableHint = '', resolvedProxy, rejectRedirects = false, allowEndpointFallback = true,
     } = opts;
 
     const source = profile?.api || activeSource;
@@ -977,7 +977,7 @@ async function callLLM(messages, opts = {}) {
 
     const cancelled = () => { const e = new Error('Generation cancelled.'); e.isCancelled = true; return e; };
 
-    for (const endpoint of LLM_GENERATE_ENDPOINTS) {
+    for (const endpoint of allowEndpointFallback ? LLM_GENERATE_ENDPOINTS : LLM_GENERATE_ENDPOINTS.slice(0, 1)) {
         let response;
         try {
             response = await apiRequest(endpoint, 'POST', body, { signal, ...(rejectRedirects && { redirect: 'error' }) });

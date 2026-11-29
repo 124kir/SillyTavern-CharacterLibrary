@@ -1,9 +1,10 @@
 # SillyTavern Character Library
 
-This independently maintained fork adds local discovery, public catalog compatibility, library organization and card diagnostics. **7.7.0 adds Smart Import & Linking** on the synthetic SillyTavern 1.19.1 stand. [7.7 report](SMART_IMPORT_REPORT.en.md) · [7.6 report](PERSONALIZED_DISCOVERY_REPORT.en.md) · [RC1 report](RELEASE_CANDIDATE_REPORT.en.md)
+This independently maintained fork adds local discovery, public catalog compatibility, library organization and card diagnostics. **7.8.0 adds AI Character Finder** on the synthetic SillyTavern 1.19.1 stand. [7.8 report](AI_CHARACTER_FINDER_REPORT.en.md) · [7.7 report](SMART_IMPORT_REPORT.en.md) · [7.6 report](PERSONALIZED_DISCOVERY_REPORT.en.md) · [RC1 report](RELEASE_CANDIDATE_REPORT.en.md)
 
 ## English
 
+- **AI Character Finder.** Open **Online → Universal Discovery → AI Character Finder**. Describe a character in Russian or English, choose a model and search depth, and review the data-sharing request. Edit the plan before sending queries to SpicyChat, CharacterTavern and Botbooru. Results include public evidence and library actions. Finder supports direct OpenAI/OpenRouter profiles and the existing Card Recommender Custom API. [Acceptance and limits](AI_CHARACTER_FINDER_REPORT.en.md)
 - **Discover for You.** Open it from More Options or My Library. Find local cards by query, tag, author or example. Edit recommendations and feedback in the current browser and optionally use favorites.
 - **Card Recommender.** Choose Random, lexical relevance or Hybrid. Review the recipient, model, fields and prompt before sending to the configured AI endpoint. Use Universal Discovery's Search control to submit a public query to the selected catalogs.
 - **Universal Discovery.** Open **Online → Universal Discovery** or use **More Options**. Submit a public query to SpicyChat, CharacterTavern and Botbooru. Catalog groups page and retry independently. Local filters, exact and possible matches, bookmarks, provider previews and read-only comparison help review results before import. Public Botbooru search is SFW. SpicyChat is experimental and defaults to off.
@@ -18,6 +19,7 @@ Testing used synthetic data and catalog fixtures. Physical devices, other host v
 
 ## Русский
 
+- **AI Character Finder.** Откройте **Online → Universal Discovery → AI Character Finder**. Опишите персонажа по-русски или по-английски, выберите модель и глубину и проверьте условия передачи данных. Перед запросом в SpicyChat, CharacterTavern и Botbooru можно изменить план. Выдача показывает публичные подтверждения и действия с карточками. Доступны прямые профили OpenAI/OpenRouter и существующий Custom API Card Recommender. [Приёмка и ограничения](AI_CHARACTER_FINDER_REPORT.ru.md)
 - **Discover for You.** Откройте раздел из More Options или My Library. Ищите по запросу, тегам, авторам или карточке-ориентиру. Предпочтения и обратная связь сохраняются в браузере. Избранное подключается отдельно.
 - **Card Recommender.** Доступны случайная, лексическая и гибридная выборки. Перед отправкой видны модель, получатель, поля и текст запроса. Публичный запрос отправляется только по Search в Universal Discovery. [Отчёт 7.6](PERSONALIZED_DISCOVERY_REPORT.ru.md)
 - **Universal Discovery.** Откройте **Online → Universal Discovery** или **More Options**. Поиск по SpicyChat, CharacterTavern и Botbooru запускается по запросу. У каталогов независимые страницы и повторы. Просматривайте локальные совпадения, сохраняйте закладки и сравнивайте публичные поля перед импортом. Анонимная выдача Botbooru ограничена безопасным контентом. Экспериментальный SpicyChat по умолчанию выключен.

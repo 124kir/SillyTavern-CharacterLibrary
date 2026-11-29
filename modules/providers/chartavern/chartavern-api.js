@@ -167,15 +167,16 @@ function ctHelperAvailable(apiRequest) {
  * @param {Function} [apiRequest] - CoreAPI.apiRequest (required for proxied requests)
  * @returns {Promise<Response>}
  */
-async function ctFetch(url, apiRequest, { signal, publicOnly = false } = {}) {
+async function ctFetch(url, apiRequest, { signal, publicOnly = false, request } = {}) {
     if (publicOnly) {
-        if (await supportsDiscoveryProxy(apiRequest, signal)) {
-            const path = url.slice(CT_SITE_BASE.length);
-            return apiRequest(`${CL_HELPER_CT_BASE}/ct-proxy${path}`, 'GET', null, {
-                signal, headers: { 'X-CL-CT-Public': '1' },
-            });
-        }
-        return fetch(url, { signal, credentials: 'omit', redirect: 'error' });
+        const useHelper = await supportsDiscoveryProxy(apiRequest, signal);
+        signal?.throwIfAborted();
+        const send = () => useHelper
+            ? apiRequest(`${CL_HELPER_CT_BASE}/ct-proxy${url.slice(CT_SITE_BASE.length)}`, 'GET', null, {
+                signal, headers: { 'X-CL-CT-Public': '1' }, ...(request && { redirect:'error' }),
+            })
+            : fetch(url, { signal, credentials:'omit', redirect:'error', ...(request && { referrerPolicy:'no-referrer' }) });
+        return request ? request('Search page', send) : send();
     }
     // /ct-proxy is preferred even with NO session, not just for the cookie: ST's /proxy/ forwards
     // the browser's Accept-Encoding (modern Chrome/Firefox advertise zstd), CT's edge then answers
@@ -243,7 +244,7 @@ export async function searchCards(opts = {}, apiRequest) {
     const {
         query = '', sort = 'most_popular', page = 1,
         tags = '', excludeTags = '', minimumTokens, maximumTokens,
-        hasLorebook, isOC, nsfw = true, signal, publicOnly,
+        hasLorebook, isOC, nsfw = true, signal, publicOnly, request,
     } = opts;
     const params = new URLSearchParams();
     params.set('query', query);
@@ -262,7 +263,7 @@ export async function searchCards(opts = {}, apiRequest) {
     params.set('x-sveltekit-invalidated', '001');
 
     const url = CT_SITE_BASE + '/search/cards/__data.json?' + params;
-    const resp = await ctFetch(url, apiRequest, { signal, publicOnly });
+    const resp = await ctFetch(url, apiRequest, { signal, publicOnly, request });
     const result = decodeCtSvelteKitSearch(await readJsonClassified(resp));
     const hits = result.hits.map(hit => ({
         ...hit,
@@ -378,11 +379,16 @@ function decodeCtCardPngV2(buffer) {
 }
 
 /** Downloads complete card data from the canonical PNG and adapts it for the UI. */
-export async function fetchCharacterDetail(author, slug, _apiRequest, { signal } = {}) {
+export async function fetchCharacterDetail(author, slug, _apiRequest, { signal, transport = fetchWithProxy } = {}) {
     const path = author + '/' + slug;
     const url = getCardPngUrl(path);
-    const response = await fetchWithProxy(url, { signal });
-    if (!response.ok) throw new Error('Card PNG download failed: HTTP ' + response.status);
+    const response = await transport(url, { signal });
+    if (!response.ok) {
+        const error = new Error('Card PNG download failed: HTTP ' + response.status);
+        error.status = response.status;
+        error.retryAfter = response.headers.get('retry-after');
+        throw error;
+    }
     const contentType = response.headers.get('content-type') || '';
     if (contentType && !contentType.toLowerCase().includes('image/png') &&
         !contentType.toLowerCase().includes('application/octet-stream')) {

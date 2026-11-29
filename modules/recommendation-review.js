@@ -33,15 +33,16 @@ function reviewDialog() {
     dialog.setAttribute('aria-labelledby', 'recommenderReviewTitle');
     dialog.innerHTML = `
         <form method="dialog">
-            <h2 id="recommenderReviewTitle">Review AI request</h2>
+            <h2 id="recommenderReviewTitle" data-review="title" tabindex="-1">Review AI request</h2>
             <dl><dt>Connection</dt><dd data-review="connection"></dd>
                 <dt>Model</dt><dd data-review="model"></dd>
                 <dt>Recipient</dt><dd data-review="recipient"></dd>
+                <dt>Search request</dt><dd data-review="request"></dd>
                 <dt>Cards</dt><dd data-review="count"></dd>
                 <dt>Data categories</dt><dd data-review="fields"></dd>
                 <dt>Estimated input</dt><dd data-review="tokens"></dd></dl>
             <p data-review="note"></p>
-            <details><summary>View prompt and card data</summary><pre data-review="payload" tabindex="0"></pre></details>
+            <details><summary data-review="summary">View prompt and card data</summary><pre data-review="payload" tabindex="0"></pre></details>
             <div><button class="action-btn secondary" value="cancel" autofocus>Cancel</button>
             <button class="action-btn primary" value="send">Send AI request</button></div>
         </form>`;
@@ -50,14 +51,22 @@ function reviewDialog() {
     return dialog;
 }
 
-export async function reviewRequest({ connection, batches, count, fields, note = '', reduceEstimate = 0 }, signal) {
+export async function reviewRequest({ connection, batches, count, fields, note = '', reduceEstimate = 0, title, summary, request }, signal) {
     signal?.throwIfAborted();
     const modal = reviewDialog();
+    if (modal.open) throw new Error('Another AI request is being reviewed.');
     const set = (key, value) => { modal.querySelector('[data-review="' + key + '"]').textContent = value; };
+    set('title', title || 'Review AI request');
+    set('summary', summary || 'View prompt and card data');
+    for (const [key, value] of [['count', count], ['request', request]]) {
+        const field = modal.querySelector('[data-review="' + key + '"]');
+        field.hidden = field.previousElementSibling.hidden = value == null;
+    }
+    set('request', request || '');
     set('connection', connection.label);
     set('model', connection.model || 'Provider default / unavailable');
     set('recipient', connection.recipient);
-    set('count', count.toLocaleString());
+    set('count', count?.toLocaleString() ?? '');
     set('fields', fields.join(', '));
     set('tokens', '~' + estimateInputTokens(batches).toLocaleString() + ' tokens' +
         (reduceEstimate ? ' + up to roughly ' + reduceEstimate.toLocaleString() + ' for final ranking' : ''));
@@ -77,7 +86,20 @@ export async function reviewRequest({ connection, batches, count, fields, note =
         }, { once: true });
         signal?.addEventListener('abort', stop, { once: true });
         modal.showModal();
+        if (request) {
+            modal.querySelector('[data-review="title"]').focus({ preventScroll:true });
+            modal.scrollTop = 0;
+        }
     });
+}
+
+export function customReviewSelection({ includeKey = true } = {}) {
+    return {
+        mode:'custom',
+        url:CoreAPI.getSetting('recommender_customApiUrl') || '',
+        model:CoreAPI.getSetting('recommender_customModel') || '',
+        apiKey:includeKey ? CoreAPI.getSetting('recommender_customApiKey') || '' : '',
+    };
 }
 
 export async function connectionForReview(selection) {
@@ -85,9 +107,9 @@ export async function connectionForReview(selection) {
         const url = checkedCustomUrl(selection.url);
         return {
             label: 'Custom API', model: selection.model, recipient: publicOrigin(url),
-            send: (messages, signal) => CoreAPI.callCustomLLM(messages, {
+            send: (messages, signal, maxTokens = 2000) => CoreAPI.callCustomLLM(messages, {
                 url, model: selection.model, apiKey: selection.apiKey, temperature: selection.temperature,
-                maxTokens: 2000, signal, rejectRedirects: true,
+                maxTokens, signal, rejectRedirects: true,
             }),
         };
     }
@@ -95,17 +117,21 @@ export async function connectionForReview(selection) {
     const source = profile?.api || activeSource;
     if (!source) throw new Error('Select a Chat Completion connection in SillyTavern.');
     const proxy = await CoreAPI.resolveProxyForProfile(profile);
+    if (selection.finder && proxy?.url) throw new Error('Choose a direct SillyTavern connection without a reverse proxy.');
     const proxyOrigin = publicOrigin(proxy?.url);
     const endpointOrigin = publicOrigin(profile?.['api-url'] || activePreset?.custom_url);
     const recipient = proxyOrigin ? 'SillyTavern → ' + proxyOrigin + ' (reverse proxy)'
         : source === 'custom' && endpointOrigin ? 'SillyTavern → ' + endpointOrigin
+        : selection.finder && source === 'openai' ? 'SillyTavern → https://api.openai.com'
+        : selection.finder && source === 'openrouter' ? 'SillyTavern → https://openrouter.ai (routes to model providers)'
         : 'SillyTavern → ' + source + ' (upstream address unavailable)';
     return {
         label: 'SillyTavern · ' + source,
         model: profile?.model || activeModel, recipient,
-        send: (messages, signal) => CoreAPI.callLLM(messages, {
+        send: (messages, signal, maxTokens = 4000) => CoreAPI.callLLM(messages, {
             profile, activeSource, activeModel, activePreset,
-            resolvedProxy: proxy ?? {}, temperature: selection.temperature, maxTokens: 4000, signal, rejectRedirects: true,
+            resolvedProxy: proxy ?? {}, temperature: selection.temperature, maxTokens, signal, rejectRedirects: true,
+            ...(selection.finder && { allowEndpointFallback:false }),
         }),
     };
 }

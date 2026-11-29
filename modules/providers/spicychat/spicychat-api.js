@@ -146,7 +146,7 @@ const detailCache = new Map();
 const GUEST_ID = (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
     ? crypto.randomUUID() : null;
 
-export async function fetchSpicyDetail(id, { refresh = false, signal } = {}) {
+export async function fetchSpicyDetail(id, { refresh = false, signal, transport = fetchWithProxy, identifyGuest = true } = {}) {
     const safeId = String(id || '').trim();
     if (!/^[a-z0-9_-]{4,128}$/i.test(safeId)) throw new Error('Invalid SpicyChat character ID');
     signal?.throwIfAborted();
@@ -159,11 +159,11 @@ export async function fetchSpicyDetail(id, { refresh = false, signal } = {}) {
         Accept: 'application/json',
         'Cache-Control': 'no-transform',
     } };
-    if (GUEST_ID) options.headers['X-Guest-UserId'] = GUEST_ID;
+    if (identifyGuest && GUEST_ID) options.headers['X-Guest-UserId'] = GUEST_ID;
     // Cache only a successful public response. Failed requests remain retryable.
     const promise = (async () => {
-        const response = await fetchWithProxy(SPICY_DETAIL_BASE + encodeURIComponent(safeId), options);
-        if (!response.ok) throw new Error('SpicyChat character detail HTTP ' + response.status);
+        const response = await transport(SPICY_DETAIL_BASE + encodeURIComponent(safeId), options);
+        assertSearchResponse(response);
         const payload = await response.json();
         const raw = payload?.character && typeof payload.character === 'object' ? payload.character : payload;
         if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('SpicyChat detail has an invalid format');

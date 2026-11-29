@@ -5,6 +5,12 @@ import { searchCards, fetchCharacterDetail, CT_SORT_OPTIONS, getCtCharName, pars
 import { fetchBotbooruPosts, fetchBotbooruPost, getBotbooruWriterTag, getBotbooruPreviewUrl, botbooruPublicCardFields } from './botbooru/botbooru-api.js';
 
 const size = 24;
+
+const anonymousFetch = (url, options) => fetch(url, {
+    ...options, credentials:'omit', redirect:'error', referrerPolicy:'no-referrer',
+});
+const publicDetailTransport = request => request && ((url, options) =>
+    request('Public details', () => anonymousFetch(url, options)));
 const own = (value, key) => Object.hasOwn(value, key);
 const text = (object, ...keys) => {
     for (const key of keys) if (typeof object[key] === 'string' && object[key].trim()) return object[key];
@@ -28,16 +34,20 @@ const sources = {
         tagsHelp: 'matches any listed tag',
         globalMature: true,
         publicFilter: true,
-        async search({ query, options, page, signal }, api) {
+        async search({ query, options, page, signal, request }, api) {
             const useHelper = await supportsDiscoveryProxy(api.apiRequest, signal);
-            const transport = (url, request) => {
-                if (!useHelper) return fetch(url, { ...request, credentials: 'omit', redirect: 'error' });
+            const transport = (url, init) => {
                 const target = new URL(url);
-                const endpoint = target.hostname === 'prod.nd-api.com' ? 'config' : 'search' + target.pathname;
-                const key = request.headers['X-TYPESENSE-API-KEY'];
-                return api.apiRequest(`${CL_HELPER_PLUGIN_BASE}/spicy-public/${endpoint}${target.search}`, 'GET', null, {
-                    signal, headers: key ? { 'X-CL-Spicy-Search-Key': key } : {},
-                });
+                const config = target.hostname === 'prod.nd-api.com';
+                const endpoint = config ? 'config' : 'search' + target.pathname;
+                const key = init.headers['X-TYPESENSE-API-KEY'];
+                const send = () => useHelper
+                    ? api.apiRequest(`${CL_HELPER_PLUGIN_BASE}/spicy-public/${endpoint}${target.search}`, 'GET', null, {
+                        signal, headers:key ? { 'X-CL-Spicy-Search-Key':key } : {},
+                        ...(request && { redirect:'error' }),
+                    })
+                    : anonymousFetch(url, init);
+                return request ? request(config ? 'Public search configuration' : 'Search page', send) : send();
             };
             const result = await searchSpicyCharacters({
                 query, page, signal, transport, perPage: size, nsfw: options.mature, sort: options.sort,
@@ -52,8 +62,8 @@ const sources = {
                 hasMore: page < 100 && page * result.perPage < result.found,
             };
         },
-        async details(item, signal) {
-            const raw = await fetchSpicyDetail(item.id, { signal });
+        async details(item, signal, _api, request) {
+            const raw = await fetchSpicyDetail(item.id, { signal, transport:publicDetailTransport(request), identifyGuest:!request });
             const detail = parseSpicyDetail(raw, item.raw);
             const published = detail.definitionVisible;
             return {
@@ -79,9 +89,9 @@ const sources = {
         options: { excludeTags: 'Exclude tags (comma separated)', minimumTokens: 'Minimum tokens', hasLorebook: 'Has lorebook', isOC: 'Original characters' },
         tagsHelp: 'uses CharacterTavern tag matching',
         globalMature: true,
-        async search({ query, options, page, signal }, api) {
+        async search({ query, options, page, signal, request }, api) {
             const result = await searchCards({
-                query, page, signal, publicOnly: true, sort: options.sort, nsfw: options.mature,
+                query, page, signal, request, publicOnly: true, sort: options.sort, nsfw: options.mature,
                 tags: options.tags.join(','), excludeTags: options.excludeTags.join(','),
                 minimumTokens: options.minimumTokens, hasLorebook: options.hasLorebook, isOC: options.isOC,
             }, api.apiRequest);
@@ -96,9 +106,11 @@ const sources = {
                 hasMore: page < result.totalPages,
             };
         },
-        async details(item, signal, api) {
+        async details(item, signal, api, request) {
             const [author, slug] = item.id.split('/');
-            const { publicFields: raw } = await fetchCharacterDetail(author, slug, api.apiRequest, { signal });
+            const { publicFields: raw } = await fetchCharacterDetail(author, slug, api.apiRequest, {
+                signal, transport:publicDetailTransport(request),
+            });
             return {
                 comparisonFields:raw, complete:true,
                 fields: {
@@ -115,12 +127,12 @@ const sources = {
         sorts: { latest:'Latest', favorites:'Most favorites', views:'Most views', downloads:'Most downloads' },
         options: { excludeTags: 'Exclude tags (comma separated)', minimumTokens: 'Minimum tokens', hideAi: 'Hide AI content' },
         tagsHelp: 'adds tag terms to Botbooru’s search syntax',
-        async search({ query, options, page, signal }) {
+        async search({ query, options, page, signal, request }) {
             const offset = (page - 1) * size;
             const tagTerm = tag => tag.replace(/\s+/g, '_');
             const q = [query, ...options.tags.map(tagTerm), ...options.excludeTags.map(tag => '-' + tagTerm(tag))].filter(Boolean).join(' ');
             const result = await fetchBotbooruPosts({
-                q, sort: options.sort, limit: size, offset, signal, publicOnly: true,
+                q, sort: options.sort, limit: size, offset, signal, request, publicOnly: true,
                 sfwOnly: true, minTokens: options.minimumTokens, hideAi: options.hideAi,
             });
             if (!Array.isArray(result?.posts)) throw new Error('Botbooru returned an invalid search response');
@@ -132,8 +144,8 @@ const sources = {
                 hasMore: result.posts.length > 0 && offset + result.posts.length < (result.total ?? offset + size + (result.posts.length === size ? 1 : 0)),
             };
         },
-        async details(item, signal) {
-            const post = await fetchBotbooruPost(item.id, { signal, publicOnly: true });
+        async details(item, signal, _api, request) {
+            const post = await fetchBotbooruPost(item.id, { signal, request, publicOnly:true });
             if (!post || String(post.id) !== item.id) throw new Error('Public details unavailable');
             const raw = botbooruPublicCardFields(post);
             return {
@@ -168,10 +180,10 @@ export function createDiscoveryAdapters(providers, api) {
             sorts: source.sorts, options: source.options, tagsHelp: source.tagsHelp,
             globalMature: !!source.globalMature, publicFilter: !!source.publicFilter,
             canPreview: provider.supportsInAppPreview, canImport: provider.supportsImport,
-            search: ({ query, filters, page, signal }) => source.search({
-                query, page, signal, options: { tags: [], excludeTags: [], ...filters[provider.id] },
+            search: ({ query, filters, page, signal, request }) => source.search({
+                query, page, signal, request, options: { tags: [], excludeTags: [], ...filters[provider.id] },
             }, api),
-            details: (item, signal) => source.details(item, signal, api),
+            details: (item, signal, request) => source.details(item, signal, api, request),
             linkKey: link => provider.id === 'chartavern' ? link.fullPath : link.id,
         };
     });

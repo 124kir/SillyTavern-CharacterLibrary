@@ -176,9 +176,8 @@ export async function fetchBotbooruPosts(params = {}) {
     qs.set('limit', String(params.limit ?? 40));
     qs.set('offset', String(params.offset ?? 0));
     const path = `/posts/?${qs}`;
-    const resp = params.publicOnly
-        ? await fetchPublicBotbooru(path, params.signal)
-        : await fetchWithProxy(BOTBOORU_BASE + path, { headers: getBotbooruHeaders(), signal: params.signal });
+    if (params.publicOnly) return readPublicBotbooru(path, params.signal, params.request, 'Search page');
+    const resp = await fetchWithProxy(BOTBOORU_BASE + path, { headers: getBotbooruHeaders(), signal: params.signal });
     return readJsonClassified(resp);
 }
 
@@ -186,11 +185,13 @@ export async function fetchBotbooruPosts(params = {}) {
 // POST DETAIL (with LRU cache)
 // ========================================
 
-async function fetchPublicBotbooru(path, signal) {
-    if (await supportsDiscoveryProxy(_apiRequest, signal)) {
-        return _apiRequest(BOTBOORU_PROXY_BASE + path, 'GET', null, { signal });
-    }
-    return fetch(BOTBOORU_BASE + path, { signal, credentials: 'omit', redirect: 'error' });
+async function readPublicBotbooru(path, signal, request, label) {
+    const useHelper = await supportsDiscoveryProxy(_apiRequest, signal);
+    const send = () => useHelper
+        ? _apiRequest(BOTBOORU_PROXY_BASE + path, 'GET', null, { signal, ...(request && { redirect:'error' }) })
+        : fetch(BOTBOORU_BASE + path, { signal, credentials:'omit', redirect:'error', ...(request && { referrerPolicy:'no-referrer' }) });
+    if (!request) return readJsonClassified(await send());
+    return scheduleDownload(async () => readJsonClassified(await request(label, send)), { signal });
 }
 
 export const botbooruPostCache = new Map();
@@ -202,7 +203,7 @@ const POST_CACHE_TTL = 10 * 60 * 1000; // 10 minutes
  * @param {number|string} id
  * @returns {Promise<Object|null>}
  */
-export async function fetchBotbooruPost(id, { signal, publicOnly = false } = {}) {
+export async function fetchBotbooruPost(id, { signal, publicOnly = false, request } = {}) {
     signal?.throwIfAborted();
     const cached = botbooruPostCache.get(id);
     if (!publicOnly && cached && Date.now() - cached.time < POST_CACHE_TTL) {
@@ -211,9 +212,8 @@ export async function fetchBotbooruPost(id, { signal, publicOnly = false } = {})
     }
     try {
         const path = '/post/' + id;
-        const resp = publicOnly ? await fetchPublicBotbooru(path, signal)
-            : await fetchWithProxy(BOTBOORU_BASE + path, { headers: getBotbooruHeaders(), signal });
-        const post = publicOnly ? await readJsonClassified(resp) : await resp.json();
+        const post = publicOnly ? await readPublicBotbooru(path, signal, request, 'Public details')
+            : await (await fetchWithProxy(BOTBOORU_BASE + path, { headers:getBotbooruHeaders(), signal })).json();
         if (!post?.id) return null;
         if (publicOnly) return post;
         while (botbooruPostCache.size >= POST_CACHE_MAX) {

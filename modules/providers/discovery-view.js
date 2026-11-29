@@ -1,6 +1,7 @@
 import { createDiscoveryAdapters, discoveryAvatar } from './discovery-adapters.js';
 import { DiscoverySearch, DISCOVERY_LIMIT, withDiscoveryDeadline } from './discovery-search.js';
 import { DiscoveryImportQueue } from './discovery-import-queue.js';
+import { FinderView } from './finder-view.js';
 import { loadBookmarks, toggleBookmark, getCachedBookmarks } from '../saved-for-later.js';
 import { generateSideBySideDiff } from '../card-updates.js';
 import { onlineCard, openLocalComparison, publicCardFields } from './smart-import.js';
@@ -94,6 +95,7 @@ export class DiscoveryView {
     deactivate() {
         this.active = false;
         this.search.cancel();
+        this.finder?.engine.cancel();
         this.queue.pause();
         this.closePreview();
         this.compareController?.abort();
@@ -117,7 +119,8 @@ export class DiscoveryView {
         this.panel = el('section', null, 'cl-discovery');
         this.panel.innerHTML = `
             <header class="cl-discovery-heading"><h2>Universal Discovery</h2>
-            <p>Search public catalogs. Your library stays on this device.</p></header>
+            <p>Search public catalogs. Your library stays on this device.</p>
+            <div><button type="button" class="action-btn secondary" data-finder-toggle aria-expanded="false" aria-controls="characterFinder">AI Character Finder</button></div></header>
             <form class="cl-discovery-form">
                 <div class="cl-discovery-query">
                     <label class="cl-discovery-field">Search characters
@@ -153,6 +156,8 @@ export class DiscoveryView {
                 <p data-queue-status aria-live="polite"></p>
             </details>`;
         this.form = this.panel.querySelector('form');
+        this.finder = new FinderView(this);
+        this.form.before(this.finder.mount);
         this.note = this.panel.querySelector('.cl-discovery-note');
         this.results = this.panel.querySelector('.cl-discovery-results');
         this.compareBar = this.panel.querySelector('.cl-discovery-compare-bar');
@@ -181,7 +186,7 @@ export class DiscoveryView {
             choice.value = source.id;
             choice.checked = !disabled.includes(source.id);
             label.append(choice, ' ' + source.name + (source.provider.beta ? ' (experimental)' : ''));
-            this.panel.querySelector('.cl-discovery-sources').append(label);
+            this.form.querySelector('.cl-discovery-sources').append(label);
             const section = el('fieldset', null, 'cl-discovery-source-filter');
             section.append(el('legend', source.name), el('small', 'Tags: ' + source.tagsHelp + '.'));
             if (!source.globalMature) section.append(el('small', 'Public search is SFW only.'));
@@ -291,6 +296,7 @@ export class DiscoveryView {
         if (this.savedError) groups.append(button('Retry saved list', () => this.readBookmarks()));
         for (const state of states) groups.append(this.group(state, { author, hide, bookmarks }));
         this.results.replaceChildren(groups);
+        this.finder?.paintResults(bookmarks);
         this.paintCompareBar();
         this.scheduleWake();
         if (focused && !this.panel.contains(document.activeElement)) this.restoreFocus(focused);
@@ -342,7 +348,8 @@ export class DiscoveryView {
     }
 
     restoreFocus(key) {
-        this.panel.querySelector('[data-discovery-focus="' + CSS.escape(key) + '"]:not(:disabled)')?.focus({ preventScroll: true });
+        const root = this.finder && !this.finder.mount.hidden ? this.finder.mount : this.panel;
+        root.querySelector('[data-discovery-focus="' + CSS.escape(key) + '"]:not(:disabled)')?.focus({ preventScroll: true });
     }
 
     card(item, source, saved) {
