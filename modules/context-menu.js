@@ -53,6 +53,7 @@ function createMenu() {
     menuElement = document.createElement('div');
     menuElement.id = 'clContextMenu';
     menuElement.className = 'cl-context-menu';
+    menuElement.setAttribute('role', 'menu');
     document.body.appendChild(menuElement);
 }
 
@@ -63,7 +64,9 @@ function setupGlobalListeners() {
         }
     });
     
-    document.addEventListener('scroll', () => hide(), true);
+    document.addEventListener('scroll', event => {
+        if (!menuElement.contains(event.target)) hide();
+    }, true);
 
     document.addEventListener('cl-extensions-recovered', () => {
         if (menuElement?.classList.contains('visible') && currentCharacter) {
@@ -72,6 +75,28 @@ function setupGlobalListeners() {
         }
     });
     
+    document.addEventListener('keydown', event => {
+        const card = event.target.closest('#characterGrid .char-card');
+        if (card && event.target === card && (event.key === 'Enter' || event.key === ' ')) {
+            event.preventDefault();
+            card.click();
+        } else if (card && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
+            const character = CoreAPI.getCharacterByAvatar(card.dataset.avatar);
+            if (!character) return;
+            const rect = card.getBoundingClientRect();
+            show({ clientX:rect.left, clientY:rect.bottom, preventDefault:() => event.preventDefault(), stopPropagation:() => event.stopPropagation() }, character, card);
+        }
+    });
+    menuElement.addEventListener('keydown', event => {
+        const items = Array.from(menuElement.querySelectorAll('button:not(:disabled)'));
+        const index = items.indexOf(document.activeElement);
+        const direction = { ArrowUp:-1, ArrowDown:1 }[event.key];
+        if (event.key === 'Tab') { hide(); return; }
+        const next = direction ? items[(index + direction + items.length) % items.length]
+            : event.key === 'Home' ? items[0] : event.key === 'End' ? items.at(-1) : null;
+        if (next) { event.preventDefault(); next.focus(); }
+    });
+
     // Use event delegation for context menu on character cards
     // This works even for cards created before module loaded
     document.addEventListener('contextmenu', (e) => {
@@ -105,9 +130,11 @@ export function show(event, char, cardElement) {
     positionMenu(event.clientX, event.clientY);
     
     menuElement.style.visibility = '';
+    menuElement.querySelector('button:not(:disabled)')?.focus({ preventScroll:true });
 }
 
 export function hide() {
+    if (menuElement.contains(document.activeElement)) currentCard?.focus({ preventScroll:true });
     menuElement.classList.remove('visible');
     currentCharacter = null;
     currentCard = null;
@@ -366,10 +393,10 @@ function renderMenu(items) {
         
         const className = `cl-context-menu-item ${item.className || ''} ${item.disabled ? 'disabled' : ''}`;
         return `
-            <div class="${className}" data-action="${item.label}">
-                <i class="${item.icon}"></i>
+            <button type="button" role="menuitem" class="${className}" data-action="${item.label}" ${item.disabled ? 'disabled' : ''}>
+                <i class="${item.icon}" aria-hidden="true"></i>
                 <span>${escapeHtml(label)}</span>
-            </div>
+            </button>
         `;
     }).join('');
     
@@ -392,9 +419,8 @@ function positionMenu(x, y) {
     menuElement.style.left = '0';
     menuElement.style.top = '0';
     
-    const rawMenuRect = menuElement.getBoundingClientRect();
-    const menuWidth = rawMenuRect.width / zoom;
-    const menuHeight = rawMenuRect.height / zoom;
+    const menuWidth = menuElement.offsetWidth;
+    const menuHeight = menuElement.offsetHeight;
     const vw = window.innerWidth / zoom;
     const vh = window.innerHeight / zoom;
     const pad = 10;

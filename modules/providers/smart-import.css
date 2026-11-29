@@ -63,3 +63,18 @@ dialog.cl-smart-import[open] { display: flex; flex-direction: column; }
 }
 
 .cl-smart-preview:not([hidden]) { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+
+.cl-smart-content { overscroll-behavior: contain; scrollbar-gutter: stable; }
+.cl-smart-field { padding: 8px; border: 1px solid var(--glass-border); border-inline-start-width: 3px; border-radius: var(--radius-md); }
+.cl-smart-field[data-comparison="changed"] { border-inline-start-color: var(--accent); }
+.cl-smart-field > label { min-height: 28px; display: flex; align-items: center; gap: 6px; }
+.cl-smart-field > label > input { flex: none; accent-color: var(--accent); }
+.cl-smart-identity img { flex: none; }
+.cl-smart-value > div { overscroll-behavior: auto; }
+.cl-smart-status, .cl-smart-reason { overflow-wrap: anywhere; }
+.cl-smart-import > footer > button { min-height: 36px; white-space: normal; }
+.cl-smart-content th, .cl-smart-content td { white-space: normal; }
+@media (max-width: 480px) {
+    .cl-smart-content th:not(:first-child) { white-space: normal; }
+    .cl-smart-import > footer > button:not([hidden]) { flex-basis: calc(50% - 4px); padding-inline: 8px; }
+}

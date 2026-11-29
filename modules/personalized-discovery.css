@@ -96,3 +96,6 @@
 body:has(#clPersonalDiscovery.visible, #recommenderModal.visible) #playlistPickerModal.visible {
     z-index: 10001;
 }
+
+.cl-personal :is(p, li, h3, h4) { overflow-wrap: anywhere; }
+.cl-personal-body { overscroll-behavior: contain; min-height: 0; }

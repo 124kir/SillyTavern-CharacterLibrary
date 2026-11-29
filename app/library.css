@@ -12552,3 +12552,22 @@ body.embedded-mode .logo-area {
     gap: var(--space-xs, 4px);
 }
 
+
+/* Keyboard focus uses the current theme text color against either surface. */
+:is(button, input, select, textarea, summary, a[href], [tabindex]):focus-visible {
+    outline: 2px solid var(--text-primary);
+    outline-offset: 2px;
+}
+.char-card:focus-visible { outline-offset: -3px; }
+:is(.cl-modal-body, .settings-layout, .confirm-modal-content, .gv-container) {
+    overscroll-behavior: contain;
+}
+.toast-message, #clConfirmMessage { overflow-wrap: anywhere; }
+#gallerySettingsModal .cl-modal-header { min-width: 0; }
+#gallerySettingsModal .settings-search-bar { min-width: 0; }
+#gallerySettingsModal .cl-modal-close, #charModal #modalClose { min-width: 32px; min-height: 32px; }
+
+.toast { width: min(400px, calc(100vw - 24px)); min-width: 0; }
+.toast-message { flex: 1; min-width: 0; }
+.toast-dismiss { width: 28px; height: 28px; flex: none; padding: 0; border: 0; border-radius: var(--radius-sm); color: var(--text-primary); background: transparent; cursor: pointer; font-size: 1.15rem; }
+.toast-dismiss:hover { background: var(--glass-bg); }

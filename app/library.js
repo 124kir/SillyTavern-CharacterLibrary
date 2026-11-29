@@ -3237,7 +3237,9 @@ function setupSettingsModal() {
             settingsSearchInput.dispatchEvent(new Event('input'));
         }
 
+        if (!settingsModal.classList.contains('visible')) settingsModal._opener = document.activeElement;
         settingsModal.classList.add('visible');
+        closeSettingsModal.focus({ preventScroll:true });
         // cl-helper may not be ready at page load, so refresh stats every time the panel opens.
         refreshGridThumbCacheStats?.();
         // If a populate job is running (from earlier in this or a previous session), reattach to it.
@@ -3251,7 +3253,10 @@ function setupSettingsModal() {
     function switchSettingsSection(sectionName) {
         // Update nav items
         settingsModal.querySelectorAll('.settings-nav-item').forEach(item => {
-            item.classList.toggle('active', item.dataset.section === sectionName);
+            const active = item.dataset.section === sectionName;
+            item.classList.toggle('active', active);
+            if (active) item.setAttribute('aria-current', 'true');
+            else item.removeAttribute('aria-current');
         });
         // Update panels
         settingsModal.querySelectorAll('.settings-panel').forEach(panel => {
@@ -3262,6 +3267,11 @@ function setupSettingsModal() {
     settingsModal.querySelectorAll('.settings-nav-item').forEach(item => {
         item.addEventListener('click', () => {
             switchSettingsSection(item.dataset.section);
+        });
+        item.addEventListener('keydown', event => {
+            if (event.key !== 'Enter' && event.key !== ' ') return;
+            event.preventDefault();
+            item.click();
         });
     });
 
@@ -3327,7 +3337,15 @@ function setupSettingsModal() {
     }
     
     // Close modal
-    const closeModal = () => settingsModal.classList.remove('visible');
+    const closeModal = () => {
+        settingsModal.classList.remove('visible');
+        const source = settingsModal._opener;
+        const opener = source?.closest('.mobile-sheet') ? document.getElementById('mobileNavMoreBtn')
+            : source?.closest('#moreOptionsMenu') ? document.getElementById('moreOptionsBtn') : source;
+        const target = opener !== document.body && opener?.checkVisibility({ visibilityProperty:true })
+            ? opener : Array.from(document.querySelectorAll('#moreOptionsBtn, #mobileNavMoreBtn')).find(button => button.checkVisibility({ visibilityProperty:true }));
+        target?.focus({ preventScroll:true });
+    };
     closeSettingsModal.onclick = closeModal;
     settingsModal.onclick = (e) => {
         if (e.target === settingsModal) closeModal();
@@ -8571,19 +8589,28 @@ function showToast(message, type = 'info', duration = 3000) {
     // Message
     const msg = document.createElement('div');
     msg.className = 'toast-message';
+    msg.setAttribute('role', type === 'error' ? 'alert' : 'status');
     msg.textContent = message;
-    
-    toast.appendChild(icon);
-    toast.appendChild(msg);
+    const dismiss = document.createElement('button');
+    dismiss.type = 'button';
+    dismiss.className = 'toast-dismiss';
+    dismiss.dataset.clI18nAriaLabel = 'ui.dismiss';
+    dismiss.setAttribute('aria-label', globalThis.clTranslateUi?.('ui.dismiss') ?? 'Dismiss');
+    dismiss.textContent = '×';
+
+    toast.append(icon, msg, dismiss);
     container.appendChild(toast);
 
-    // Remove after duration
-    setTimeout(() => {
+    const expiry = setTimeout(() => {
         toast.classList.add('hiding');
         toast.addEventListener('animationend', () => {
             toast.remove();
         });
     }, duration);
+    dismiss.addEventListener('click', () => {
+        clearTimeout(expiry);
+        toast.remove();
+    });
 }
 
 // Owns ALL markup and escapes every caller field, so no raw-HTML path has to exist.
@@ -8661,7 +8688,7 @@ function showConfirm({
         overlay.id = 'clConfirmOverlay';
         overlay.className = 'cl-confirm-overlay hidden';
         overlay.innerHTML = `
-            <div class="confirm-modal-content">
+            <div class="confirm-modal-content" role="alertdialog" aria-modal="true" aria-labelledby="clConfirmTitle" aria-describedby="clConfirmMessage">
                 <div class="cl-confirm-main">
                     <div class="cl-confirm-badge"><i id="clConfirmIcon" class="fa-solid fa-circle-question"></i></div>
                     <div class="cl-confirm-text">
@@ -8677,9 +8704,17 @@ function showConfirm({
             </div>`;
         document.body.appendChild(overlay);
 
-        const cancelFn = () => { overlay.classList.add('hidden'); overlay._resolve?.(false); };
-        const confirmFn = () => { overlay.classList.add('hidden'); overlay._resolve?.(true); };
-        const extraFn = () => { overlay.classList.add('hidden'); overlay._resolve?.('extra'); };
+        const finish = value => {
+            overlay.classList.add('hidden');
+            if (overlay._opener?.getClientRects().length) overlay._opener.focus({ preventScroll:true });
+            overlay._opener = null;
+            const resolve = overlay._resolve;
+            overlay._resolve = null;
+            resolve?.(value);
+        };
+        const cancelFn = () => finish(false);
+        const confirmFn = () => finish(true);
+        const extraFn = () => finish('extra');
 
         document.getElementById('clConfirmCancelBtn').addEventListener('click', cancelFn);
         document.getElementById('clConfirmConfirmBtn').addEventListener('click', confirmFn);
@@ -8735,6 +8770,7 @@ function showConfirm({
         // a re-entrant open must cancel the pending question, not orphan its awaiter
         overlay._resolve?.(false);
         overlay._resolve = resolve;
+        if (overlay.classList.contains('hidden')) overlay._opener = document.activeElement;
         overlay.classList.remove('hidden');
         cancelBtn?.focus();
     });
@@ -10448,7 +10484,7 @@ function buildCharacterCardHTML(char, virtualIndex) {
     if (initiallyLoaded) classes.push('loaded');
     if (isSelected) classes.push('selected');
 
-    const parts = ['<div class="', classes.join(' '), '" data-avatar="', escapeHtml(char.avatar), '" data-virtual-index="', virtualIndex, '">'];
+    const parts = ['<div class="', classes.join(' '), '" data-avatar="', escapeHtml(char.avatar), '" data-virtual-index="', virtualIndex, '" tabindex="0" role="button" aria-label="', escapeHtml(name), '">'];
     if (isFav) parts.push('<div class="favorite-indicator"><i class="fa-solid fa-star"></i></div>');
     if (playlists.length > 0) {
         const firstIcon = playlists.length === 1 && playlists[0].icon ? playlists[0].icon : 'fa-solid fa-list';
@@ -10495,6 +10531,9 @@ function createCharacterCard(char) {
     }
     
     const name = getCharacterName(char);
+    card.tabIndex = 0;
+    card.setAttribute('role', 'button');
+    card.setAttribute('aria-label', name);
     // createCharacterCard is desktop-only; thumbs require both master AND the explicit desktop opt-in.
     const imgPath = (getSetting('useGridThumbnails') === true && getSetting('gridThumbnailsDesktop') === true)
         ? getCharacterAvatarThumbUrl(char.avatar)
@@ -11692,9 +11731,11 @@ function updateCharModalNavState() {
     nextBtn.disabled = idx >= navList.length - 1;
 }
 
+let cardModalOpener;
 async function openModal(char, { navList } = {}) {
     // Swap-while-open gate: dirty-edit prompt + per-character teardown live here so every modal-to-modal entry point (navigateModal, openRelatedCharacter, anywhere else) inherits the same protection.
     const charModalEl = document.getElementById('charModal');
+    if (charModalEl.classList.contains('hidden')) cardModalOpener = document.activeElement;
     const isSwap = charModalEl && !charModalEl.classList.contains('hidden') && activeChar && activeChar.avatar !== char.avatar;
     // Fresh open picks the nav source; swaps/steps pass no navList so the session's source persists while paging.
     if (!isSwap) modalNavList = navList ?? null;
@@ -12260,6 +12301,8 @@ function handlePendingAvatarSelected(file) {
 
 function closeModal() {
     modal.classList.add('hidden');
+    if (cardModalOpener?.getClientRects().length) cardModalOpener.focus({ preventScroll:true });
+    cardModalOpener = null;
     _modalOpenGen++;
     _qualityLocalOnlyOpen = false;
     modal.classList.remove('lq-local-only', 'lq-read-only');
@@ -29626,7 +29669,7 @@ window.registerOverlay?.({ id: 'importSummaryModal', tier: 4, close: () => handl
 
 // Tier 7 so they close before charModal (tier 8) on back/Escape.
 const _hideClModalVisible = id => () => document.getElementById(id)?.classList.remove('visible');
-window.registerOverlay?.({ id: 'gallerySettingsModal',      tier: 7, close: _hideClModalVisible('gallerySettingsModal') });
+window.registerOverlay?.({ id: 'gallerySettingsModal',      tier: 7, close: () => document.getElementById('closeSettingsModal')?.click() });
 window.registerOverlay?.({ id: 'galleryInfoModal',          tier: 7, close: _hideClModalVisible('galleryInfoModal') });
 window.registerOverlay?.({ id: 'importModal',               tier: 7, close: _hideClModalVisible('importModal') });
 window.registerOverlay?.({ id: 'localizeModal',             tier: 7, close: _hideClModalVisible('localizeModal') });
@@ -29746,13 +29789,26 @@ function getTopmostOverlay() {
 }
 
 document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape') return;
-    if (document.querySelector('dialog.cl-smart-import[open]')) {
-        // The top-layer dialog handles Escape via its native cancel event.
-        e.stopPropagation();
+    if (e.key !== 'Escape' && e.key !== 'Tab') return;
+    if (document.querySelector('dialog:modal')) {
+        if (e.key === 'Escape') e.stopPropagation();
         return;
     }
     const top = getTopmostOverlay();
+    if (e.key === 'Tab') {
+        const dialog = top?.el.matches('[aria-modal="true"]') ? top.el : top?.el.querySelector('[aria-modal="true"]');
+        if (!dialog) return;
+        const stops = Array.from(dialog.querySelectorAll('button, input, select, textarea, a[href], summary, [tabindex], [contenteditable="true"]'))
+            .filter(node => node.tabIndex >= 0 && !node.matches(':disabled') && !node.closest('[inert]')
+                && node.getClientRects().length && getComputedStyle(node).visibility === 'visible');
+        const first = stops[0], last = stops.at(-1), current = document.activeElement;
+        if (first && (!dialog.contains(current) || current === (e.shiftKey ? first : last))) {
+            e.preventDefault();
+            (e.shiftKey ? last : first).focus();
+        }
+        return;
+    }
+    if (document.querySelector('.custom-select-menu:not(.hidden)')) return;
     if (top) {
         e.stopPropagation();
         top.reg.close(top.el);

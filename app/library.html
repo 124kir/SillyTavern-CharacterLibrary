@@ -7,7 +7,7 @@
     <meta name="referrer" content="no-referrer">
     <meta name="character-library" content="1"><!-- marker for the optional JanitorAI bridge userscript -->
     <title data-cl-i18n="app.title">SillyTavern Character Library</title>
-    <link rel="stylesheet" href="library.css?v=110">
+    <link rel="stylesheet" href="library.css?v=111">
     <link rel="stylesheet" href="library-mobile.css?v=38">
     <link rel="stylesheet" href="../modules/providers/smart-import.css">
     <!-- Noto Sans from SillyTavern's bundled webfonts -->
@@ -394,7 +394,7 @@
     <!-- ChubAI modals (login + preview) are injected by the provider at runtime -->
 
     <!-- Edit/Detail Modal -->
-    <div id="charModal" class="modal-overlay hidden">
+    <div id="charModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
         <button data-cl-i18n-aria-label="ui.previous-character" id="charModalNavPrev" class="char-modal-nav char-modal-nav-prev" aria-label="Previous character" style="display: none;"></button>
         <button data-cl-i18n-aria-label="ui.next-character" id="charModalNavNext" class="char-modal-nav char-modal-nav-next" aria-label="Next character" style="display: none;"></button>
         <div class="modal-glass">
@@ -408,7 +408,7 @@
                         <i class="fa-solid fa-trash"></i>
                     </button>
                     <button data-cl-i18n-text="ui.chat" id="modalChatBtn" class="action-btn primary"><i class="fa-solid fa-comments"></i> Chat</button>
-                    <button class="close-btn" id="modalClose">&times;</button>
+                    <button data-cl-i18n-aria-label="ui.close" aria-label="Close" class="close-btn" id="modalClose">&times;</button>
                 </div>
             </div>
             
@@ -2085,40 +2085,40 @@ https://jannyai.com/characters/uuid_slug
 
     <!-- Gallery Settings Modal -->
     <div id="gallerySettingsModal" class="cl-modal">
-        <div class="cl-modal-content settings-modal-content settings-with-sidebar">
+        <div class="cl-modal-content settings-modal-content settings-with-sidebar" role="dialog" aria-modal="true" aria-labelledby="clSettingsTitle">
             <div class="cl-modal-header">
-                <h3 data-cl-i18n-text="ui.settings"><i class="fa-solid fa-gear"></i> Settings</h3>
+                <h3 id="clSettingsTitle" data-cl-i18n-text="ui.settings"><i class="fa-solid fa-gear"></i> Settings</h3>
                 <div class="settings-search-bar">
                     <i class="fa-solid fa-search"></i>
-                    <input data-cl-i18n-placeholder="ui.search-2" type="search" id="settingsSearchInput" class="glass-input" placeholder="Search..." autocomplete="one-time-code">
+                    <input data-cl-i18n-placeholder="ui.search-2" data-cl-i18n-aria-label="ui.search-2" aria-label="Search" type="search" id="settingsSearchInput" class="glass-input" placeholder="Search..." autocomplete="one-time-code">
                 </div>
-                <button class="cl-modal-close" id="closeSettingsModal"><i class="fa-solid fa-xmark"></i></button>
+                <button data-cl-i18n-aria-label="ui.close" aria-label="Close" class="cl-modal-close" id="closeSettingsModal"><i class="fa-solid fa-xmark"></i></button>
             </div>
             <div class="settings-layout">
                 <!-- Settings Sidebar Navigation -->
                 <nav class="settings-sidebar">
                     <ul class="settings-nav">
-                        <li class="settings-nav-item active" data-section="general">
+                        <li class="settings-nav-item active" data-section="general" role="button" tabindex="0" aria-current="true" data-cl-i18n-aria-label="ui.general" aria-label="General">
                             <i class="fa-solid fa-sliders"></i>
                             <span data-cl-i18n-text="ui.general">General</span>
                         </li>
-                        <li class="settings-nav-item" data-section="online">
+                        <li class="settings-nav-item" data-section="online" role="button" tabindex="0" data-cl-i18n-aria-label="ui.online" aria-label="Online">
                             <i class="fa-solid fa-globe"></i>
                             <span data-cl-i18n-text="ui.online">Online</span>
                         </li>
-                        <li class="settings-nav-item" data-section="media">
+                        <li class="settings-nav-item" data-section="media" role="button" tabindex="0" data-cl-i18n-aria-label="ui.media" aria-label="Media">
                             <i class="fa-solid fa-photo-film"></i>
                             <span data-cl-i18n-text="ui.media">Media</span>
                         </li>
-                        <li class="settings-nav-item" data-section="gallery-folders">
+                        <li class="settings-nav-item" data-section="gallery-folders" role="button" tabindex="0" data-cl-i18n-aria-label="ui.gallery-folders" aria-label="Gallery Folders">
                             <i class="fa-solid fa-folder-tree"></i>
                             <span data-cl-i18n-text="ui.gallery-folders">Gallery Folders</span>
                         </li>
-                        <li class="settings-nav-item" data-section="developer">
+                        <li class="settings-nav-item" data-section="developer" role="button" tabindex="0" data-cl-i18n-aria-label="ui.developer" aria-label="Developer">
                             <i class="fa-solid fa-code"></i>
                             <span data-cl-i18n-text="ui.developer">Developer</span>
                         </li>
-                        <li class="settings-nav-item" data-section="info">
+                        <li class="settings-nav-item" data-section="info" role="button" tabindex="0" data-cl-i18n-aria-label="ui.info" aria-label="Info">
                             <i class="fa-solid fa-circle-info"></i>
                             <span data-cl-i18n-text="ui.info">Info</span>
                         </li>
@@ -3628,8 +3628,8 @@ https://jannyai.com/characters/uuid_slug
     <div id="toastContainer" class="toast-container"></div>
 
     <!-- Scripts -->
-    <script src="library.js?v=205"></script>
-    <script type="module" src="../modules/module-loader.js?v=53"></script>
+    <script src="library.js?v=206"></script>
+    <script type="module" src="../modules/module-loader.js?v=54"></script>
     <script src="library-mobile.js?v=28"></script>
 </body>
 </html>

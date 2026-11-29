@@ -111,7 +111,8 @@ async function desktop(browser, writer) {
         await scan(page);
         await loc(page,'Category').selectOption('png');
         await loc(page,'List').getByRole('button',{name:'Review group'}).click();
-        await loc(page,'Details').getByText('Suggested primary · Atlas original', { exact:true }).waitFor(wait);
+        await loc(page,'Details').locator('.dm-primary').getByText('Suggested primary', { exact:true }).waitFor(wait);
+        await loc(page,'Details').locator('.dm-primary').getByText('Atlas original', { exact:true }).waitFor(wait);
         await loc(page,'Details').getByRole('button',{name:'Compare',exact:true}).first().click();
         await loc(page,'Comparison').getByText('No known differences.').waitFor(wait);
         await loc(page,'Comparison').getByText('Token counts', { exact:true }).click();
@@ -211,7 +212,7 @@ async function scale(browser, writer) {
         // In both sets the filter is already known, and Confirm is the default.
         for (const [size, query] of [[100,'Pilot'],[1000,'']]) {
             await loc(page,'Query').fill(query);
-            await page.waitForFunction(size => Number(document.querySelector('#dmPage').textContent.split(' groups')[0].replace(/\D/g,'')) === size, size, wait);
+            await page.waitForFunction(size => Number(document.querySelector('#dmPage').dataset.count) === size, size, wait);
             const start = performance.now();
             const submit = await plan(page, null, size, size * 2); // select and preview
             const previewMs = performance.now() - start;

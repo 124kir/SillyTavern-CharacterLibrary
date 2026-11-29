@@ -10,6 +10,7 @@ import { inspectProviderLinks } from './library-quality-links.js';
 
 let modal, rows = [], entries = [], selection = null, controller = null, store = null, exceptionsAvailable = true, page = 0, duplicateGroups = { files: [], cardData: [], exact: [], probable: [], content: [], identifiers: [] };
 const PAGE_SIZE = 40;
+let qualityOpener;
 let metricLimits = {}, insightCache = null, insightEpoch = 0, hasScan = false, contentEnabledAtScan = false;
 const rank = { error: 0, warning: 1, recommendation: 2, unavailable: 3 };
 const byId = id => modal.querySelector(`#${id}`);
@@ -23,10 +24,10 @@ function setup() {
         <div class="cl-modal-header"><h3 data-cl-i18n-text="ui.library-quality-insights" id="lqTitle"><i class="fa-solid fa-heart-pulse"></i> Library Quality &amp; Insights</h3><button data-cl-i18n-aria-label="ui.close" class="cl-modal-close" id="lqClose" aria-label="Close"><i class="fa-solid fa-xmark"></i></button></div>
         <div class="cl-modal-body lq-body">
           <details class="lq-note"><summary data-cl-i18n-text="ui.local-scan-review-suggestions-manually">Local scan · review suggestions manually</summary><p data-cl-i18n-text="ui.only-cards-returned-by-sillytavern-can-be">Only cards returned by SillyTavern can be checked; corrupt or unnamed files may be absent. Source availability is not checked online. Matching PNG hashes identify identical files; parsed data excludes images. Text, name and content matches are review hints. Chat statistics are not used. Cards opened here use plain-text previews and hide lorebooks; the connected editor is read-only.</p></details>
-          <div class="lq-controls"><button data-cl-i18n-text="ui.scan-library" class="action-btn primary" id="lqScan">Scan library</button><button data-cl-i18n-text="ui.cancel-scan" class="action-btn secondary" id="lqCancel" disabled>Cancel scan</button><span data-cl-i18n-text="ui.ready-to-scan-locally" id="lqProgress" role="status">Ready to scan locally.</span></div>
-          <label data-cl-i18n-text="ui.experimental-content-matching-manual-review-applies-on" class="lq-note"><input type="checkbox" id="lqExperimental"> Experimental content matching (manual review; applies on next scan)</label><progress data-cl-i18n-aria-label="ui.scan-progress" id="lqBar" value="0" max="1" aria-label="Scan progress"></progress>
+          <div class="lq-controls"><button data-cl-i18n-text="ui.scan-library" class="action-btn primary" id="lqScan">Scan library</button><button data-cl-i18n-text="ui.cancel-scan" class="action-btn secondary" id="lqCancel" disabled hidden>Cancel scan</button><span data-cl-i18n-text="ui.ready-to-scan-locally" id="lqProgress" role="status">Ready to scan locally.</span></div>
+          <label data-cl-i18n-text="ui.experimental-content-matching-manual-review-applies-on" class="lq-note"><input type="checkbox" id="lqExperimental"> Experimental content matching (manual review; applies on next scan)</label><progress data-cl-i18n-aria-label="ui.scan-progress" id="lqBar" hidden value="0" max="1" aria-label="Scan progress"></progress>
           <div id="lqMessage" role="status"></div><div id="lqSummary" class="lq-summary"></div><div data-cl-i18n-aria-label="ui.collection-status" id="lqHealth" class="lq-health" aria-label="Collection status"></div>
-          <div class="lq-tabs"><button data-cl-i18n-text="ui.review-findings" class="action-btn secondary" id="lqShowIssues">Review findings</button><button data-cl-i18n-text="ui.insights" class="action-btn secondary" id="lqShowInsights">Insights</button></div>
+          <div class="lq-tabs"><button data-cl-i18n-text="ui.review-findings" class="action-btn secondary" id="lqShowIssues" aria-pressed="true">Review findings</button><button data-cl-i18n-text="ui.insights" class="action-btn secondary" id="lqShowInsights" aria-pressed="false">Insights</button></div>
           <section id="lqIssueView"><div class="lq-controls"><label data-cl-i18n-text="ui.severity">Severity <select id="lqSeverity"><option data-cl-i18n-text="ui.all" value="all">All</option><option data-cl-i18n-text="ui.errors" value="error">Errors</option><option data-cl-i18n-text="ui.warnings" value="warning">Warnings</option><option data-cl-i18n-text="ui.recommendations" value="recommendation">Recommendations</option><option data-cl-i18n-text="ui.unavailable" value="unavailable">Unavailable</option></select></label><label data-cl-i18n-text="ui.category">Category <select id="lqCategory"><option data-cl-i18n-text="ui.all" value="all">All</option></select></label><label data-cl-i18n-text="ui.sort">Sort <select id="lqSort"><option data-cl-i18n-text="ui.severity" value="severity">Severity</option><option data-cl-i18n-text="ui.name" value="name">Name</option></select></label><label data-cl-i18n-text="ui.show-accepted"><input type="checkbox" id="lqAccepted"> Show accepted</label></div><div id="lqIssues"></div></section>
           <section id="lqInsightsView" hidden><p data-cl-i18n-text="ui.values-describe-card-metadata-and-text-length" class="lq-note">Values describe card metadata and text length, not chat activity. Select a count to review matching cards.</p><div id="lqInsights"></div><div id="lqSelection"></div></section>
           <div class="lq-controls lq-paging"><button data-cl-i18n-text="ui.previous" class="action-btn secondary" id="lqPrev">Previous</button><span id="lqPage"></span><button data-cl-i18n-text="ui.next" class="action-btn secondary" id="lqNext">Next</button></div>
@@ -37,14 +38,24 @@ function setup() {
     byId('lqScan').onclick = run;
     byId('lqCancel').onclick = () => controller?.abort();
     for (const id of ['lqSeverity', 'lqCategory', 'lqSort', 'lqAccepted']) byId(id).onchange = () => { page = 0; renderIssues(); };
-    byId('lqShowIssues').onclick = () => { insightEpoch++; selection = null; page = 0; byId('lqIssueView').hidden = false; byId('lqInsightsView').hidden = true; renderIssues(); };
-    byId('lqShowInsights').onclick = () => { selection = null; page = 0; byId('lqIssueView').hidden = true; byId('lqInsightsView').hidden = false; renderInsights(); };
+    byId('lqShowIssues').onclick = () => { insightEpoch++; selection = null; page = 0; byId('lqShowIssues').setAttribute('aria-pressed', 'true'); byId('lqShowInsights').setAttribute('aria-pressed', 'false'); byId('lqIssueView').hidden = false; byId('lqInsightsView').hidden = true; renderIssues(); };
+    byId('lqShowInsights').onclick = () => { selection = null; page = 0; byId('lqShowIssues').setAttribute('aria-pressed', 'false'); byId('lqShowInsights').setAttribute('aria-pressed', 'true'); byId('lqIssueView').hidden = true; byId('lqInsightsView').hidden = false; renderInsights(); };
     byId('lqPrev').onclick = () => { page = Math.max(0, page - 1); renderCurrent(); };
     byId('lqNext').onclick = () => { page++; renderCurrent(); };
     window.registerOverlay?.({ id: 'libraryQualityModal', tier: 7, close });
 }
-function close() { insightEpoch++; controller?.abort(); modal?.classList.remove('visible'); }
-export function openModal() { setup(); modal.classList.add('visible'); byId('lqClose').focus(); }
+function close() {
+    insightEpoch++;
+    controller?.abort();
+    modal?.classList.remove('visible');
+    CoreAPI.restoreOverlayLauncherFocus(qualityOpener);
+}
+export function openModal() {
+    setup();
+    if (!modal.classList.contains('visible')) qualityOpener = document.activeElement;
+    modal.classList.add('visible');
+    byId('lqClose').focus({ preventScroll:true });
+}
 // A session result is available without starting a new scan; it may become stale after edits.
 window.libraryQualityHasResults = () => hasScan;
 window.openLibraryQualityResults = openModal;
@@ -118,6 +129,7 @@ async function run() {
     if (controller) return;
     const current = controller = new AbortController();
     const includeContent = byId('lqExperimental').checked; byId('lqExperimental').disabled = true;
+    byId('lqCancel').hidden = byId('lqBar').hidden = false;
     byId('lqScan').disabled = true; byId('lqCancel').disabled = false; byId('lqIssueView').inert = true; byId('lqInsightsView').inert = true; byId('lqProgress').textContent = t("ui.preparing-scan"); status('');
     const chars = CoreAPI.getAllCharacters().slice();
     byId('lqBar').max = Math.max(chars.length, 1); byId('lqBar').value = 0;
@@ -198,7 +210,7 @@ async function run() {
         byId('lqProgress').textContent = clLocaleText("ui.scan-complete-cards-05e26f97", { p0: (result.completed) });
         renderSummary(); renderCurrent();
     } catch (error) { if (current.signal.aborted) byId('lqProgress').textContent = t("ui.cancelled-previous-results-retained"); else status(`Scan failed: ${error.message}. Previous results were retained.`); }
-    finally { if (controller === current) controller = null; byId('lqScan').disabled = false; byId('lqExperimental').disabled = false; byId('lqCancel').disabled = true; byId('lqIssueView').inert = false; byId('lqInsightsView').inert = false; }
+    finally { if (controller === current) controller = null; byId('lqScan').disabled = false; byId('lqExperimental').disabled = false; byId('lqCancel').disabled = true; byId('lqCancel').hidden = byId('lqBar').hidden = true; byId('lqIssueView').inert = false; byId('lqInsightsView').inert = false; }
 }
 function renderSummary() {
     const categories = new Map();
@@ -213,7 +225,7 @@ function renderSummary() {
     for (const severity of ['error', 'warning', 'recommendation', 'unavailable']) {
         const count = entries.filter(e => e.finding.severity === severity && !e.accepted).length;
         const button = el('button', null, `lq-counter lq-counter-${severity}`);
-        button.append(el('strong', String(count)), el('span', severity)); button.type = 'button';
+        button.append(el('strong', String(count)), el('span', t('quality.severity.' + severity))); button.type = 'button';
         button.onclick = () => { byId('lqSeverity').value = severity; byId('lqShowIssues').click(); };
         root.append(button);
     }
@@ -257,8 +269,10 @@ function renderIssues() {
     const root = byId('lqIssues'); root.replaceChildren();
     for (const item of paged(filtered)) {
         const row = el('article', null, 'lq-row'); const info = el('div');
-        const severityLabel = clLocaleText('quality.severity.' + item.finding.severity);
-        info.append(el('strong', item.char.name || item.char.avatar || clLocaleText("ui.unnamed-card-4e9b9cbf")), el('p', `${severityLabel}: ${findingMessage(item.finding)}`));
+        const severity = item.finding.severity;
+        const badge = el('span', t('quality.severity.' + severity), 'lq-severity');
+        badge.dataset.severity = severity;
+        info.append(badge, el('strong', item.char.name || item.char.avatar || t('ui.unnamed-card-4e9b9cbf')), el('p', findingMessage(item.finding)));
         const actions = el('div', null, 'lq-row-actions');
         const open = el('button', item.finding.target === 'card' ? t("ui.open-card") : t("ui.open-field"), 'action-btn secondary'); open.onclick = () => goToCard(item.char, item.finding.target);
         const accept = el('button', item.accepted ? t("ui.undo-acceptance") : t("ui.accept-finding"), 'action-btn secondary');

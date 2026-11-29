@@ -1982,3 +1982,10 @@ html.cl-mobile .recommender-result-card:hover .recommender-chat-btn {
     border-radius: 6px;
 }
 .cl-recommender-review form > div { display: flex; gap: 8px; flex-wrap: wrap; justify-content: end; }
+
+/* Keep consent choices available while reviewing long translated payloads. */
+.cl-recommender-review form > div:last-child {
+    position: sticky; bottom: -16px; z-index: 1; padding: 8px 0 10px;
+    background: var(--bg-secondary); border-top: 1px solid var(--glass-border);
+}
+.cl-recommender-review form > div:last-child .action-btn { min-height: 36px; white-space: normal; }

@@ -69,6 +69,13 @@ export function init() {
     debugLog('[GalleryViewer] Module initialized');
 }
 
+let viewerOpener;
+function revealViewer(modal) {
+    if (!modal?.classList.contains('visible')) viewerOpener = document.activeElement;
+    modal?.classList.add('visible');
+    document.getElementById('galleryViewerClose')?.focus({ preventScroll:true });
+}
+
 export async function openViewer(char, startIndex = 0) {
     if (!char) {
         CoreAPI.showToast(clLocaleText("ui.no-character-provided-117c4d8e"), 'error');
@@ -86,7 +93,7 @@ export async function openViewer(char, startIndex = 0) {
     const content = document.getElementById('galleryViewerContent');
     const emptyState = document.getElementById('galleryViewerEmpty');
     
-    modal?.classList.add('visible');
+    revealViewer(modal);
     loader?.classList.remove('hidden');
     content?.classList.add('hidden');
     emptyState?.classList.add('hidden');
@@ -140,7 +147,7 @@ export function openViewerWithImages(images, startIndex = 0, title = 'Gallery', 
     const content = document.getElementById('galleryViewerContent');
     const emptyState = document.getElementById('galleryViewerEmpty');
     
-    modal?.classList.add('visible');
+    revealViewer(modal);
     loader?.classList.add('hidden');
     content?.classList.remove('hidden');
     emptyState?.classList.add('hidden');
@@ -175,6 +182,8 @@ export function closeViewer() {
     }
     
     modal?.classList.remove('visible');
+    if (viewerOpener?.getClientRects().length) viewerOpener.focus({ preventScroll:true });
+    viewerOpener = null;
     _preloadedUrls.clear();
     _hidePlaceholder();
     _gvThumbObserver?.disconnect();
@@ -950,7 +959,7 @@ function injectModal() {
     if (document.getElementById('galleryViewerModal')) return;
     
     const modalHtml = `
-    <div id="galleryViewerModal" class="gv-modal">
+    <div id="galleryViewerModal" class="gv-modal" role="dialog" aria-modal="true" aria-labelledby="galleryViewerCharName">
         <div class="gv-container">
             <!-- Header -->
             <div class="gv-header">

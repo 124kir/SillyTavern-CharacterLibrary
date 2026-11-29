@@ -129,3 +129,14 @@ html.cl-mobile body:has(#onlineView:not(.hidden) #discoveryMount) .mobile-fab { 
     .cl-discovery-query .cl-discovery-field { flex-basis: 100%; }
     .cl-discovery-dialog { padding: 10px; }
 }
+
+.cl-discovery { overflow-wrap: anywhere; }
+.cl-discovery-filters, .cl-discovery-source-filter { padding: 8px 10px; }
+.cl-discovery-group-header > * { min-width: 0; }
+.cl-discovery-source-status:empty { display: none; }
+.cl-finder form > fieldset, .cl-finder [data-finder-progress] {
+    padding: 10px 12px; border: 1px solid var(--glass-border); border-radius: var(--radius-lg);
+}
+.cl-finder-meters { grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr)); }
+.cl-finder-meters dt { font-weight: 650; }
+.cl-recommender-review { overscroll-behavior: contain; }

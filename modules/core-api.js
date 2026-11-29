@@ -674,6 +674,17 @@ export function renderEmptyState(container, opts) {
     window.renderEmptyState?.(container, opts);
 }
 
+export function restoreOverlayLauncherFocus(opener) {
+    const visible = node => node?.checkVisibility({ visibilityProperty:true });
+    const mobile = opener?.closest('.mobile-sheet');
+    const desktop = opener?.closest('#moreOptionsMenu');
+    const launcher = mobile ? document.getElementById('mobileNavMoreBtn')
+        : desktop ? document.getElementById('moreOptionsBtn') : opener;
+    const target = launcher !== document.body && visible(launcher) ? launcher
+        : Array.from(document.querySelectorAll('#moreOptionsBtn, #mobileNavMoreBtn')).find(visible);
+    target?.focus({ preventScroll:true });
+}
+
 export function getCharacterAvatarStThumbUrl(avatar) {
     return window.getCharacterAvatarStThumbUrl?.(avatar) ?? '';
 }
@@ -1585,6 +1596,7 @@ export default {
     renderSkeletonGrid,
     openGalleryInfoModal,
     renderEmptyState,
+    restoreOverlayLauncherFocus,
     getCharacterAvatarStThumbUrl,
     getListingNameFromExtensions,
     bumpAvatarCacheBust,

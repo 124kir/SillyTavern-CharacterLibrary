@@ -353,6 +353,7 @@ export function renderFields(container, rows, differenceOnly, selected, { left: 
     if (!visible.length) container.append(element('p', t("ui.no-known-differences")));
     for (const row of visible) {
         const section = element('section', null, 'cl-smart-field');
+        section.dataset.comparison = row.online === undefined ? 'unknown' : row.different ? 'changed' : 'same';
         const unknown = rightLabel === 'Online' ? t('ui.unknown-online') : t('smart.unknownSide', { side:sideLabel(rightLabel) });
         const status = row.online === undefined ? unknown : row.different ? t("ui.different") : t("ui.same");
         const label = (Object.hasOwn(fields, row.key) ? fieldLabel(row.key) : row.label) + ' · ' + status;

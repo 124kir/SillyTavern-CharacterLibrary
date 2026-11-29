@@ -41,7 +41,19 @@ const chars = () => CoreAPI.getAllCharacters();
 const evaluateRule = (character, rule) => rule.field === 'localTags' ? evaluateLocalTag(CoreAPI.getSTContext(), character, rule) : window.evaluateCollectionRule(character, rule);
 const predicate = item => compileCollection(item.rules, item.mode, evaluateRule);
 const text = value => esc(String(value ?? ''));
-function close() { root?.classList.add('hidden'); }
+let openedFrom;
+let collectionQuery = '';
+function reveal() {
+    if (!root.classList.contains('hidden')) return;
+    openedFrom = document.activeElement;
+    root.classList.remove('hidden');
+    root.querySelector('[data-action="close"]').focus();
+}
+function close() {
+    if (!root || root.classList.contains('hidden')) return;
+    root.classList.add('hidden');
+    CoreAPI.restoreOverlayLauncherFocus(openedFrom);
+}
 const errorKeys = new Map([
     ["Invalid collection rule mode", 'collection.error.invalid-mode'],
     ["Add at least one rule", 'collection.error.empty-rules'],
@@ -96,7 +108,7 @@ function render() {
     const orderIndex = new Map(manualOrder.map((id, index) => [id, index]));
     manual.sort((a, b) => Number(!!manualPins[b.uid]) - Number(!!manualPins[a.uid]) || (orderIndex.get(a.uid) ?? Infinity) - (orderIndex.get(b.uid) ?? Infinity));
     const avatars = new Set(all.map(c => c.avatar));
-    const query = root.querySelector('[data-role="search"]')?.value || '';
+    const query = collectionQuery;
     const term = query.trim().toLowerCase();
     const dynamic = collections.filter(c => c.name.toLowerCase().includes(term)).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
     const visibleManual = manual.filter(c => c.name.toLowerCase().includes(term));
@@ -105,13 +117,14 @@ function render() {
         try { count = previewCollection(all, predicate(item), 0).count; } catch { return `<div class="cl-library-empty">${clLocaleMarkup("ui.invalid-rule-49967ed1", [(text(item.name))])}</div>`; }
         return shelf(item, 'dynamic', count);
     }).join('');
-    root.querySelector('.cl-library-body').innerHTML = `<div class="cl-library-intro"><div><h3 data-cl-i18n-text="ui.your-characters-your-way">Your characters, your way</h3><p data-cl-i18n-text="ui.browse-playlists-and-collections-that-update-as">Browse playlists and collections that update as your library changes.</p><button data-cl-i18n-text="ui.discover-for-you" class="glass-btn" type="button" data-action="personal">Discover for You</button></div><label data-cl-i18n-text="ui.open-my-library-at-startup"><input type="checkbox" data-role="startup" ${CoreAPI.getSetting('clStartMyLibrary') ? 'checked' : ''}> Open My Library at startup</label></div>
+    root.querySelector('.cl-library-body').innerHTML = `<div class="cl-library-intro"><button data-cl-i18n-text="ui.discover-for-you" class="glass-btn" type="button" data-action="personal">Discover for You</button><label data-cl-i18n-text="ui.open-my-library-at-startup"><input type="checkbox" data-role="startup" ${CoreAPI.getSetting('clStartMyLibrary') ? 'checked' : ''}> Open My Library at startup</label></div>
         <div class="cl-library-stats"><button data-action="all"><strong>${all.length}</strong><span data-cl-i18n-text="ui.characters">Characters</span></button><button data-action="favorites"><strong>${favorites}</strong><span data-cl-i18n-text="ui.favorites">Favorites</span></button><button data-action="recent"><strong>${recent}</strong><span data-cl-i18n-text="ui.added-in-30-days">Added in 30 days</span></button></div>
-        <div class="cl-library-toolbar">${window.libraryQualityHasResults?.() ? '<button data-cl-i18n-title="ui.results-are-from-the-last-scan-and" data-cl-i18n-text="ui.last-quality-results" class="glass-btn" data-action="quality" title="Results are from the last scan and may be out of date">Last Quality results</button>' : ''}<button class="glass-btn" data-action="saved">${clLocaleMarkup("ui.saved-for-later-216ddedd", [(bookmarksError ? text(clLocaleText('collection.unavailable')) : bookmarks.length)])}</button><input data-cl-i18n-placeholder="ui.search-collections" type="search" data-role="search" placeholder="Search collections" value="${text(query)}"><button data-cl-i18n-text="ui.dynamic-collection" class="glass-btn" data-action="create">+ Dynamic collection</button><button data-cl-i18n-text="ui.manage-playlists-2" class="glass-btn" data-action="manage">Manage playlists</button></div>
+        <div class="cl-library-toolbar">${window.libraryQualityHasResults?.() ? '<button data-cl-i18n-title="ui.results-are-from-the-last-scan-and" data-cl-i18n-text="ui.last-quality-results" class="glass-btn" data-action="quality" title="Results are from the last scan and may be out of date">Last Quality results</button>' : ''}<button class="glass-btn" data-action="saved">${clLocaleMarkup("ui.saved-for-later-216ddedd", [(bookmarksError ? text(clLocaleText('collection.unavailable')) : bookmarks.length)])}</button><input data-cl-i18n-placeholder="ui.search-collections" data-cl-i18n-aria-label="ui.search-collections" aria-label="Search collections" type="search" data-role="search" placeholder="Search collections" value="${text(query)}"><button data-cl-i18n-text="ui.dynamic-collection" class="glass-btn" data-action="create">+ Dynamic collection</button><button data-cl-i18n-text="ui.manage-playlists-2" class="glass-btn" data-action="manage">Manage playlists</button></div>
         <h3 data-cl-i18n-text="ui.dynamic-collections">Dynamic collections</h3><div class="cl-library-shelves">${cards || '<div data-cl-i18n-text="ui.no-collections-found-create-one-using-your" class="cl-library-empty">No collections found. Create one using your favorite filters.</div>'}</div>
         <h3 data-cl-i18n-text="ui.manual-collections">Manual collections <small data-cl-i18n-text="ui.playlists">Playlists</small></h3><div class="cl-library-shelves">${visibleManual.map(item => shelf(item, 'manual', (item.characters || []).filter(avatar => avatars.has(avatar)).length)).join('') || '<div data-cl-i18n-text="ui.no-playlists-found-create-a-playlist-to" class="cl-library-empty">No playlists found. Create a playlist to organize cards manually.</div>'}</div>`;
     root.querySelector('[data-role="search"]').addEventListener('input', e => {
         const position = e.target.selectionStart;
+        collectionQuery = e.target.value;
         render();
         const replacement = root.querySelector('[data-role="search"]');
         replacement.focus(); replacement.setSelectionRange(position, position);
@@ -144,7 +157,7 @@ function showForm(item = null) {
     editing = item?.id || null;
     editingSnapshot = item ? JSON.stringify(item) : null;
     const saved = item || { name: '', mode: 'and', icon: icons[0], color: '#8c7af0', rules: [{ field: 'name', operator: 'contains', value: '' }] };
-    root.querySelector('.cl-library-body').innerHTML = `<div class="cl-library-form"><button data-cl-i18n-text="ui.my-library-2" data-action="back">← My Library</button><h3>${text(item ? clLocaleText('collection.edit-title') : clLocaleText('collection.new-title'))}</h3><label data-cl-i18n-text="ui.name">Name<input data-role="name" maxlength="100" value="${text(saved.name)}"></label><div class="cl-library-form-row"><label data-cl-i18n-text="ui.icon">Icon<select data-role="icon">${options(icons.map(x => [x,x.slice(3).replaceAll('-', ' ')]), saved.icon)}</select></label><label data-cl-i18n-text="ui.color">Color<input type="color" data-role="color" value="${/^#[0-9a-f]{6}$/i.test(saved.color || '') ? saved.color : '#8c7af0'}"></label><label data-cl-i18n-text="ui.match">Match<select data-role="mode">${options([['and',clLocaleText('collection.all-rules')],['or',clLocaleText('collection.any-rule')]], saved.mode)}</select></label></div><p data-cl-i18n-text="ui.local-st-tags-are-separate-from-card">Local ST tags are separate from card tags and require a connected host.</p><label data-cl-i18n-text="ui.use-existing-filter-preset">Use existing filter preset<select data-role="preset"><option data-cl-i18n-text="ui.choose-preset" value="">Choose preset…</option></select></label><div data-role="rules">${saved.rules.map(row).join('')}</div><button data-cl-i18n-text="ui.add-rule" data-action="add-rule">+ Add rule</button><p class="cl-library-preview" data-role="preview" aria-live="polite"></p><button data-cl-i18n-text="ui.save-collection" class="glass-btn" data-action="save">Save collection</button></div>`;
+    root.querySelector('.cl-library-body').innerHTML = `<div class="cl-library-form"><button data-cl-i18n-text="ui.my-library-2" data-action="back">← My Library</button><h3>${text(item ? clLocaleText('collection.edit-title') : clLocaleText('collection.new-title'))}</h3><label data-cl-i18n-text="ui.name">Name<input data-role="name" maxlength="100" value="${text(saved.name)}"></label><div class="cl-library-form-row"><label data-cl-i18n-text="ui.icon">Icon<select data-role="icon">${options(icons.map(x => [x,x.slice(3).replaceAll('-', ' ')]), saved.icon)}</select></label><label data-cl-i18n-text="ui.color">Color<input type="color" data-role="color" value="${/^#[0-9a-f]{6}$/i.test(saved.color || '') ? saved.color : '#8c7af0'}"></label><label data-cl-i18n-text="ui.match">Match<select data-role="mode">${options([['and',clLocaleText('collection.all-rules')],['or',clLocaleText('collection.any-rule')]], saved.mode)}</select></label></div><p data-cl-i18n-text="ui.local-st-tags-are-separate-from-card">Local ST tags are separate from card tags and require a connected host.</p><label data-cl-i18n-text="ui.use-existing-filter-preset">Use existing filter preset<select data-role="preset"><option data-cl-i18n-text="ui.choose-preset" value="">Choose preset…</option></select></label><div data-role="rules">${saved.rules.map(row).join('')}</div><button data-cl-i18n-text="ui.add-rule" data-action="add-rule">+ Add rule</button><p class="cl-library-preview" data-role="preview" aria-live="polite"></p><button data-cl-i18n-text="ui.save-collection" class="action-btn primary" data-action="save">Save collection</button></div>`;
     root.querySelector('.cl-library-form').addEventListener('input', preview);
     root.querySelector('.cl-library-form').addEventListener('change', e => {
         const ruleEl = e.target.closest('.cl-rule');
@@ -173,9 +186,18 @@ async function action(button) {
     const what = button.dataset.action;
     const item = collections.find(x => x.id === button.dataset.id);
     if (what === 'close') return close();
-    if (what === 'reload' || what === 'back') return refresh();
+    if (what === 'reload' || what === 'back') {
+        const restore = button.closest('.cl-library-saved') ? 'saved' : 'create';
+        await refresh();
+        root.querySelector('[data-action="' + restore + '"]')?.focus();
+        return;
+    }
     if (what === 'quality') { close(); return window.openLibraryQualityResults?.(); }
-    if (what === 'saved') return showSaved();
+    if (what === 'saved') {
+        await showSaved();
+        root.querySelector('.cl-library-saved [data-action="back"]')?.focus();
+        return;
+    }
     if (what === 'remove-saved' || what === 'import-saved') {
         const saved = bookmarks.find(x => x.provider === button.dataset.provider && x.id === button.dataset.id);
         if (!saved) throw new Error('Saved item no longer exists');
@@ -243,12 +265,12 @@ async function action(button) {
 }
 export async function openMyLibrary() {
     if (!root) return;
-    root.classList.remove('hidden');
+    reveal();
     await refresh();
 }
 export async function openSavedForLater() {
     if (!root) return;
-    root.classList.remove('hidden');
+    reveal();
     try { await showSaved(); }
     catch (error) { notice(error); await refresh(); }
 }
@@ -258,11 +280,11 @@ export function init() {
     window.clAttachBookmarkPreview = attachBookmarkPreview;
     document.head.insertAdjacentHTML('beforeend', `<link rel="stylesheet" href="${new URL('./my-library.css', import.meta.url).href}">`);
     root = document.createElement('div'); root.id = 'myLibraryOverlay'; root.className = 'modal-overlay hidden';
-    root.innerHTML = `<section class="cl-library-modal" role="dialog" aria-modal="true" aria-labelledby="myLibraryTitle"><header><div><span data-cl-i18n-text="ui.character-library">CHARACTER LIBRARY</span><h2 data-cl-i18n-text="ui.my-library" id="myLibraryTitle">My Library</h2></div><button data-cl-i18n-aria-label="ui.close" data-action="close" aria-label="Close">×</button></header><div class="cl-library-body"></div></section>`;
+    root.innerHTML = `<section class="cl-library-modal" role="dialog" aria-modal="true" aria-labelledby="myLibraryTitle"><header><h2 data-cl-i18n-text="ui.my-library" id="myLibraryTitle">My Library</h2><button data-cl-i18n-aria-label="ui.close" data-action="close" aria-label="Close">×</button></header><div class="cl-library-body"></div></section>`;
     document.body.append(root);
     root.addEventListener('click', e => { if (e.target === root) return close(); const button = e.target.closest('[data-action]'); if (button) Promise.resolve(action(button)).catch(notice); });
     document.getElementById('myLibraryBtn')?.addEventListener('click', openMyLibrary);
-    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !root.classList.contains('hidden')) close(); });
+    window.registerOverlay?.({ id:root.id, tier:7, close });
     document.addEventListener('cl-source-presence-changed', () => {
         if (!root.classList.contains('hidden') && root.querySelector('.cl-library-saved')) renderSaved();
     });
@@ -287,7 +309,7 @@ function renderSaved() {
     const local = localBookmarks();
     const term = savedQuery.trim().toLowerCase();
     const visible = bookmarks.filter(x => (!savedProvider || x.provider === savedProvider) && (!term || (x.name + ' ' + x.author).toLowerCase().includes(term)));
-    root.querySelector('.cl-library-body').innerHTML = `<div class="cl-library-saved"><button data-cl-i18n-text="ui.my-library-2" data-action="back">← My Library</button><h3 data-cl-i18n-text="ui.saved-for-later">Saved for Later</h3><p data-cl-i18n-text="ui.saved-locally-opening-this-list-does-not">Saved locally. Opening this list does not contact catalogs.</p><div class="cl-library-toolbar"><input data-cl-i18n-placeholder="ui.search-name-or-author" type="search" data-role="saved-search" placeholder="Search name or author" value="${text(savedQuery)}"><select data-cl-i18n-aria-label="ui.filter-by-source" data-role="saved-provider" aria-label="Filter by source">${options([['',clLocaleText('collection.all-sources')],['spicychat','SpicyChat'],['chartavern','CharacterTavern'],['botbooru','Botbooru']], savedProvider)}</select></div><div class="cl-library-saved-list">${visible.map(item => `<article><div><strong>${text(item.name || clLocaleText('collection.unnamed'))}</strong><small>${text(item.author || clLocaleText('collection.unknown-author'))} · ${text(providerName(item.provider))} · ${text(new Date(item.addedAt).toLocaleDateString(document.documentElement.lang))} ${local.has(item.provider + '\0' + item.id) ? ' · ' + text(clLocaleText('ui.in-library')) : ''}</small></div><div><a data-cl-i18n-text="ui.source" href="${text(item.url)}" target="_blank" rel="noopener noreferrer">Source</a> <button data-cl-i18n-text="ui.preview-import" data-action="import-saved" data-provider="${text(item.provider)}" data-id="${text(item.id)}">Preview &amp; import</button> <button data-cl-i18n-text="ui.remove" data-action="remove-saved" data-provider="${text(item.provider)}" data-id="${text(item.id)}">Remove</button></div></article>`).join('') || '<div data-cl-i18n-text="ui.no-saved-cards-match-save-a-card" class="cl-library-empty">No saved cards match. Save a card from a supported online catalog.</div>'}</div></div>`;
+    root.querySelector('.cl-library-body').innerHTML = `<div class="cl-library-saved"><button data-cl-i18n-text="ui.my-library-2" data-action="back">← My Library</button><h3 data-cl-i18n-text="ui.saved-for-later">Saved for Later</h3><p data-cl-i18n-text="ui.saved-locally-opening-this-list-does-not">Saved locally. Opening this list does not contact catalogs.</p><div class="cl-library-toolbar"><input data-cl-i18n-placeholder="ui.search-name-or-author" data-cl-i18n-aria-label="ui.search-name-or-author" aria-label="Search name or author" type="search" data-role="saved-search" placeholder="Search name or author" value="${text(savedQuery)}"><select data-cl-i18n-aria-label="ui.filter-by-source" data-role="saved-provider" aria-label="Filter by source">${options([['',clLocaleText('collection.all-sources')],['spicychat','SpicyChat'],['chartavern','CharacterTavern'],['botbooru','Botbooru']], savedProvider)}</select></div><div class="cl-library-saved-list">${visible.map(item => `<article><div><strong>${text(item.name || clLocaleText('collection.unnamed'))}</strong><small>${text(item.author || clLocaleText('collection.unknown-author'))} · ${text(providerName(item.provider))} · ${text(new Date(item.addedAt).toLocaleDateString(document.documentElement.lang))} ${local.has(item.provider + '\0' + item.id) ? ' · ' + text(clLocaleText('ui.in-library')) : ''}</small></div><div><a data-cl-i18n-text="ui.source" href="${text(item.url)}" target="_blank" rel="noopener noreferrer">Source</a> <button data-cl-i18n-text="ui.preview-import" data-action="import-saved" data-provider="${text(item.provider)}" data-id="${text(item.id)}">Preview &amp; import</button> <button data-cl-i18n-text="ui.remove" data-action="remove-saved" data-provider="${text(item.provider)}" data-id="${text(item.id)}">Remove</button></div></article>`).join('') || '<div data-cl-i18n-text="ui.no-saved-cards-match-save-a-card" class="cl-library-empty">No saved cards match. Save a card from a supported online catalog.</div>'}</div></div>`;
     root.querySelector('[data-role="saved-search"]').addEventListener('input', e => { savedQuery = e.target.value; const pos = e.target.selectionStart; renderSaved(); const input = root.querySelector('[data-role="saved-search"]'); input?.focus(); input?.setSelectionRange(pos,pos); });
     root.querySelector('[data-role="saved-provider"]').addEventListener('change', e => { savedProvider = e.target.value; renderSaved(); });
 }

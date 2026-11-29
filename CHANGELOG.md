@@ -1,5 +1,10 @@
 # Changelog
 
+## 7.11.0 — Interface and accessibility improvements
+
+- Improved Duplicate Manager navigation, portraits, filters, individual and batch review previews and quarantine guidance.
+- Improved keyboard access, modal focus, responsive text and comparison views. [Visual test matrix](VISUAL_TEST_MATRIX.md)
+
 ## 7.10.0 — Internationalization and Russian localization
 
 - Added independent Auto, English and Russian interface language settings scoped to the active SillyTavern profile in the current browser.

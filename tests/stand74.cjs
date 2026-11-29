@@ -84,8 +84,23 @@ function readablePng(avatar) {
     return pngTools().then(parser => JSON.parse(parser.read(fs.readFileSync(path.join(data,'characters',avatar)))));
 }
 
-async function context(browser, mobile = false) {
-    const c = await browser.newContext(mobile ? { viewport:{width:typeof mobile==='number'?mobile:390,height:844}, isMobile:true, deviceScaleFactor:1, hasTouch:true, locale:'en-US' } : {viewport:{width:1440,height:960}, locale:'en-US'});
+async function context(browser, mobile = false, { viewport, zoom = 1 } = {}) {
+    const options = mobile
+        ? { viewport:viewport || {width:typeof mobile === 'number' ? mobile : 390,height:844}, isMobile:true, deviceScaleFactor:1, hasTouch:true, locale:'en-US' }
+        : { viewport:viewport || {width:1440,height:960}, locale:'en-US' };
+    const c = zoom === 1 ? await browser.newContext(options)
+        : await chromium.launchPersistentContext('', { ...launchOptions, ...options });
+    if (zoom !== 1) {
+        try {
+            const settings = await c.newPage();
+            await settings.goto('chrome://settings/appearance');
+            await settings.evaluate(value => chrome.settingsPrivate.setDefaultZoom(value), zoom);
+            await settings.close();
+        } catch (error) {
+            await c.close();
+            throw error;
+        }
+    }
     const requests = [];
     await c.route('**/*', async route => {
         const url = new URL(route.request().url());
@@ -144,11 +159,11 @@ async function context(browser, mobile = false) {
     return { context:c,requests };
 }
 
-async function launch() {
-    return chromium.launch({headless:true, channel: 'chrome',
-        args:['--disable-background-networking','--disable-component-update','--disable-default-apps','--no-first-run',
-            '--disable-sync','--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
-}
+const launchOptions = { headless:true, channel:'chrome',
+    args:['--disable-background-networking','--disable-component-update','--disable-default-apps','--no-first-run',
+        '--disable-sync','--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] };
+
+async function launch() { return chromium.launch(launchOptions); }
 
 async function library(c) {
     const page = await c.newPage();
