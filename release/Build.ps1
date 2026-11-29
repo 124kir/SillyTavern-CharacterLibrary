@@ -9,7 +9,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression
 $repository = Split-Path -Parent $PSScriptRoot
-$sourceCommit = '214d29acf785a71cd8b98d690ea7d6583c2a95ef'
+$sourceCommit = 'd1ece96cddf3042fe0fef132760236dabb9256d7'
 $destinationPath = [IO.Path]::GetFullPath($Destination)
 if (!$destinationPath.EndsWith('.zip', [StringComparison]::OrdinalIgnoreCase)) { throw 'Destination must end in .zip' }
 if ((Test-Path -LiteralPath $destinationPath) -or (Test-Path -LiteralPath ($destinationPath + '.sha256'))) {

@@ -31,6 +31,11 @@ async function checkJannyError(page, language) {
         select.value = 'jannyai';
         select.dispatchEvent(new Event('change', { bubbles: true }));
     });
+    const sort = page.locator('#jannySortSelect');
+    assert.equal(await sort.inputValue(), 'newest');
+    const expectedSort = ru ? '🆕 Сначала новые' : '🆕 Newest';
+    await page.waitForFunction(expected => document.getElementById('jannySortSelect')
+        ?._customSelect?.trigger.textContent.trim() === expected, expectedSort, wait);
     const banner = page.locator('#jannyGrid .browse-error-banner');
     await banner.waitFor(wait);
     assert.match(await banner.innerText(), ru ? /Поиск недоступен/ : /Search setup is unavailable/);
