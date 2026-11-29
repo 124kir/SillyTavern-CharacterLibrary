@@ -2254,7 +2254,8 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
         const btn = document.createElement('button');
         btn.id = 'mobileMenuBtn';
         btn.innerHTML = '<i class="fa-solid fa-ellipsis-vertical"></i>';
-        btn.title = (globalThis.clTranslateUi?.("ui.more") ?? 'More');
+        btn.title = (globalThis.clTranslateUi?.('ui.more') ?? 'More');
+        btn.setAttribute('data-cl-i18n-title', 'ui.more');
         btn.style.cssText = 'display:flex!important;align-items:center;justify-content:center';
         topbar.appendChild(btn);
 
@@ -2262,7 +2263,8 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
 
         addSheetHandle(sheet);
 
-        // Clone items from the desktop menu
+        // Keep the cloned labels in sync with the desktop menu.
+        const updateLabels = [];
         const moreOptionsMenu = document.getElementById('moreOptionsMenu');
         if (moreOptionsMenu) {
             const items = moreOptionsMenu.querySelectorAll('.dropdown-item');
@@ -2281,8 +2283,9 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
                     mobileItem.appendChild(iconClone);
                 }
 
-                const text = item.textContent.trim();
-                mobileItem.appendChild(document.createTextNode(text));
+                const label = document.createTextNode(item.textContent.trim());
+                mobileItem.appendChild(label);
+                updateLabels.push(() => { label.data = item.textContent.trim(); });
 
                 // Click the real button
                 mobileItem.addEventListener('click', () => {
@@ -2299,7 +2302,7 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
         if (syncDropdown) {
             const syncItem = document.createElement('button');
             syncItem.className = 'mobile-sheet-item';
-            syncItem.innerHTML = ("<i class=\"fa-solid fa-bell\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.notifications", []) ?? "Notifications") + "");
+            syncItem.innerHTML = '<i class="fa-solid fa-bell"></i> <span data-cl-i18n-text="ui.notifications">Notifications</span>';
             syncItem.addEventListener('click', () => {
                 close();
                 // Small delay so the sheet closes first
@@ -2313,7 +2316,7 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
         const providerSwitchItem = document.createElement('button');
         providerSwitchItem.className = 'mobile-sheet-item';
         providerSwitchItem.style.display = 'none';
-        providerSwitchItem.innerHTML = ("<i class=\"fa-solid fa-shuffle\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.switch-provider", []) ?? "Switch Provider") + " " + "<i class=\"fa-solid fa-chevron-right\" style=\"margin-left:auto;font-size:0.7rem;opacity:0.5;\"></i>");
+        providerSwitchItem.innerHTML = '<i class="fa-solid fa-shuffle"></i> <span data-cl-i18n-text="ui.switch-provider">Switch Provider</span> <i class="fa-solid fa-chevron-right" style="margin-left:auto;font-size:0.7rem;opacity:0.5;"></i>';
         sheet.appendChild(providerSwitchItem);
 
         // Sub-drawer for provider selection
@@ -2365,7 +2368,7 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
         const backToSTItem = document.createElement('button');
         backToSTItem.className = 'mobile-sheet-item';
         backToSTItem.id = 'mobileBackToSTItem';
-        backToSTItem.innerHTML = ("<i class=\"fa-solid fa-arrow-left\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.back-to-sillytavern-64e79560", []) ?? "Back to SillyTavern") + "");
+        backToSTItem.innerHTML = '<i class="fa-solid fa-arrow-left"></i> <span data-cl-i18n-text="ui.back-to-sillytavern-64e79560">Back to SillyTavern</span>';
         backToSTItem.style.display = (window.isEmbedded && !window.embeddedShowTopBar) ? '' : 'none';
         backToSTItem.addEventListener('click', () => {
             close();
@@ -2383,7 +2386,10 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
             }
         });
 
+        const refreshLabels = () => updateLabels.forEach(update => update());
+        document.addEventListener('cl:languagechange', refreshLabels);
         btn.addEventListener('click', () => {
+            refreshLabels();
             const isOnline = getActiveView() === 'online';
             providerSwitchItem.style.display = isOnline ? '' : 'none';
 
