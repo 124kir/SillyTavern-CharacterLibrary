@@ -12574,7 +12574,6 @@ body.embedded-mode .logo-area {
 
 /* The public edition keeps saved source metadata and exposes authorized imports. */
 [data-section="online"],
-.settings-group:has(#settingsCivitaiApiKey),
 .settings-group:has(#settingsPixivCookie) {
     display: none !important;
 }

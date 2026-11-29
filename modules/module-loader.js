@@ -7,6 +7,7 @@
  */
 
 import ProviderRegistry from './providers/provider-registry.js';
+import { classifyCatalogImport, registerCatalogDirectory } from './providers/catalog-directory.js';
 import CoreAPI from './core-api.js';
 
 
@@ -359,6 +360,8 @@ async function initModuleSystem() {
 
     loadModuleCSS('./providers/browse-shared.css');
     loadModuleCSS('./providers/discovery.css');
+    registerCatalogDirectory(ProviderRegistry);
+    window.classifyCatalogImport = classifyCatalogImport;
     await ProviderRegistry.initProviders(CoreAPI);
     window.ProviderRegistry = ProviderRegistry;
     window.closeActiveBrowseDropdowns = ProviderRegistry.closeActiveBrowseDropdowns;

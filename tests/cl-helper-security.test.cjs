@@ -154,5 +154,33 @@ test('public helper exposes local routes and no catalog or account routes', () =
     for (const route of ['get /health', 'post /character-link', 'post /duplicate-review-cas', 'post /library-storage-cas']) {
         assert.ok(routes.has(route), route);
     }
-    assert.ok([...routes.keys()].every(route => !/pygmalion|botbooru|spicy|chartavern|ct-proxy|datacat|dc-|janitor|civitai|pixiv|imgchest|saucepan|dropbox/i.test(route)));
+    assert.deepEqual([...routes.keys()].filter(route => route.includes('civitai')).sort(), ['delete /civitai-byok','get /civitai-byok','get /civitai-byok/images','post /civitai-byok']);
+    assert.ok([...routes.keys()].every(route => !/pygmalion|botbooru|spicy|chartavern|ct-proxy|datacat|dc-|janitor|pixiv|imgchest|saucepan|dropbox/i.test(route)));
+});
+
+test('Civitai BYOK isolates profiles, redacts responses and stops using cleared keys', async t => {
+    const key = 'synthetic-fixture-A';
+    const endpoint = 'get /civitai-byok/images';
+    const query = { kind:'postId', id:'42' };
+    const upstream = t.mock.method(globalThis, 'fetch', async (url, options) => {
+        assert.equal(url.href, 'https://civitai.com/api/v1/images?postId=42&limit=200');
+        assert.equal(options.redirect, 'error');
+        assert.equal(options.headers.Authorization, 'Bearer ' + key);
+        return Response.json({ items:[
+            { id:1, url:'https://image.civitai.com/synthetic.jpeg?volatile=synthetic', privateField:key },
+            { id:2, url:'https://example.invalid/other.jpeg' },
+        ] });
+    });
+    assert.equal((await request('post /civitai-byok', { body:{ value:key } })).code, 403);
+    assert.deepEqual((await request('post /civitai-byok', { handle:'a', body:{ value:key } })).body, { configured:true });
+    assert.deepEqual((await request('get /civitai-byok', { handle:'b' })).body, { configured:false });
+    assert.equal((await request(endpoint, { handle:'b',query })).code, 401);
+    assert.equal((await request(endpoint, { handle:'a',query:{ ...query, kind:'unexpected' } })).code, 400);
+    assert.equal(upstream.mock.callCount(), 0);
+    const result = await request(endpoint, { handle:'a',query });
+    assert.deepEqual(result.body, { items:[{ id:1, url:'https://image.civitai.com/synthetic.jpeg' }] });
+    assert.equal(result.headers.get('Cache-Control'), 'no-store');
+    assert.deepEqual((await request('delete /civitai-byok', { handle:'a' })).body, { configured:false });
+    assert.equal((await request(endpoint, { handle:'a',query })).code, 401);
+    assert.equal(upstream.mock.callCount(), 1);
 });

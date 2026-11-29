@@ -1,5 +1,6 @@
 // Civitai public image API for an explicit post or image URL.
 import { registerExtractor } from './extractor-registry.js';
+import { apiRequest } from '../core-api.js';
 
 async function extractImages(url, { signal } = {}) {
     const match = /^https:\/\/civitai\.com\/(posts|images)\/(\d+)(?:[/?#]|$)/i.exec(url);
@@ -7,10 +8,16 @@ async function extractImages(url, { signal } = {}) {
     if (signal?.aborted) return { images: [], aborted: true };
 
     const endpoint = new URL('https://civitai.com/api/v1/images');
-    endpoint.searchParams.set(match[1].toLowerCase() === 'posts' ? 'postId' : 'imageId', match[2]);
+    const kind = match[1].toLowerCase() === 'posts' ? 'postId' : 'imageId';
+    endpoint.searchParams.set(kind, match[2]);
     endpoint.searchParams.set('limit', '200');
     try {
-        const response = await fetch(endpoint, { signal, credentials: 'omit', redirect: 'error' });
+        const status = await apiRequest('/plugins/cl-helper/civitai-byok', 'GET', null, { signal });
+        const authenticated = status.ok && (await status.json()).configured === true;
+        const query = new URLSearchParams({ kind, id: match[2] });
+        const response = authenticated
+            ? await apiRequest('/plugins/cl-helper/civitai-byok/images?' + query, 'GET', null, { signal })
+            : await fetch(endpoint, { signal, credentials: 'omit', redirect: 'error' });
         if (!response.ok) return { images: [], error: 'Civitai HTTP ' + response.status };
         const { items } = await response.json();
         const images = (Array.isArray(items) ? items.slice(0, 200) : []).flatMap(item => {
@@ -18,6 +25,8 @@ async function extractImages(url, { signal } = {}) {
             let image;
             try { image = new URL(item.url); } catch { return []; }
             if (image.origin !== 'https://image.civitai.com' || image.username || image.password) return [];
+            image.search = '';
+            image.hash = '';
             return [{ url: image.href, filename: 'civitai_' + String(item.id ?? image.pathname.split('/').pop()).replace(/[^a-zA-Z0-9_.-]/g, '_') + '.jpeg' }];
         });
         return images.length ? { images } : { images, error: 'No public images found' };

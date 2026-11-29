@@ -1,19 +1,15 @@
-# Character Library 7.11.0 Public Preview
+# Character Library 7.11.1 Candidate
 
 ## English
 
-- **Local library.** Includes English and Russian localization, editor, collections, saved filters, local card diagnostics, duplicate review, PNG import and Card Recommender with review before sending an AI request.
-- **Catalog availability.** Universal Discovery and AI Character Finder open, but this release ships with zero authorized character-search adapters. Live catalog search, catalog previews and remote Smart Import are unavailable. Saved bookmarks open the source site in the browser.
-- **Supported online paths.** Import an authorized card from a direct file link, or use Botbooru’s documented export and URL import. Civitai gallery import uses the public image API for an explicit post or image link. The Civitai transport was checked with a fixture.
-- **Install and update.** Use the Windows ZIP and its SHA-256 sidecar. It pairs Character Library 7.11.0 with cl-helper 1.12.9. The paired procedure was tested on a synthetic SillyTavern 1.19.1 with Node.js 22.15.0 or later required by the helper.
-
-[Installation and rollback](https://github.com/124kir/SillyTavern-CharacterLibrary/blob/preview/UPDATE_AND_ROLLBACK.md) · [Provider compatibility](https://github.com/124kir/SillyTavern-CharacterLibrary/blob/preview/CATALOG_COMPATIBILITY_MATRIX.md)
+- Restores the ten catalog tabs and local source links. Use a provider-authorized card file, a Chub character URL or a Botbooru PNG export URL. Smart Import can review duplicates when an authorized URL resolves to a card.
+- Universal Discovery and AI Character Finder share registered capabilities. This candidate has no verified live character-search API for the ten catalogs.
+- Civitai image import supports anonymous access or a personal API key for the active profile. The key is held in cl-helper memory until cleared or restarted. The extension does not migrate keys previously stored in settings.
+- Windows package pairs Character Library 7.11.1 with cl-helper 1.12.10.
 
 ## Русский
 
-- **Локальная библиотека.** Включены интерфейс на английском и русском, редактор, коллекции, сохранённые фильтры, диагностика карточек, менеджер дубликатов, импорт PNG и рекомендации с проверкой данных перед отправкой ИИ-запроса.
-- **Доступность каталогов.** Universal Discovery и AI Character Finder открываются, но в комплекте нет адаптеров с подтверждённым доступом к поиску по каталогам персонажей. Живой поиск, предпросмотр каталога и Smart Import из удалённых источников недоступны. Сохранённые закладки открывают сайт источника в браузере.
-- **Сетевые сценарии.** Доступен импорт разрешённой карточки по прямой ссылке на файл. Botbooru документирует экспорт и импорт по URL. Civitai использует публичный API для явной ссылки на пост или изображение. Транспорт Civitai проверен на синтетическом ответе.
-- **Установка и обновление.** Используйте Windows ZIP и файл SHA-256. В комплекте Character Library 7.11.0 и cl-helper 1.12.9. Парная установка проверена на синтетическом SillyTavern 1.19.1. Для helper нужен Node.js от 22.15.0.
-
-[Установка и откат](https://github.com/124kir/SillyTavern-CharacterLibrary/blob/preview/UPDATE_AND_ROLLBACK.md) · [Совместимость провайдеров](https://github.com/124kir/SillyTavern-CharacterLibrary/blob/preview/CATALOG_COMPATIBILITY_MATRIX.md)
+- Возвращены вкладки десяти каталогов и ссылки из сохранённых метаданных. Можно импортировать разрешённый файл, ссылку на карточку Chub или URL экспорта PNG Botbooru. При совпадении разрешённого импорта доступна сверка Smart Import.
+- Universal Discovery и AI Character Finder используют общий контракт адаптеров. Подтверждённых контрактов живого поиска по десяти каталогам в этом кандидате нет.
+- Для изображений Civitai доступны анонимный режим и личный ключ. Ключ хранится в памяти cl-helper только для активного профиля и сбрасывается при очистке или перезапуске. Ранее сохранённые ключи из настроек не мигрируют автоматически.
+- Windows-комплект включает Character Library 7.11.1 и cl-helper 1.12.10.

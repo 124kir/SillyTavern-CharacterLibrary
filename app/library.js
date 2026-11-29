@@ -565,7 +565,6 @@ const DEFAULT_SETTINGS = {
     botbooruUseTagWeights: false,
     ctCookie: null,
     ctAutoKeepAlive: true,
-    civitaiApiKey: null,
     pixivCookie: null,
 
     // ---- NSFW Toggles ----
@@ -2602,8 +2601,6 @@ function setupSettingsModal() {
         if (saucepanTokenInput) saucepanTokenInput.value = getSetting('saucepanToken') || '';
         // Not just field repopulation: this also re-reads the managed browser's live state, which
         // can have started or idle-stopped since the panel was last built.
-        const civitaiApiKeyInput = document.getElementById('settingsCivitaiApiKey');
-        if (civitaiApiKeyInput) civitaiApiKeyInput.value = getSetting('civitaiApiKey') || '';
         const pixivCookieInput = document.getElementById('settingsPixivCookie');
         if (pixivCookieInput) pixivCookieInput.value = getSetting('pixivCookie') || '';
         // onchange, not addEventListener: this runs on every settings open, so a listener would
@@ -3942,7 +3939,6 @@ function setupSettingsModal() {
             botbooruToken: getSetting('botbooruToken') || null,
             botbooruUsername: getSetting('botbooruUsername') || null,
             botbooruPassword: getSetting('botbooruPassword') || null,
-            civitaiApiKey: getSetting('civitaiApiKey') || null,
             pixivCookie: getSetting('pixivCookie') || null,
         });
         
@@ -4451,6 +4447,31 @@ function setupSettingsModal() {
         }
     }
 
+    const civitaiInput = document.getElementById('settingsCivitaiApiKey');
+    const civitaiStatus = document.getElementById('civitaiByokStatus');
+    let civitaiBusy = false;
+    async function updateCivitaiKey(method) {
+        if (!civitaiInput || !civitaiStatus || civitaiBusy) return;
+        const value = method === 'POST' ? civitaiInput.value.trim() : '';
+        if (method === 'POST' && !value) return;
+        civitaiInput.value = '';
+        civitaiBusy = true;
+        try {
+            const response = await apiRequest('/plugins/cl-helper/civitai-byok', method, method === 'POST' ? { value } : null);
+            if (!response.ok) throw new Error();
+            const { configured } = await response.json();
+            civitaiStatus.textContent = globalThis.clTranslateUi?.(configured ? 'catalog.key-set' : 'catalog.key-unset')
+                ?? (configured ? 'Session key configured' : 'Anonymous access');
+        } catch {
+            civitaiStatus.textContent = globalThis.clTranslateUi?.('catalog.key-error') ?? 'Could not update Civitai authentication';
+        } finally {
+            civitaiBusy = false;
+        }
+    }
+    document.getElementById('saveCivitaiKeyBtn')?.addEventListener('click', () => void updateCivitaiKey('POST'));
+    document.getElementById('clearCivitaiKeyBtn')?.addEventListener('click', () => void updateCivitaiKey('DELETE'));
+    settingsBtn?.addEventListener('click', () => void updateCivitaiKey('GET'));
+
     // Batch check for updates button
     const batchCheckUpdatesBtn = document.getElementById('batchCheckUpdatesBtn');
     if (batchCheckUpdatesBtn) {
@@ -4873,14 +4894,15 @@ const clHelperProtectedRoute = /^\/plugins\/cl-helper\/(?:dc-|civitai-|pixiv-|sa
 async function apiRequest(endpoint, method = 'GET', data = null, options = {}) {
     const catalogHeaders = endpoint.startsWith('/plugins/cl-helper/ct-proxy/') ||
         endpoint.startsWith('/plugins/cl-helper/botbooru-proxy/') ? new Headers(options.headers) : null;
+    const helperMinimum = endpoint.startsWith('/plugins/cl-helper/civitai-byok') ? '1.12.10' : clHelperSecurityMinimum;
     const requiresCurrentHelper = clHelperProtectedRoute.test(endpoint) ||
         (endpoint.startsWith('/plugins/cl-helper/ct-proxy/') && catalogHeaders?.get('X-CL-CT-Public') !== '1') ||
         (endpoint.startsWith('/plugins/cl-helper/botbooru-proxy/') && catalogHeaders?.has('X-CL-Botbooru-Auth'));
     if (requiresCurrentHelper &&
-        (!_clHelperRunningVersion || compareVersions(_clHelperRunningVersion, clHelperSecurityMinimum) < 0)) {
+        (!_clHelperRunningVersion || compareVersions(_clHelperRunningVersion, helperMinimum) < 0)) {
         await checkClHelperPlugin();
-        if (!_clHelperRunningVersion || compareVersions(_clHelperRunningVersion, clHelperSecurityMinimum) < 0) {
-            return Response.json({ error:`Update cl-helper to ${clHelperSecurityMinimum} and restart SillyTavern` }, { status:503 });
+        if (!_clHelperRunningVersion || compareVersions(_clHelperRunningVersion, helperMinimum) < 0) {
+            return Response.json({ error:`Update cl-helper to ${helperMinimum} and restart SillyTavern` }, { status:503 });
         }
     }
     const csrfToken = getCSRFToken();
@@ -18175,7 +18197,7 @@ function cancelActiveImport() {
 }
 
 // Open/close import modal
-importBtn?.addEventListener('click', () => {
+function openCatalogImport(useUrl = true) {
     importModal.classList.add('visible');
     importUrlsInput.value = '';
     importProgress.classList.add('hidden');
@@ -18189,12 +18211,14 @@ importBtn?.addEventListener('click', () => {
     const importStats = document.getElementById('importStats');
     if (importStats) importStats.classList.add('hidden');
     // Reset to URL mode
-    switchImportSource('url');
+    switchImportSource(useUrl ? 'url' : 'local');
     // Reset local file state
     clearImportLocalFiles();
     // Reset abort state
     resetImportAbortState();
-});
+}
+window.openCatalogImport = openCatalogImport;
+importBtn?.addEventListener('click', () => openCatalogImport());
 
 function syncImportAutoDownloadGallery() {
     if (!importAutoDownloadGallery) return;
@@ -18438,7 +18462,7 @@ importClearFiles?.addEventListener('click', () => {
 // config.yaml whitelistImportDomains; no CORS involved), then the hardened
 // media fetch as fallback for hosts ST refuses. Returns a File for the
 // local-import pipeline.
-async function fetchDirectImportFile(url, signal) {
+async function fetchDirectImportFile(url, signal, hostOnly = false) {
     const nameFromUrl = () => {
         let name = '';
         try { name = decodeURIComponent(new URL(url).pathname.split('/').pop() || ''); } catch {}
@@ -18457,9 +18481,10 @@ async function fetchDirectImportFile(url, signal) {
             if (!/\.png$/i.test(name)) name += '.png';
             return new File([blob], name, { type: 'image/png' });
         }
+        if (hostOnly) throw new Error('SillyTavern declined the catalog import');
         debugLog('[Import] ST importURL refused', resp.status, '- falling back to direct fetch:', url);
     } catch (e) {
-        if (signal?.aborted) throw e;
+        if (signal?.aborted || hostOnly) throw e;
         if (/not a character card/.test(e?.message || '')) throw e;
         debugLog('[Import] ST importURL failed, falling back to direct fetch:', e?.message || e);
     }
@@ -18993,8 +19018,17 @@ startImportBtn?.addEventListener('click', async () => {
         const lines = text.split('\n').map(l => l.trim()).filter(l => l);
         const directDownloadEnabled = getSetting('importDirectDownloads') === true;
         let skippedDirectCandidates = 0;
+        let unavailableCatalogLinks = 0;
 
         for (const line of lines) {
+            const catalogImport = window.classifyCatalogImport?.(line);
+            if (catalogImport) {
+                if (catalogImport.available) {
+                    const name = new URL(catalogImport.url).pathname.split('/').filter(Boolean).at(-1);
+                    importItems.push({ displayName: name, directUrl: catalogImport.url, hostOnly: true, catalogImport });
+                } else unavailableCatalogLinks++;
+                continue;
+            }
             const provider = window.ProviderRegistry?.getProviderForUrl(line, { accept: (p) => !!p.parseUrl?.(line) });
             if (provider) {
                 const identifier = provider.parseUrl(line);
@@ -19012,6 +19046,10 @@ startImportBtn?.addEventListener('click', async () => {
             }
         }
 
+        if (unavailableCatalogLinks) {
+            showToast(globalThis.clTranslateUi?.("catalog.import-unavailable") ?? "Use the provider site to export the card and import its PNG file.", "warning");
+            if (!importItems.length && !skippedDirectCandidates) return;
+        }
         if (importItems.length === 0) {
             showToast(skippedDirectCandidates > 0
                 ? (globalThis.clTranslateUi?.("ui.no-recognized-provider-for-to-import-36cf151a", { p0: (skippedDirectCandidates === 1 ? 'that link' : 'those links') }) ?? `No recognized provider for ${skippedDirectCandidates === 1 ? 'that link' : 'those links'}. To import plain file links (catbox, Discord, etc.), turn on Direct Downloads in Settings > General > Imports.`)
@@ -19115,7 +19153,7 @@ startImportBtn?.addEventListener('click', async () => {
         if (item.directUrl && !item.file) {
             try {
                 updateLogEntry(logEntry, `Downloading ${displayName}`, 'pending');
-                item.file = await fetchDirectImportFile(item.directUrl, importAbortState.controller.signal);
+                item.file = await fetchDirectImportFile(item.directUrl, importAbortState.controller.signal, item.hostOnly);
                 updateLogEntry(logEntry, `Checking ${displayName}`, 'pending');
             } catch (e) {
                 if (shouldStop()) { wasCancelled = true; break; }
@@ -19206,7 +19244,26 @@ startImportBtn?.addEventListener('click', async () => {
                             }
                         }, linkIndex);
                         
-                        if (duplicateMatches.length > 0) {
+                        if (duplicateMatches.length > 0 && item.catalogImport) {
+                            const { onlineCard, publicCardFields } = await import('../modules/providers/smart-import.js');
+                            const { provider, source } = item.catalogImport;
+                            const candidate = onlineCard(provider, source, publicCardFields(cardData.data), {
+                                metadata: { fullPath: source }, allowImport: true,
+                            });
+                            const { choice } = await showPreImportDuplicateWarning(candidate, duplicateMatches);
+                            if (shouldStop()) { wasCancelled = true; break; }
+                            if (choice !== 'import') {
+                                skippedCount++;
+                                updateStats();
+                                updateLogEntry(logEntry, displayName + ': ' + (globalThis.clTranslateUi?.(
+                                    choice === 'updated' ? 'ui.selected-local-fields-updated-f00a6fed'
+                                    : choice === 'linked' ? 'ui.source-linked-to-the-selected-local-5bcbf4b7' : 'ui.skipped'
+                                ) ?? 'Reviewed'), 'info');
+                                importProgressFill.style.width = ((i + 1) / importItems.length * 100) + '%';
+                                importProgressCount.textContent = (i + 1) + '/' + importItems.length;
+                                continue;
+                            }
+                        } else if (duplicateMatches.length > 0) {
                             const bestMatch = duplicateMatches[0];
                             const existingName = getCharField(bestMatch.char, 'name');
                             skippedCount++;
@@ -19222,6 +19279,12 @@ startImportBtn?.addEventListener('click', async () => {
                 }
             } catch (e) {
                 debugLog('[Import] Error checking for duplicates:', e);
+                if (item.catalogImport) {
+                    errorCount++;
+                    updateStats();
+                    updateLogEntry(logEntry, displayName + ': ' + (globalThis.clTranslateUi?.('catalog.review-failed') ?? 'Could not review the card'), 'error');
+                    continue;
+                }
                 // Continue with import if duplicate check fails
             }
         }
@@ -20043,7 +20106,7 @@ function openProviderLinkModal(char) {
         if (versionsBtn) versionsBtn.classList.remove('hidden');
         
         // Fetch live stats from the provider (if supported)
-        if (typeof provider.fetchLinkStats === 'function') {
+        if (provider.supportsLinkStats !== false && typeof provider.fetchLinkStats === 'function') {
             if (statsEl) {
                 const fields = provider.linkStatFields || {};
                 const slots = ['stat1', 'stat2', 'stat3'];

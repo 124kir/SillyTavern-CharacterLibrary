@@ -1532,6 +1532,7 @@ export default {
     
     // API
     apiRequest,
+    openCatalogImport: useUrl => window.openCatalogImport(useUrl),
     getCSRFToken,
     
     // Gallery

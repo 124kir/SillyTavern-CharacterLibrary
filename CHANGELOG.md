@@ -1,5 +1,10 @@
 # Changelog
 
+## 7.11.1 — Candidate
+
+- Restored ten catalog tabs, source links and supported URL imports with Smart Import review.
+- Added optional in-memory, profile-scoped Civitai personal-key support.
+
 ## 7.11.0 — Interface and accessibility improvements
 
 - The public preview ships cl-helper 1.12.9 with local operations. Character catalog automation is excluded. The Civitai public image API and manual card import remain available.

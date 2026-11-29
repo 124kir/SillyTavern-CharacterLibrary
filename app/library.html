@@ -3133,32 +3133,15 @@ https://jannyai.com/characters/uuid_slug
                         </div>
 
                         <div class="settings-group">
-                            <div data-cl-i18n-text="ui.civitai-api-key" class="settings-group-title"><i class="fa-solid fa-key"></i> Civitai API Key</div>
+                            <div class="settings-group-title">Civitai BYOK</div>
+                            <label for="settingsCivitaiApiKey" data-cl-i18n-text="catalog.key-label">Personal API key for this session</label>
+                            <input type="password" id="settingsCivitaiApiKey" autocomplete="off" spellcheck="false">
+                            <p class="settings-hint" data-cl-i18n-text="catalog.key-help">Optional. Applies to Civitai image requests made by this profile until SillyTavern restarts.</p>
                             <div class="settings-row">
-                                <label data-cl-i18n-text="ui.key">Key:</label>
-                                <div class="settings-input-group">
-                                    <input data-cl-i18n-placeholder="ui.paste-civitai-api-key" type="password" id="settingsCivitaiApiKey" placeholder="Paste Civitai API key" autocomplete="off" spellcheck="false">
-                                    <button data-cl-i18n-title="ui.show-hide" id="toggleCivitaiKeyVisibility" class="glass-btn icon-only" title="Show/Hide">
-                                        <i class="fa-solid fa-eye"></i>
-                                    </button>
-                                    <button data-cl-i18n-title="ui.test-connection" id="validateCivitaiKeyBtn" class="settings-verify-btn" title="Test Connection">
-                                        <i class="fa-solid fa-check"></i>
-                                    </button>
-                                </div>
+                                <button type="button" id="saveCivitaiKeyBtn" class="settings-action-btn primary" data-cl-i18n-text="catalog.key-use">Use key for this session</button>
+                                <button type="button" id="clearCivitaiKeyBtn" class="settings-action-btn" data-cl-i18n-text="catalog.key-clear">Return to anonymous access</button>
                             </div>
-                            <div class="settings-row">
-                                <span data-cl-i18n-text="ui.required-to-extract-images-from-private-or" class="settings-hint">
-                                    Required to extract images from private or hidden Civitai posts. Public content works without a key. Stored persistently in extension settings and pushed to the cl-helper plugin at startup. Generate one at <a href="https://civitai.com/user/account" target="_blank" rel="noopener">civitai.com/user/account</a>.
-                                </span>
-                            </div>
-                            <div class="settings-row" style="gap: 8px;">
-                                <button data-cl-i18n-text="ui.save-key" id="saveCivitaiKeyBtn" class="settings-action-btn primary">
-                                    <i class="fa-solid fa-floppy-disk"></i> Save Key
-                                </button>
-                                <button data-cl-i18n-text="ui.clear-key" id="clearCivitaiKeyBtn" class="settings-action-btn danger">
-                                    <i class="fa-solid fa-trash-can"></i> Clear Key
-                                </button>
-                            </div>
+                            <p role="status" id="civitaiByokStatus"></p>
                         </div>
 
                         <div class="settings-group">

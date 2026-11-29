@@ -933,7 +933,88 @@ async function countCharacterTokens(req, res) {
     }
 }
 
+// Civitai personal keys are held only in the server process, by ST profile.
+const civitaiKeys = new Map();
+
+function registerCivitaiByokRoutes(router) {
+    function withProfile(handler) {
+        return (req, res) => {
+            res.set('Cache-Control', 'no-store');
+            const profile = req.user?.profile?.handle;
+            if (!profile) return res.sendStatus(403);
+            return handler(req, res, profile);
+        };
+    }
+
+    router.get('/civitai-byok', withProfile((_req, res, profile) =>
+        res.json({ configured: civitaiKeys.has(profile) })));
+    router.post('/civitai-byok', withProfile((req, res, profile) => {
+        const value = req.body?.value;
+        if (typeof value !== 'string' || !/^[!-~]{1,512}$/.test(value)) return res.sendStatus(400);
+        civitaiKeys.set(profile, { value });
+        return res.json({ configured: true });
+    }));
+    router.delete('/civitai-byok', withProfile((_req, res, profile) => {
+        civitaiKeys.delete(profile);
+        return res.json({ configured: false });
+    }));
+    router.get('/civitai-byok/images', withProfile(async (req, res, profile) => {
+        const session = civitaiKeys.get(profile);
+        if (!session) return res.sendStatus(401);
+        const { kind, id } = req.query || {};
+        if (!['postId', 'imageId'].includes(kind) || typeof id !== 'string' || !/^[0-9]{1,16}$/.test(id)) {
+            return res.sendStatus(400);
+        }
+        const url = new URL('https://civitai.com/api/v1/images');
+        url.searchParams.set(kind, id);
+        url.searchParams.set('limit', '200');
+        try {
+            const response = await fetch(url, {
+                headers: { Accept: 'application/json', Authorization: 'Bearer ' + session.value },
+                redirect: 'error',
+                signal: AbortSignal.timeout(15000),
+            });
+            if (!response.ok) {
+                await response.body?.cancel();
+                return res.sendStatus(response.status >= 400 && response.status < 500 ? response.status : 502);
+            }
+            const maxBytes = 8 * 1024 * 1024;
+            const reader = response.body?.getReader();
+            if (!reader) return res.sendStatus(502);
+            const chunks = [];
+            let length = 0;
+            for (;;) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                length += value.length;
+                if (length > maxBytes) {
+                    await reader.cancel();
+                    return res.sendStatus(502);
+                }
+                chunks.push(value);
+            }
+            const result = JSON.parse(Buffer.concat(chunks, length).toString('utf8'));
+            if (civitaiKeys.get(profile) !== session) return res.sendStatus(409);
+            if (!Array.isArray(result.items)) return res.sendStatus(502);
+            const items = result.items.slice(0, 200).flatMap(item => {
+                if (typeof item?.url !== 'string') return [];
+                let image;
+                try { image = new URL(item.url); } catch { return []; }
+                if (image.origin !== 'https://image.civitai.com' || image.username || image.password) return [];
+                image.search = '';
+                image.hash = '';
+                const id = Number.isSafeInteger(item.id) ? item.id : undefined;
+                return [{ id, url: image.href }];
+            });
+            return res.json({ items });
+        } catch {
+            return res.sendStatus(502);
+        }
+    }));
+}
+
 export async function init(router) {
+    registerCivitaiByokRoutes(router);
     router.post('/library-storage-cas', (req, res) => writeLibraryStorage(req, res));
     router.post('/duplicate-review-cas', writeDuplicateReview);
     router.post('/character-link', characterLinkRoute);
