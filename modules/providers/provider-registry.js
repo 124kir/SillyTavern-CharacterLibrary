@@ -81,6 +81,9 @@ export async function initProviders(api) {
         }
     }
     reconcileNewDisabledByDefault();
+    const { DiscoveryView } = await import('./discovery-view.js');
+    discovery = new DiscoveryView(getAllProviders(), api);
+    discovery.invalidateBrowseLookup = rebuildAllBrowseLookups;
     initRecoveryBannerDismiss();
 }
 

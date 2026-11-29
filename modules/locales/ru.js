@@ -109,6 +109,7 @@ export default {
     "collection.unknown-author": "Автор неизвестен",
     "collection.unnamed": "Без имени",
     "collection.unpin": "Открепить",
+    "discovery.no-authorized-sources": "В этой редакции пока нет подключённого каталога с подтверждённым доступом.",
     "discovery.error.denied": "Открытый запрос отклонён (HTTP {status})",
     "discovery.error.failed": "Ошибка запроса",
     "discovery.error.failed-http": "Ошибка запроса (HTTP {status})",

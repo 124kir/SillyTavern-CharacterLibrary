@@ -107,6 +107,7 @@ export default {
     "collection.unknown-author": "Unknown author",
     "collection.unnamed": "Unnamed",
     "collection.unpin": "Unpin",
+    "discovery.no-authorized-sources": "No authorized character catalog is configured for this edition.",
     "discovery.error.denied": "Public request denied (HTTP {status})",
     "discovery.error.failed": "Request failed",
     "discovery.error.failed-http": "Request failed (HTTP {status})",

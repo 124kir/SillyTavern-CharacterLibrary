@@ -358,6 +358,7 @@ async function initModuleSystem() {
     window.ensureExtractorsLoaded = ensureExtractorsLoaded;
 
     loadModuleCSS('./providers/browse-shared.css');
+    loadModuleCSS('./providers/discovery.css');
     await ProviderRegistry.initProviders(CoreAPI);
     window.ProviderRegistry = ProviderRegistry;
     window.closeActiveBrowseDropdowns = ProviderRegistry.closeActiveBrowseDropdowns;

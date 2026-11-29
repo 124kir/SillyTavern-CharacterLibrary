@@ -12573,10 +12573,7 @@ body.embedded-mode .logo-area {
 .toast-dismiss:hover { background: var(--glass-bg); }
 
 /* The public edition keeps saved source metadata and exposes authorized imports. */
-[data-view="online"],
 [data-section="online"],
-#discoveryBtn,
-form[data-role="online"],
 .settings-group:has(#settingsCivitaiApiKey),
 .settings-group:has(#settingsPixivCookie) {
     display: none !important;

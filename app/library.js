@@ -4957,7 +4957,7 @@ function activateOnlineProvider(requestedId) {
     const registry = window.ProviderRegistry;
     if (!registry) return;
 
-    const viewProviders = registry.getViewProviders();
+    const viewProviders = registry.getOnlineViews();
     if (viewProviders.length === 0) return;
 
     const container = document.getElementById('onlineView');
@@ -4965,8 +4965,7 @@ function activateOnlineProvider(requestedId) {
     if (!container) return;
 
     // Pick which provider to show
-    const targetId = requestedId
-        || lastOnlineProviderId
+    const targetId = [requestedId, lastOnlineProviderId].find(id => viewProviders.some(view => view.id === id))
         || viewProviders[0].id;
 
     if ((lastOnlineProviderId === 'discovery') !== (targetId === 'discovery')) providerSelectorInitialized = false;
@@ -29027,6 +29026,25 @@ window.showImportSummaryModal = showImportSummaryModal;
 window.queueImportMediaJobs = queueImportMediaJobs;
 
 // View Management
+function openUniversalDiscovery(query) {
+    if (!window.ProviderRegistry?.getOnlineViews().some(view => view.id === 'discovery')) {
+        showToast((globalThis.clTranslateUi?.("ui.universal-discovery-is-unavailable-ea99980d") ?? 'Universal Discovery is unavailable'), 'warning');
+        return;
+    }
+    lastOnlineProviderId = 'discovery';
+    if (currentView === 'online') activateOnlineProvider('discovery');
+    else switchView('online');
+    if (typeof query === 'string') requestAnimationFrame(() => {
+        const input = document.getElementById('discoveryQuery');
+        if (!input || input.form?.hidden || currentView !== 'online' || lastOnlineProviderId !== 'discovery') return;
+        input.value = query;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.focus();
+    });
+    return true;
+}
+on('discoveryBtn', 'click', () => openUniversalDiscovery());
+window.openDiscoveryReview = openUniversalDiscovery;
 window.openSavedImport = item => {
     const url = new URL(item.url);
     if (url.protocol !== 'https:' || url.username || url.password) throw new Error('Invalid saved source URL');

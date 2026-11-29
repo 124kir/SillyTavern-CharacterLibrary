@@ -4,6 +4,8 @@
 
 ## English
 
+Universal Discovery and AI Character Finder remain available. The edition reports whether an authorized catalog is configured before search.
+
 This independently maintained fork extends [Sillyanonymous’s Character Library](https://github.com/Sillyanonymous/SillyTavern-CharacterLibrary) with local card diagnostics, dynamic collections, bookmarks, assisted import and batch duplicate review. Version 7.11.0 improves narrow-screen layouts, focus and keyboard navigation. Choose Auto, English or Русский under **More Options → Settings → General → Interface language**.
 
 - **My Library** organizes playlists, dynamic collections and saved filters. **Saved for Later** keeps public bookmarks in the active SillyTavern profile.
@@ -18,6 +20,8 @@ This preview supports local card files, explicit direct file links and Civitai�
 [Library Quality & Insights on desktop](docs/screenshots/quality-desktop-en.png) · [Duplicate Manager on mobile](docs/screenshots/duplicates-mobile-ru.png). Both screenshots use synthetic cards.
 
 ## Русский
+
+Universal Discovery и AI Character Finder сохранены. Перед поиском интерфейс сообщает, доступен ли каталог с подтверждённым доступом.
 
 Независимый форк [Character Library от Sillyanonymous](https://github.com/Sillyanonymous/SillyTavern-CharacterLibrary) добавляет диагностику карточек, динамические коллекции, закладки, сравнение при импорте и пакетную проверку дубликатов. В 7.11.0 улучшены узкие экраны, управление фокусом и клавиатурная навигация. Язык Auto, English или Русский выбирается в **Дополнительные действия → Настройки → Общие → Язык интерфейса**.
 
