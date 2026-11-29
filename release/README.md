@@ -13,11 +13,11 @@ For a follow-up, reproduce a sanitized bug report at the affected revision, fix 
 
 ## Build and verify / Сборка и проверка
 
-From the isolated fork, with a release commit that retains the reviewed product bytes:
+From the isolated fork, use the exact original archive commit to reproduce this artifact.
 
 ~~~powershell
 New-Item -ItemType Directory -Force release/out,rc2-evidence | Out-Null
-.\release\Build.ps1 -Commit (git rev-parse HEAD) -Destination (Join-Path $PWD 'release/out/CharacterLibrary-7.9.1-RC2.zip')
+.\release\Build.ps1 -Commit f112a4c71752a0c189fef07a3392cde00bdf67bb -Destination (Join-Path $PWD 'release/out/CharacterLibrary-7.9.1-RC2.zip')
 .\release\Test-Deployment.ps1 -Zip (Join-Path $PWD 'release/out/CharacterLibrary-7.9.1-RC2.zip') -EvidenceRoot (Join-Path $PWD 'rc2-evidence/deployment-final')
 ~~~
 

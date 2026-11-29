@@ -64,9 +64,14 @@ let stop;
                 searchRequests++;
                 await route.abort();
             });
+            await page.waitForFunction(() => window.ProviderRegistry?.getProvider('jannyai'));
             await page.locator('.view-toggle-btn[data-view="online"]').click();
-            await page.evaluate(() => window.ProviderRegistry.activateProvider('jannyai',
-                document.querySelector('#onlineView'), document.querySelector('#onlineFilterContent')));
+            const selector = page.locator('#providerSelect');
+            await selector.waitFor({ state: 'attached' });
+            await selector.evaluate(select => {
+                select.value = 'jannyai';
+                select.dispatchEvent(new Event('change', { bubbles: true }));
+            });
             const banner = page.locator('#jannyGrid .browse-error-banner');
             await banner.waitFor();
             assert.match(await banner.innerText(), /Search setup is unavailable/);
