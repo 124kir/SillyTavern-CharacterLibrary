@@ -124,9 +124,9 @@ function Read-ClPackage {
     if ($buildCommit -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid package Git commit' }
     if ($metadata.sourceCommit -cnotmatch '^[0-9a-f]{40}$' -or $metadata.hostVersion -cne '1.19.1' -or
         $extensionVersion -ne [version]$metadata.extensionVersion -or $helperVersion -ne [version]$metadata.helperVersion -or
-        $extensionVersion -ne [version]'7.9.1' -or $helperVersion -ne [version]'1.12.8' -or
+        $extensionVersion -ne [version]'7.10.0' -or $helperVersion -ne [version]'1.12.8' -or
         (Read-ClJson (Join-Path $helperSource 'package.json')).engines.node -cne ('>=' + $metadata.minimumNode)) {
-        throw 'Unsupported or inconsistent RC2 component versions'
+        throw 'Unsupported or inconsistent component versions'
     }
     foreach ($file in @('index.js','package.json')) {
         if (!$helper.Contains($file) -or $helper[$file] -ne $extension['extras/cl-helper/' + $file]) {
@@ -223,7 +223,7 @@ function Get-ClInstalled($Target) {
 function Assert-ClInstalled($Target, $Package) {
     $versions = Get-ClInstalled $Target
     if ($versions.Extension -ne $Package.ExtensionVersion -or $versions.Helper -ne $Package.HelperVersion) {
-        throw "Installed versions differ from RC2 (extension: $($versions.Extension); helper: $($versions.Helper))"
+        throw "Installed versions differ from the package (extension: $($versions.Extension); helper: $($versions.Helper))"
     }
     Assert-ClFileSet $Target.Extension $Package.ExtensionHashes
     Assert-ClFileSet $Target.Helper $Package.HelperHashes

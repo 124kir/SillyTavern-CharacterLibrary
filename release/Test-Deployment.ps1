@@ -1,6 +1,10 @@
 #Requires -Version 5.1
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Zip, [Parameter(Mandatory)][string]$EvidenceRoot)
+param(
+    [Parameter(Mandatory)][string]$Zip,
+    [Parameter(Mandatory)][string]$EvidenceRoot,
+    [string]$PreviousZip = (Join-Path $PSScriptRoot 'out/CharacterLibrary-7.9.1-RC2.zip')
+)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -23,6 +27,13 @@ function Assert-Throws([scriptblock]$Operation, [string]$Pattern) {
     }
     throw "Expected error: $Pattern"
 }
+$previousHash = (Get-FileHash -LiteralPath $PreviousZip -Algorithm SHA256).Hash
+Assert-Test ($previousHash -ieq 'f211c633b9b9e52e1703b59307b98dc72abb066c0dda75c31c11769db11de5d6') 'Unexpected 7.9.1 RC2 ZIP'
+$previousBundle = Join-Path $evidence 'rc2-package'
+Expand-Archive -LiteralPath $PreviousZip -DestinationPath $previousBundle
+$previousPair = & (Join-Path $previousBundle 'Verify.ps1')
+Assert-Test ($previousPair.Extension -eq [version]'7.9.1' -and $previousPair.Helper -eq [version]'1.12.8') 'Wrong 7.9.1 RC2 pair'
+
 function New-Fixture([string]$Name, [string]$Baseline) {
     $root = Join-Path $evidence $Name
     $extension = Join-Path $root 'synthetic-data/test-user/extensions/CharacterLibrary'
@@ -45,13 +56,18 @@ function New-Fixture([string]$Name, [string]$Baseline) {
     }
     [IO.File]::WriteAllText((Join-Path $root 'package.json'), '{"name":"sillytavern","version":"1.19.1"}')
     if ($Baseline) {
-        $archive = Join-Path $root 'previous.tar'
-        git -C $repo archive --format=tar "--output=$archive" $Baseline -- app modules extras/cl-helper index.js manifest.json
-        if ($LASTEXITCODE -ne 0) { throw 'Historical Git archive failed' }
-        [void][IO.Directory]::CreateDirectory($extension)
-        tar.exe -xf $archive -C $extension
-        if ($LASTEXITCODE -ne 0) { throw 'Historical archive extraction failed' }
-        Copy-Item -LiteralPath (Join-Path $extension 'extras/cl-helper') -Destination $helper -Recurse
+        if ($Baseline -eq '7.9.1-RC2') {
+            Copy-Item -LiteralPath (Join-Path $previousBundle 'payload/extension') -Destination $extension -Recurse
+            Copy-Item -LiteralPath (Join-Path $previousBundle 'payload/helper') -Destination $helper -Recurse
+        } else {
+            $archive = Join-Path $root 'previous.tar'
+            git -C $repo archive --format=tar "--output=$archive" $Baseline -- app modules extras/cl-helper index.js manifest.json
+            if ($LASTEXITCODE -ne 0) { throw 'Historical Git archive failed' }
+            [void][IO.Directory]::CreateDirectory($extension)
+            tar.exe -xf $archive -C $extension
+            if ($LASTEXITCODE -ne 0) { throw 'Historical archive extraction failed' }
+            Copy-Item -LiteralPath (Join-Path $extension 'extras/cl-helper') -Destination $helper -Recurse
+        }
         [void][IO.Directory]::CreateDirectory((Join-Path $extension '.git'))
         [IO.File]::WriteAllText((Join-Path $extension '.git/local-sentinel'), 'Artificial Git metadata')
         [IO.File]::WriteAllText((Join-Path $helper 'local-edit.js'), '// Artificial local plugin file')
@@ -79,7 +95,7 @@ $update = Join-Path $bundle 'Update.ps1'
 $rollback = Join-Path $bundle 'Rollback.ps1'
 $verify = Join-Path $bundle 'Verify.ps1'
 $pair = & $verify
-Assert-Test ($pair.Extension -eq [version]'7.9.1' -and $pair.Helper -eq [version]'1.12.8') 'Wrong pair'
+Assert-Test ($pair.Extension -eq [version]'7.10.0' -and $pair.Helper -eq [version]'1.12.8') 'Wrong pair'
 $clean = New-Fixture 'clean'
 $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
 $listener.Start()
@@ -101,7 +117,7 @@ Assert-Test (!(Test-Path -LiteralPath $clean.Extension) -and !(Test-Path -Litera
 Assert-Sentinels $clean
 Write-Output 'PASS clean install, stop check, port guard, lock, preview, installed SHA-256 and clean rollback'
 
-foreach ($baseline in @('0be748d','51d3a95')) {
+foreach ($baseline in @('0be748d','51d3a95','7.9.1-RC2')) {
     $fixture = New-Fixture "update-$baseline" $baseline
     $oldExtension = Get-TestTree $fixture.Extension
     $oldHelper = Get-TestTree $fixture.Helper
@@ -167,7 +183,14 @@ Assert-Throws { & $install -StRoot $junction.Root -ExtensionPath $junction.Exten
 Assert-Test (@(Get-ChildItem -LiteralPath $outside -Force).Count -eq 0) 'Junction destination changed'
 Write-Output 'PASS junction refused'
 
-[IO.File]::AppendAllText((Join-Path $bundle 'payload/helper/index.js'), '// artificial tampering')
-Assert-Throws { & $install @cleanArgs -WhatIf } 'missing from SHA256SUMS or changed'
-Assert-Test (!(Test-Path -LiteralPath $clean.Extension)) 'Modified payload was deployed'
-Write-Output 'PASS modified payload refused'
+$tamperedFile = Join-Path $bundle 'payload/helper/index.js'
+$originalBytes = [IO.File]::ReadAllBytes($tamperedFile)
+try {
+    [IO.File]::AppendAllText($tamperedFile, '// artificial tampering')
+    Assert-Throws { & $install @cleanArgs -WhatIf } 'missing from SHA256SUMS or changed'
+    Assert-Test (!(Test-Path -LiteralPath $clean.Extension)) 'Modified payload was deployed'
+} finally {
+    [IO.File]::WriteAllBytes($tamperedFile, $originalBytes)
+}
+& $verify | Out-Null
+Write-Output 'PASS modified payload refused and original extraction verified'

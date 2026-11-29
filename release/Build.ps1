@@ -9,7 +9,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression
 $repository = Split-Path -Parent $PSScriptRoot
-$sourceCommit = '81eeb23300bd0fe3be0bee975cf55a9f7becd655'
+$sourceCommit = '12c7edd879f4c1e6a4d296a89fdae78081892931'
 $destinationPath = [IO.Path]::GetFullPath($Destination)
 if (!$destinationPath.EndsWith('.zip', [StringComparison]::OrdinalIgnoreCase)) { throw 'Destination must end in .zip' }
 if ((Test-Path -LiteralPath $destinationPath) -or (Test-Path -LiteralPath ($destinationPath + '.sha256'))) {
@@ -22,14 +22,14 @@ $client = @('app', 'modules', 'extras/cl-helper', 'extras/cl-janitor-bridge.user
     'extras/install-cl-helper.sh', 'extras/janitorai-browser', 'index.js', 'manifest.json', 'LICENSE')
 $windows = @('Common.ps1','Install.ps1','Update.ps1','Rollback.ps1','Verify.ps1',
     'README.md','CHANGELOG.md','RELEASE_NOTES.md','PERSONAL_ACCEPTANCE.md','release.json')
-$publicDocs = @('CATALOG_COMPATIBILITY_MATRIX.md')
+$publicDocs = @('CATALOG_COMPATIBILITY_MATRIX.md','LOCALIZATION_REPORT.ru.md')
 $tooling = @($windows | ForEach-Object { 'release/windows/' + $_ })
 $paths = $client + $publicDocs + $tooling
 
 & git -C $repository merge-base --is-ancestor $sourceCommit $Commit
-if ($LASTEXITCODE -ne 0) { throw 'Package commit must retain the reviewed RC2 source commit' }
+if ($LASTEXITCODE -ne 0) { throw 'Package commit must retain the reviewed 7.10 source commit' }
 & git -C $repository diff --quiet $sourceCommit $Commit -- @client
-if ($LASTEXITCODE -ne 0) { throw 'RC2 deployment must preserve the reviewed product bytes' }
+if ($LASTEXITCODE -ne 0) { throw 'Deployment must preserve the reviewed product bytes' }
 $tree = @(& git -C $repository ls-tree -r $Commit -- @paths)
 if ($LASTEXITCODE -ne 0 -or !$tree.Count) { throw 'Cannot read the requested commit tree' }
 foreach ($entry in $tree) {

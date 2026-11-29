@@ -1,6 +1,6 @@
 {
-  "sourceCommit": "81eeb23300bd0fe3be0bee975cf55a9f7becd655",
-  "extensionVersion": "7.9.1",
+  "sourceCommit": "12c7edd879f4c1e6a4d296a89fdae78081892931",
+  "extensionVersion": "7.10.0",
   "helperVersion": "1.12.8",
   "hostVersion": "1.19.1",
   "minimumNode": "22.15.0"

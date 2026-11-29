@@ -1,10 +1,10 @@
-# Character Library 7.9.1 RC2
+# Character Library 7.10.0
 
 [English](#english) · [Русский](#русский) · [Personal acceptance](PERSONAL_ACCEPTANCE.md) · [Release notes](RELEASE_NOTES.md)
 
 ## English
 
-This Windows package contains Character Library 7.9.1 and cl-helper 1.12.8 from source commit 81eeb23300bd0fe3be0bee975cf55a9f7becd655. Use SillyTavern 1.19.1, Node.js 22.15.0 or newer and PowerShell 5.1 or 7. For a fresh host, initialize the selected profile in SillyTavern once and create its extensions directory before deploying. The selected component directories must be conventional copied directories on local NTFS or ReFS. A separate local data drive is supported. Custom junction and symbolic-link deployments require their own link-aware procedure.
+This Windows package contains Character Library 7.10.0 and cl-helper 1.12.8. The exact source and build revisions appear in the Verify output. Use SillyTavern 1.19.1, Node.js 22.15.0 or newer and PowerShell 5.1 or 7. For a fresh host, initialize the selected profile in SillyTavern once and create its extensions directory before deploying. The selected component directories must be conventional copied directories on local NTFS or ReFS. A separate local data drive is supported. Custom junction and symbolic-link deployments require their own link-aware procedure.
 
 1. Verify the ZIP SHA-256 against the release value before extracting into a new directory outside the SillyTavern root and the selected profile. Set the working directory to the extracted bundle. Run '.\Verify.ps1' to check all extracted files and see the exact archive commit.
 2. Make and verify a separate local backup of the SillyTavern data root, including custom locations and separately stored media. Stop the target SillyTavern process, close its browser tabs and identify the exact installed extension path and configured TCP port. The helper lives under the selected server's 'plugins\cl-helper' and is shared by its profiles. The scripts check the host and component identities, the Node version used for deployment, and the specified port before writes. They rely on the operator to supply the right port and keep the host stopped.
@@ -31,7 +31,7 @@ Package rollback restores only the previous component directories. For a clean i
 
 ## Русский
 
-ZIP содержит Character Library 7.9.1 и cl-helper 1.12.8 из коммита 81eeb23300bd0fe3be0bee975cf55a9f7becd655. Используйте SillyTavern 1.19.1, Node.js от 22.15.0 и PowerShell 5.1 или 7. При чистой установке один раз откройте нужный профиль SillyTavern для инициализации и создайте его каталог extensions. Поддерживаются обычные каталоги компонентов на локальных NTFS и ReFS, в том числе при отдельном диске данных. Для junction и символических ссылок нужна отдельная процедура с учётом предоставленного расположения исходников.
+ZIP содержит Character Library 7.10.0 и cl-helper 1.12.8. Точные коммиты исходников и сборки выводит Verify. Используйте SillyTavern 1.19.1, Node.js от 22.15.0 и PowerShell 5.1 или 7. При чистой установке один раз откройте нужный профиль SillyTavern для инициализации и создайте его каталог extensions. Поддерживаются обычные каталоги компонентов на локальных NTFS и ReFS, в том числе при отдельном диске данных. Для junction и символических ссылок нужна отдельная процедура с учётом предоставленного расположения исходников.
 
 1. Сверьте SHA-256 ZIP с указанным в релизе. Распакуйте его в новую папку вне каталога SillyTavern и выбранного профиля. Откройте PowerShell в папке пакета и запустите '.\Verify.ps1'. Скрипт проверит файлы и покажет точный коммит ZIP.
 2. Создайте отдельную проверенную локальную резервную копию корня данных SillyTavern, включая нестандартные размещения и отдельно хранящиеся медиа. Закройте вкладки Character Library и остановите нужный процесс SillyTavern. Уточните активный путь расширения и TCP-порт. Helper устанавливается в 'plugins\cl-helper' и используется всеми профилями выбранного сервера. Скрипты проверяют версии и указанный порт. Укажите фактический порт и держите SillyTavern остановленным во время изменений.
