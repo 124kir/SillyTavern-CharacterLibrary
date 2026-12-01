@@ -964,11 +964,11 @@ html:not(.cl-mobile) .browse-char-modal .modal-header {
     gap: 10px 16px;
 }
 html:not(.cl-mobile) .browse-char-modal .browse-char-header-info {
-    flex: 1 1 240px;
+    flex: 1 1 300px;
     margin-right: 0;
 }
 html:not(.cl-mobile) .browse-char-modal .modal-controls {
-    flex: 1 1 400px;
+    flex: 0 1 auto;
     min-width: 0;
     flex-wrap: wrap;
     justify-content: flex-end;
