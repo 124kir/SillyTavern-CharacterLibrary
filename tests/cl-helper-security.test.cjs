@@ -180,3 +180,29 @@ test('JanitorAI browser routes keep account state at the configured owner and re
     assert.ok(response.code >= 400);
     assert.equal(upstream.mock.callCount(), 0);
 });
+
+test('helper self-update rejects upstream and mismatched release bundles', async () => {
+    const extensions = join(profile().root, 'extensions');
+    const extension = join(extensions, 'CharacterLibrary');
+    const helper = join(extension, 'extras', 'cl-helper');
+    mkdirSync(helper, { recursive:true });
+    const pkg = JSON.parse(readFileSync(join(__dirname, '../extras/cl-helper/package.json'), 'utf8'));
+    const admin = { profile:{ admin:true }, directories:{ extensions } };
+
+    for (const [repository, extensionVersion] of [
+        ['https://github.com/Sillyanonymous/SillyTavern-CharacterLibrary', pkg.characterLibraryVersion],
+        [pkg.repository, '0.0.0'],
+    ]) {
+        writeFileSync(join(extension, 'manifest.json'), JSON.stringify({ version:extensionVersion }));
+        writeFileSync(join(helper, 'package.json'), JSON.stringify({ ...pkg, repository }));
+        const response = await request('post /self-update', { user:admin });
+        assert.equal(response.code, 404);
+        assert.match(response.body.error, /no compatible Character Library fork bundle/);
+    }
+    writeFileSync(join(extension, 'manifest.json'), JSON.stringify({ version:pkg.characterLibraryVersion }));
+    writeFileSync(join(helper, 'package.json'), JSON.stringify(pkg));
+    writeFileSync(join(helper, 'index.js'), Buffer.from([0]));
+    const response = await request('post /self-update', { user:admin });
+    assert.equal(response.code, 400);
+    assert.match(response.body.error, /source index\.js: contains null bytes/);
+});

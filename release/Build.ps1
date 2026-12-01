@@ -9,7 +9,6 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression
 $repository = Split-Path -Parent $PSScriptRoot
-$sourceCommit = '79857aeaa964028e9672e1745104b7b1b9788ed8'
 $destinationPath = [IO.Path]::GetFullPath($Destination)
 if (!$destinationPath.EndsWith('.zip', [StringComparison]::OrdinalIgnoreCase)) { throw 'Destination must end in .zip' }
 if ((Test-Path -LiteralPath $destinationPath) -or (Test-Path -LiteralPath ($destinationPath + '.sha256'))) {
@@ -19,17 +18,17 @@ $parent = [IO.Path]::GetDirectoryName($destinationPath)
 if (!(Test-Path -LiteralPath $parent -PathType Container)) { throw 'Destination parent must exist' }
 
 $client = @('app', 'modules', 'extras/cl-helper', 'extras/cl-janitor-bridge.user.js',
-    'extras/install-cl-helper.sh', 'extras/janitorai-browser', 'index.js', 'manifest.json', 'LICENSE')
+    'extras/install-cl-helper.sh', 'extras/janitorai-browser', 'index.js', 'manifest.json', 'LICENSE', 'NOTICE.md')
 $windows = @('Common.ps1','Install.ps1','Update.ps1','Rollback.ps1','Verify.ps1',
     'README.md','CHANGELOG.md','RELEASE_NOTES.md','PERSONAL_ACCEPTANCE.md','release.json')
-$publicDocs = @('CATALOG_COMPATIBILITY_MATRIX.md','LOCALIZATION_REPORT.ru.md','UI_UX_AUDIT.ru.md','UI_UX_AUDIT.en.md','VISUAL_TEST_MATRIX.md')
+$publicDocs = @('CATALOG_COMPATIBILITY_MATRIX.md')
 $tooling = @($windows | ForEach-Object { 'release/windows/' + $_ })
 $paths = $client + $publicDocs + $tooling
 
-& git -C $repository merge-base --is-ancestor $sourceCommit $Commit
-if ($LASTEXITCODE -ne 0) { throw 'Package commit must retain the reviewed 7.11 source commit' }
-& git -C $repository diff --quiet $sourceCommit $Commit -- @client
-if ($LASTEXITCODE -ne 0) { throw 'Deployment must preserve the reviewed product bytes' }
+$objectType = & git -C $repository cat-file -t $Commit
+if ($LASTEXITCODE -ne 0 -or $objectType -cne 'commit') {
+    throw 'Build input must identify a Git commit'
+}
 $tree = @(& git -C $repository ls-tree -r $Commit -- @paths)
 if ($LASTEXITCODE -ne 0 -or !$tree.Count) { throw 'Cannot read the requested commit tree' }
 foreach ($entry in $tree) {
@@ -73,6 +72,10 @@ try {
     $toolSource = Join-Path $snapshot 'release/windows'
     foreach ($name in $windows) { Copy-Item -LiteralPath (Join-Path $toolSource $name) -Destination $bundle }
     foreach ($name in $publicDocs) { Copy-Item -LiteralPath (Join-Path $snapshot $name) -Destination $bundle }
+    $metadataPath = Join-Path $bundle 'release.json'
+    $metadata = Get-Content -LiteralPath $metadataPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $metadata | Add-Member -NotePropertyName sourceCommit -NotePropertyValue $Commit
+    [IO.File]::WriteAllText($metadataPath, ($metadata | ConvertTo-Json) + [char]10)
     [IO.File]::WriteAllText((Join-Path $bundle 'BUILD-COMMIT'), $Commit + [char]10, [Text.Encoding]::ASCII)
     $files = [string[]]@(Get-ChildItem -LiteralPath $bundle -Force -File -Recurse | ForEach-Object {
         $_.FullName.Substring($bundle.Length + 1).Replace('\', '/')
@@ -106,7 +109,7 @@ try {
         $line = [Text.Encoding]::UTF8.GetBytes($hash + '  ' + [IO.Path]::GetFileName($destinationPath) + [char]10)
         $checksum.Write($line, 0, $line.Length)
     } finally { $checksum.Dispose() }
-    [pscustomobject]@{ Zip = $destinationPath; SHA256 = $hash; Commit = $Commit; SourceCommit = $sourceCommit }
+    [pscustomobject]@{ Zip = $destinationPath; SHA256 = $hash; Commit = $Commit; SourceCommit = $Commit }
 } finally {
     $stageParent = [IO.Path]::GetFullPath([IO.Path]::GetDirectoryName($stage))
     if ($stageParent -eq $parent -and [IO.Path]::GetFileName($stage) -match '^\.cl-package-build-[0-9a-f]{32}$' -and

@@ -4,6 +4,8 @@
 
 ## English
 
+Install and update both components using this package. The SillyTavern Git updater updates the extension checkout alone and follows its configured origin. Use this package to migrate an upstream checkout to the preview.
+
 This Windows package contains Character Library 7.11.0 and cl-helper 1.12.8. The exact source and build revisions appear in the Verify output. Use SillyTavern 1.19.1, Node.js 22.15.0 or newer and PowerShell 5.1 or 7. For a fresh host, initialize the selected profile in SillyTavern once and create its extensions directory before deploying. The selected component directories must be conventional copied directories on local NTFS or ReFS. A separate local data drive is supported. Custom junction and symbolic-link deployments require their own link-aware procedure.
 
 1. Verify the ZIP SHA-256 against the release value before extracting into a new directory outside the SillyTavern root and the selected profile. Set the working directory to the extracted bundle. Run '.\Verify.ps1' to check all extracted files and see the exact archive commit.
@@ -14,7 +16,9 @@ This Windows package contains Character Library 7.11.0 and cl-helper 1.12.8. The
 Replace the example paths and port below with your own. Run from the extracted bundle.
 
 ~~~powershell
-$st = 'D:\SillyTavern'; $ext = 'D:\SillyTavern\data\default-user\extensions\CharacterLibrary'; $port = 8000
+$st = Read-Host 'SillyTavern root'
+$ext = Read-Host 'Full active extension path'
+$port = [int](Read-Host 'TCP port')
 .\Verify.ps1
 .\Install.ps1 -StRoot $st -ExtensionPath $ext -Port $port -WhatIf
 .\Install.ps1 -StRoot $st -ExtensionPath $ext -Port $port -Stopped
@@ -30,6 +34,8 @@ Use '-NodeExecutable' on Install or Update when the target uses a different Node
 Package rollback restores only the previous component directories. For a clean install it moves both installed packages out of the active directories. A failed swap attempts to restore both packages automatically. If recovery remains pending after an error or process interruption, keep SillyTavern stopped and use Rollback with the printed ID. If the ID was lost, inspect the target host's '.character-library-release' directory for the transaction's 'plan.json'. Previous and moved-aside component files remain in the transaction directories. Preserve all profile files, including new collections, bookmarks and duplicate review state. If data recovery is ever needed, preserve newer edits before using the separate data backup.
 
 ## Русский
+
+Устанавливайте и обновляйте оба компонента этим комплектом. Штатный Git-обновитель SillyTavern следует за origin текущего клона и обновляет только расширение. Для перехода с оригинального клона на предварительный выпуск используйте этот комплект.
 
 ZIP содержит Character Library 7.11.0 и cl-helper 1.12.8. Точные коммиты исходников и сборки выводит Verify. Используйте SillyTavern 1.19.1, Node.js от 22.15.0 и PowerShell 5.1 или 7. При чистой установке один раз откройте нужный профиль SillyTavern для инициализации и создайте его каталог extensions. Поддерживаются обычные каталоги компонентов на локальных NTFS и ReFS, в том числе при отдельном диске данных. Для junction и символических ссылок нужна отдельная процедура с учётом предоставленного расположения исходников.
 

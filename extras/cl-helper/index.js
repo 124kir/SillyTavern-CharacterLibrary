@@ -3877,7 +3877,17 @@ async function extractHiddenDefinition(page, token, detail) {
 const _SELF_UPDATE_FILES = ['package.json', 'index.js'];
 const _SELF_UPDATE_MAX_BYTES = 2 * 1024 * 1024;
 const _SELF_UPDATE_VERSION_RE = /^[\w.\-+]{1,32}$/;
+const _SELF_UPDATE_REPOSITORY = 'https://github.com/124kir/SillyTavern-CharacterLibrary';
 let _selfUpdateInFlight = false;
+
+function isForkHelperPackage(pkg) {
+    return pkg?.name === 'cl-helper'
+        && pkg.repository === _SELF_UPDATE_REPOSITORY
+        && typeof pkg.characterLibraryVersion === 'string'
+        && _SELF_UPDATE_VERSION_RE.test(pkg.characterLibraryVersion)
+        && typeof pkg.version === 'string'
+        && _SELF_UPDATE_VERSION_RE.test(pkg.version);
+}
 
 // Find bundled cl-helper dirs under the requesting user's extensions folder; scoping to the active user disambiguates multi-user setups.
 async function findBundledClHelperDirs(userExtDir) {
@@ -3891,8 +3901,10 @@ async function findBundledClHelperDirs(userExtDir) {
         try {
             const pkgContent = await readFile(join(candidate, 'package.json'), 'utf-8');
             const pkg = JSON.parse(pkgContent);
-            if (pkg?.name === 'cl-helper' && typeof pkg?.version === 'string' && _SELF_UPDATE_VERSION_RE.test(pkg.version)) {
-                matches.push({ path: candidate, version: pkg.version });
+            if (!isForkHelperPackage(pkg)) continue;
+            const manifest = JSON.parse(await readFile(join(userExtDir, ext, 'manifest.json'), 'utf-8'));
+            if (manifest.version === pkg.characterLibraryVersion) {
+                matches.push({ path: candidate, extensionVersion: manifest.version });
             }
         } catch {}
     }
@@ -4731,7 +4743,7 @@ export async function init(router) {
             }
             const matches = await findBundledClHelperDirs(userExtDir);
             if (matches.length === 0) {
-                return res.status(404).json({ ok: false, error: `no cl-helper bundle found under ${userExtDir}; fall back to manual copy` });
+                return res.status(404).json({ ok: false, error: `no compatible Character Library fork bundle found under ${userExtDir}; fall back to manual copy` });
             }
             if (matches.length > 1) {
                 return res.status(400).json({ ok: false, error: `multiple cl-helper bundles found (${matches.map(m => m.path).join(' | ')}); resolve before retrying` });
@@ -4756,11 +4768,8 @@ export async function init(router) {
             let parsedPkg;
             try { parsedPkg = JSON.parse(sourceFiles['package.json']); }
             catch { return res.status(400).json({ ok: false, error: 'source package.json is not valid JSON' }); }
-            if (parsedPkg?.name !== 'cl-helper') {
-                return res.status(400).json({ ok: false, error: `source package.json name must be 'cl-helper'` });
-            }
-            if (typeof parsedPkg?.version !== 'string' || !_SELF_UPDATE_VERSION_RE.test(parsedPkg.version)) {
-                return res.status(400).json({ ok: false, error: 'source package.json version missing or malformed' });
+            if (!isForkHelperPackage(parsedPkg) || parsedPkg.characterLibraryVersion !== source.extensionVersion) {
+                return res.status(400).json({ ok: false, error: 'incompatible Character Library fork bundle; use the paired release package' });
             }
             // Refuse pre-planted symlinks: write to a random .tmp via wx (no symlink-follow on create), then atomic-rename; old contents go to .bak.
             const tmpSuffix = `.cl-tmp-${randomUUID()}`;

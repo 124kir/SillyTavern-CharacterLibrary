@@ -2,14 +2,17 @@
 
 ## 7.11.0 — Interface and accessibility improvements
 
+- Prepared a bilingual preview with the paired Windows package, synthetic screenshots and third-party notices.
+- Подготовлены двуязычные инструкции, парный комплект Windows и синтетические скриншоты.
+
 - Improved Duplicate Manager navigation, portraits, filters, individual and batch review previews and quarantine guidance.
-- Improved keyboard access, modal focus, responsive text and comparison views. [Visual test matrix](VISUAL_TEST_MATRIX.md)
+- Improved keyboard access, modal focus, responsive text and comparison views.
 
 ## 7.10.0 — Internationalization and Russian localization
 
 - Added independent Auto, English and Russian interface language settings scoped to the active SillyTavern profile in the current browser.
 - Localized legacy tools, all catalogs, library management, editor and lorebooks, dynamic statuses, confirmations and error messages.
-- Added translation coverage and Chromium regression checks. The Windows package retains cl-helper 1.12.8. [Обзор локализации](LOCALIZATION_REPORT.ru.md)
+- Added translation coverage and Chromium regression checks. The Windows package retains cl-helper 1.12.8.
 
 ## 7.9.1 — Live catalog audit and Botbooru repair
 
@@ -37,7 +40,7 @@
 - The extension checks for 1.12.6 before sending credentials to the hardened helper routes. Public Discovery and collection-storage compatibility floors are retained.
 
 - Hardened modified catalog proxies and collection/bookmark storage. Isolated CharacterTavern sessions by ST profile, limited the JanitorAI browser bridge to its designated administrator and upgraded the bundled HTML sanitizer.
-- Added synthetic checks for profile isolation, link rejection, catalog response bounds and package-only upgrade and rollback. See [security review](SECURITY_REVIEW.md) and [test matrix](TEST_MATRIX.md).
+- Added synthetic checks for profile isolation, link rejection, catalog response bounds and package-only upgrade and rollback.
 
 ## 7.5.0 — Universal Discovery
 
