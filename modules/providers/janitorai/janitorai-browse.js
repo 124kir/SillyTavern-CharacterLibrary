@@ -100,13 +100,7 @@ let view;
 
 function isCharInLocalLibrary(hit) {
     const id = hit?.character_id || hit?.id;
-    if (id && view._lookup.byProviderId.has(String(id))) return true;
-
-    const name = (hit?.name || '').toLowerCase().trim();
-    const creator = (hit?.creator_name || '').toLowerCase().trim();
-    if (name && creator && view._lookup.byNameAndCreator.has(`${name}|${creator}`)) return true;
-
-    return false;
+    return !!id && view._lookup.byProviderId.has(String(id));
 }
 
 function isCharPossibleMatchObj(hit) {
@@ -1911,7 +1905,7 @@ class JanitoraiBrowseView extends BrowseView {
     }
 
     _extractProviderIds(char, idSet) {
-        const ext = char.data?.extensions?.janitorai;
+        const ext = (char.data?.extensions || char.extensions)?.janitorai;
         if (ext?.id) idSet.add(String(ext.id));
     }
 

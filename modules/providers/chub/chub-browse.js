@@ -70,8 +70,8 @@ const CHUB_DISCOVERY_PRESETS = {
     'popular_month': { sort: 'download_count', days: 30 },
     'popular_year':  { sort: 'download_count', days: 365 }, // Most downloaded within the last year
     'popular_all':   { sort: 'download_count', days: 0 },
-    'rated_week':    { sort: 'star_count', days: 7 },
-    'rated_all':     { sort: 'star_count', days: 0 },
+    'rated_week':    { sort: 'rating', days: 7 },
+    'rated_all':     { sort: 'rating', days: 0 },
     'newest':        { sort: 'id', days: 30 }, // Last 30 days of new chars (id = creation order)
     'updated':       { sort: 'last_activity_at', days: 0 }, // Recently updated characters
     'recent_hits':   { sort: 'default', days: 0, special_mode: 'newcomer' }, // Recent hits - new characters getting lots of activity
@@ -133,18 +133,7 @@ let view; // module-scoped BrowseView instance reference (set once in constructo
 // Build local library lookup from allCharacters
 function isCharInLocalLibrary(chubChar) {
     const fullPath = (chubChar.fullPath || chubChar.full_path || '').toLowerCase();
-    const name = (chubChar.name || '').toLowerCase().trim();
-    const creator = fullPath.split('/')[0] || '';
-
-    if (fullPath && view._lookup.byProviderId.has(fullPath)) {
-        return true;
-    }
-
-    if (name && creator && view._lookup.byNameAndCreator.has(`${name}|${creator}`)) {
-        return true;
-    }
-
-    return false;
+    return !!fullPath && view._lookup.byProviderId.has(fullPath);
 }
 function isCharPossibleMatchObj(c) {
     if (isCharInLocalLibrary(c)) return false;
@@ -201,21 +190,19 @@ class ChubBrowseView extends BrowseView {
     }
 
     _extractProviderIds(char, idSet) {
-        const chubData = char.data?.extensions?.chub;
-        const chubPath = chubData?.fullPath || chubData?.full_path || '';
-        const chubUrl = chubData?.url || char.chub_url || char.source_url || '';
+        const metadata = (char.data?.extensions || char.extensions)?.chub;
+        const path = metadata?.fullPath || metadata?.full_path;
+        if (path) idSet.add(path.toLowerCase());
 
-        if (chubPath) {
-            idSet.add(chubPath.toLowerCase());
+        const legacyChubUrl = metadata?.url || char.chub_url;
+        if (typeof legacyChubUrl === 'string' && /^[^/:?#]+\/[^/:?#]+$/.test(legacyChubUrl)) {
+            idSet.add(legacyChubUrl.toLowerCase());
         }
 
-        if (chubUrl) {
-            const match = chubUrl.match(/characters\/([^\/]+\/[^\/\?]+)/);
-            if (match) {
-                idSet.add(match[1].toLowerCase());
-            } else if (chubUrl.includes('/')) {
-                idSet.add(chubUrl.toLowerCase());
-            }
+        for (const url of [legacyChubUrl, char.source_url].filter(value => typeof value === 'string')) {
+            if (!this.provider?.canHandleUrl(url)) continue;
+            const sourcePath = this.provider.parseUrl(url);
+            if (sourcePath) idSet.add(sourcePath.toLowerCase());
         }
     }
 
@@ -550,7 +537,7 @@ class ChubBrowseView extends BrowseView {
                             <option data-cl-i18n-text="ui.newest-created-e685009a" value="id" selected>🆕 Newest Created</option>
                             <option data-cl-i18n-text="ui.recently-updated-c4a273f0" value="last_activity_at">🔄 Recently Updated</option>
                             <option data-cl-i18n-text="ui.most-downloaded-e4d1bf9a" value="download_count">📥 Most Downloaded</option>
-                            <option data-cl-i18n-text="ui.top-rated-2d1d11e2" value="star_count">⭐ Top Rated</option>
+                            <option data-cl-i18n-text="ui.top-rated-2d1d11e2" value="rating">⭐ Top Rated</option>
                         </select>
                         <button data-cl-i18n-title="ui.follow-this-author-on-chubai-3aac4091" id="chubFollowAuthorBtn" class="glass-btn browse-author-follow-btn" title="Follow this author on ChubAI">
                             <i class="fa-solid fa-heart"></i> <span data-cl-i18n-text="ui.follow">Follow</span>
@@ -2449,18 +2436,20 @@ function renderChubTimeline(appendOnly = false) {
 
     buildChubLookup(chubTimelineLookup, sortedCharacters);
 
-    // Append-only: only add new cards without destroying existing DOM
+    // A later page can contain cards that belong before the ones already shown.
     if (appendOnly && grid.children.length > 0) {
-        const existingPaths = new Set();
-        for (const card of grid.querySelectorAll('.browse-card[data-full-path]')) {
-            existingPaths.add(card.dataset.fullPath);
+        const rendered = [...grid.querySelectorAll('.browse-card[data-full-path]')];
+        const samePrefix = rendered.length > 0 && rendered.length <= sortedCharacters.length
+            && rendered.every((card, index) => card.dataset.fullPath === getChubFullPath(sortedCharacters[index]));
+        if (samePrefix) {
+            chubTimelineRenderToken++;
+            const remaining = sortedCharacters.slice(rendered.length);
+            if (remaining.length) {
+                grid.insertAdjacentHTML('beforeend', remaining.map(char => createChubCard(char, true)).join(''));
+                chubBrowseView.observeImages(grid);
+            }
+            return;
         }
-        const newChars = sortedCharacters.filter(c => !existingPaths.has(getChubFullPath(c)));
-        if (newChars.length > 0) {
-            grid.insertAdjacentHTML('beforeend', newChars.map(char => createChubCard(char, true)).join(''));
-            chubBrowseView.observeImages(grid);
-        }
-        return;
     }
 
     chubBrowseView.disconnectImageObserver();
@@ -2860,25 +2849,12 @@ async function loadChubCharacters(forceRefresh = false) {
             params.set('sort', chubAuthorSort);
             // Don't apply time period filter when viewing an author's profile
             // We want to see all their characters, not just recent ones
-        } else if (chubCurrentSearch) {
-            // When searching, drop time period and special_mode so older
-            // characters aren't excluded. Keep the preset sort unless it's
-            // 'default' (which triggers server-side relevance).
-            if (preset.sort !== 'default') {
-                params.set('sort', preset.sort);
-            }
         } else {
-            // Use preset sort for general browsing
-            if (preset.sort !== 'default') {
-                params.set('sort', preset.sort);
-            }
-            // Add special_mode filter if preset has one (e.g., newcomer for recent hits)
-            if (preset.special_mode) {
-                params.set('special_mode', preset.special_mode);
-            }
-            // Add time period filter from preset (max_days_ago) only for general browsing
-            if (preset.days > 0) {
-                params.set('max_days_ago', preset.days.toString());
+            if (preset.sort !== 'default') params.set('sort', preset.sort);
+            // Text search spans all cards, even when the browse preset has a time window.
+            if (!chubCurrentSearch) {
+                if (preset.days > 0) params.set('max_days_ago', String(preset.days));
+                if (preset.special_mode) params.set('special_mode', preset.special_mode);
             }
         }
         

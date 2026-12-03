@@ -115,9 +115,12 @@ let datacatViewMode = 'browse';
 let datacatFollowedCreators = [];
 let datacatFollowingCharacters = [];
 let datacatFollowingLoading = false;
+let datacatFollowingRequest = 0;
 let datacatFollowingSort = 'newest';
 let datacatFollowingDisplayLimit = 60;
 let datacatFollowingFiltered = [];
+const datacatFollowingOffsets = new Map();
+const FOLLOWING_PAGE_SIZE = 20;
 
 let view; // module-scoped BrowseView instance reference (set once in constructor)
 
@@ -192,13 +195,7 @@ function isNsfw(hit) {
 
 function isCharInLocalLibrary(dcChar) {
     const id = getCharId(dcChar);
-    if (id && view._lookup.byProviderId.has(String(id))) return true;
-
-    const name = (dcChar.name || '').toLowerCase().trim();
-    const creator = getCreatorName(dcChar).toLowerCase().trim();
-    if (name && creator && view._lookup.byNameAndCreator.has(`${name}|${creator}`)) return true;
-
-    return false;
+    return !!id && view._lookup.byProviderId.has(getSourceKind(dcChar) + ':' + id);
 }
 
 function isCharPossibleMatchObj(c) {
@@ -289,7 +286,7 @@ function createDatacatCard(hit) {
     const cardClass = inLibrary ? 'browse-card in-library' : possibleMatch ? 'browse-card possible-library' : 'browse-card';
 
     return `
-        <div class="${cardClass}" data-datacat-id="${escapeHtml(String(charId))}" ${desc ? `title="${escapeHtml(desc)}"` : ''}>
+        <div class="${cardClass}" data-datacat-id="${escapeHtml(String(charId))}" data-datacat-source="${getSourceKind(hit)}" ${desc ? `title="${escapeHtml(desc)}"` : ''}>
             <div class="browse-card-image">
                 <img data-src="${escapeHtml(avatarUrl)}" src="${IMG_PLACEHOLDER}" alt="${escapeHtml(name)}" decoding="async" fetchpriority="low" onerror="this.dataset.failed='1';this.src='/img/ai4.png'">
                 ${nsfwBadge}
@@ -416,8 +413,9 @@ async function loadCharacters(append = false) {
     const grid = document.getElementById('datacatGrid');
     const loadMoreBtn = document.getElementById('datacatLoadMoreBtn');
 
-    if (!append && grid) {
-        renderSkeletonGrid(grid);
+    if (!append) {
+        updateDatacatSortNotice();
+        if (grid) renderSkeletonGrid(grid);
     }
 
     if (loadMoreBtn) {
@@ -916,7 +914,7 @@ function updateTagsVisibility() {
     if (!btn) return;
     // Hampter does have tag params (the janitorai provider sends them), but datacat's hampter
     // mode never wired a picker for them, so it stays hidden here.
-    const hide = isHampterSortMode(datacatSortMode);
+    const hide = datacatViewMode === 'following' || isHampterSortMode(datacatSortMode);
     btn.style.display = hide ? 'none' : '';
     if (hide) {
         const dropdown = document.getElementById('datacatTagsDropdown');
@@ -1088,6 +1086,18 @@ function updateSortOptions() {
         el.innerHTML = buildSortOptionsHtml(datacatSortMode);
     }
     el._customSelect?.refresh();
+}
+
+function updateDatacatSortNotice() {
+    const notice = document.getElementById('datacatSortNotice');
+    if (!notice) return;
+    const preset = parseSortMode(datacatSortMode);
+    const filtered = datacatBrowseMode !== 'creator' && (datacatActiveTagIds.size > 0 || datacatSearchQuery);
+    const message = preset && filtered
+        ? clLocaleText(preset.sortBy === 'score' ? 'ui.datacat-sort-score-no-period' : 'ui.datacat-sort-newest-with-filters')
+        : '';
+    notice.textContent = message;
+    notice.classList.toggle('hidden', !message);
 }
 
 function sortCreatorResults(list, mode) {
@@ -1860,6 +1870,14 @@ function loadFollowedCreators() {
 
 function saveFollowedCreators() {
     setSetting('datacatFollowedCreators', datacatFollowedCreators);
+    datacatFollowingOffsets.clear();
+    datacatFollowingCharacters = [];
+    datacatFollowingFiltered = [];
+    datacatFollowingRequest++;
+    datacatFollowingLoading = false;
+    if (datacatViewMode === 'following' && document.getElementById('datacatFollowingGrid')) {
+        void loadFollowingCharacters(true);
+    }
 }
 
 function isCreatorFollowed(creatorId, source = 'datacat') {
@@ -1911,6 +1929,7 @@ async function switchDatacatViewMode(mode) {
     });
 
     updateSourceFilterVisibility();
+    updateTagsVisibility();
 
     const browseSection = document.getElementById('datacatBrowseSection');
     const followingSection = document.getElementById('datacatFollowingSection');
@@ -1946,121 +1965,113 @@ async function switchDatacatViewMode(mode) {
     }
 }
 
-async function loadFollowingCharacters(forceRefresh = false) {
+function loadMoreFollowingCharacters() {
     if (datacatFollowingLoading) return;
-    datacatFollowingLoading = true;
+    if (datacatFollowingDisplayLimit < datacatFollowingFiltered.length) {
+        datacatFollowingDisplayLimit += 60;
+        renderFollowing(true);
+    } else if (datacatFollowingOffsets.size) {
+        datacatFollowingDisplayLimit += 60;
+        return loadFollowingCharacters(false, true);
+    }
+}
 
+async function loadFollowingCharacters(forceRefresh = false, append = false) {
     const grid = document.getElementById('datacatFollowingGrid');
+    if (!grid || datacatFollowingLoading) return;
+    datacatFollowingLoading = true;
+    const request = ++datacatFollowingRequest;
+    const isCurrent = () => request === datacatFollowingRequest && grid.isConnected;
+    const button = document.getElementById('datacatFollowingLoadMoreBtn');
 
-    if (forceRefresh) {
+    if (!append) {
+        if (forceRefresh) datacatFollowingDisplayLimit = 60;
         datacatFollowingCharacters = [];
-        datacatFollowingDisplayLimit = 60;
-    }
-
-    loadFollowedCreators();
-
-    if (datacatFollowedCreators.length === 0) {
-        renderFollowingEmpty('no_follows');
-        datacatFollowingLoading = false;
-        return;
-    }
-
-    if (grid) {
+        datacatFollowingFiltered = [];
+        datacatFollowingOffsets.clear();
         renderSkeletonGrid(grid);
+        datacatBrowseView.updateLoadMoreVisibility('datacatFollowingLoadMore', false, false);
     }
+    if (button) button.disabled = true;
 
     try {
-        const existingIds = new Set(datacatFollowingCharacters.map(c => getCharId(c)));
-        const BATCH_SIZE = 3;
+        loadFollowedCreators();
+        const disabled = new Set(getSetting('disabledProviders') || []);
+        const allowed = creator => !datacatBrowseView.followingOnly || !disabled.has(creator.source);
+        if (!datacatFollowedCreators.some(allowed)) {
+            renderFollowingEmpty('no_follows');
+            return;
+        }
 
-        for (let i = 0; i < datacatFollowedCreators.length; i += BATCH_SIZE) {
-            const batch = datacatFollowedCreators.slice(i, i + BATCH_SIZE);
-            const promises = batch.map(async (creator) => {
-                try {
-                    const allChars = [];
-                    const source = creator.source || 'datacat';
+        const authors = datacatFollowedCreators.filter(allowed).filter(creator => !append
+            || creator.source !== 'saucepan' && datacatFollowingOffsets.has(String(creator.id)));
+        const keyOf = card => getSourceKind(card) + ':' + getCharId(card);
+        const existing = new Set(datacatFollowingCharacters.map(keyOf));
+        const failed = [];
+        const batchSize = 3;
 
-                    if (source === 'saucepan') {
-                        const handle = creator.name; // saucepan handle is stored as name
-                        if (!handle) return [];
-                        const data = await fetchSaucepanCompanionsOfUser(handle);
-                        for (const c of (data?.characters || [])) {
-                            allChars.push({
-                                ...c,
-                                _followedCreatorName: creator.name,
-                                _followedCreatorId: creator.id,
-                                _followedCreatorSource: 'saucepan',
-                            });
-                        }
-                        return allChars;
-                    }
-
-                    let offset = 0;
-                    const limit = 50;
-                    while (true) {
-                        // Tolerant like the CD adapter: a failed page keeps what this creator
-                        // already contributed instead of discarding the partial list
-                        const data = await fetchDatacatCreatorCharacters(creator.id, {
-                            limit,
-                            offset,
-                            sortBy: 'newest'
-                        }).catch(() => null);
-                        if (!data) break;
-                        const list = data.list || [];
-                        for (const c of list) {
-                            allChars.push({
-                                ...c,
-                                _followedCreatorName: creator.name,
-                                _followedCreatorId: creator.id,
-                                _followedCreatorSource: 'datacat',
-                            });
-                        }
-                        if (list.length < limit || allChars.length >= (data?.total || 0)) break;
-                        offset += limit;
-                    }
-                    return allChars;
-                } catch (e) {
-                    debugLog('[DatacatFollowing] Error fetching from creator:', creator.name, e.message);
-                    return [];
+        for (let i = 0; i < authors.length; i += batchSize) {
+            const batch = authors.slice(i, i + batchSize);
+            const results = await Promise.allSettled(batch.map(async creator => {
+                if (creator.source === 'saucepan') {
+                    const { characters } = await fetchSaucepanCompanionsOfUser(creator.name);
+                    return { characters, nextOffset:null };
                 }
-            });
+                const offset = datacatFollowingOffsets.get(String(creator.id)) ?? 0;
+                const data = await fetchDatacatCreatorCharacters(creator.id, {
+                    limit:FOLLOWING_PAGE_SIZE, offset, sortBy:'newest',
+                });
+                const characters = data?.list ?? [];
+                const next = offset + characters.length;
+                const nextOffset = characters.length === FOLLOWING_PAGE_SIZE && (!data.total || next < data.total) ? next : null;
+                return { characters, nextOffset };
+            }));
+            if (!isCurrent()) return;
 
-            const results = await Promise.all(promises);
-            for (const chars of results) {
-                for (const c of chars) {
-                    const id = getCharId(c);
-                    if (id && !existingIds.has(id)) {
-                        existingIds.add(id);
-                        datacatFollowingCharacters.push(c);
-                    }
+            for (const [index, result] of results.entries()) {
+                const creator = batch[index];
+                if (result.status === 'rejected') {
+                    failed.push(result.reason);
+                    continue;
+                }
+                const { characters, nextOffset } = result.value;
+                if (creator.source !== 'saucepan') {
+                    const id = String(creator.id);
+                    if (nextOffset === null) datacatFollowingOffsets.delete(id);
+                    else datacatFollowingOffsets.set(id, nextOffset);
+                }
+                for (const hit of characters) {
+                    const key = keyOf(hit);
+                    if (!getCharId(hit) || existing.has(key)) continue;
+                    existing.add(key);
+                    datacatFollowingCharacters.push({
+                        ...hit,
+                        _followedCreatorName:creator.name,
+                        _followedCreatorId:creator.id,
+                        _followedCreatorSource:creator.source,
+                    });
                 }
             }
         }
 
-        debugLog('[DatacatFollowing] Total characters from followed creators:', datacatFollowingCharacters.length);
-
-        if (datacatFollowingCharacters.length === 0) {
-            renderFollowingEmpty('empty');
-            datacatFollowingLoading = false;
-            return;
-        }
-
-        renderFollowing();
-
-    } catch (err) {
-        console.error('[DatacatFollowing] Error loading timeline:', err);
-        if (grid) {
-            renderBrowseError(grid, {
-                provider: 'datacat',
-                error: err,
-                title: clLocaleText("ui.error-loading-timeline-4161029a"),
-                view: 'timeline',
-                flags: { nsfw: datacatNsfwEnabled },
-                retry: () => loadFollowingCharacters(true),
-            });
-        }
+        if (failed.length && !datacatFollowingCharacters.length) throw failed[0];
+        if (failed.length) showToast(clLocaleText("ui.following-partial", { count:failed.length }), 'warning');
+        if (datacatFollowingCharacters.length) renderFollowing();
+        else renderFollowingEmpty('empty');
+    } catch (error) {
+        if (isCurrent()) renderBrowseError(grid, {
+            provider:'datacat',
+            error,
+            title:clLocaleText("ui.error-loading-timeline-4161029a"),
+            view:'timeline',
+            flags:{ nsfw:datacatNsfwEnabled },
+            retry:() => loadFollowingCharacters(true),
+        });
     } finally {
-        datacatFollowingLoading = false;
+        if (request === datacatFollowingRequest) {
+            datacatFollowingLoading = false;
+            if (button) button.disabled = false;
+        }
     }
 }
 
@@ -2122,7 +2133,8 @@ function _handleFollowingCardClick(e) {
             switchDatacatViewMode('browse');
             const card = authorLink.closest('.browse-card');
             const charId = card?.dataset?.datacatId;
-            const hit = charId ? datacatFollowingCharacters.find(c => String(getCharId(c)) === charId) : null;
+            const hit = charId ? datacatFollowingCharacters.find(c => String(getCharId(c)) === charId
+                && getSourceKind(c) === card.dataset.datacatSource) : null;
             if (hit && getSourceKind(hit) === 'saucepan') {
                 browseCreator(creatorId, { source: 'saucepan', handle: getCreatorName(hit), name: getCreatorName(hit) });
             } else {
@@ -2135,7 +2147,8 @@ function _handleFollowingCardClick(e) {
     if (!card) return;
     const charId = card.dataset.datacatId;
     if (!charId) return;
-    const hit = datacatFollowingCharacters.find(c => String(getCharId(c)) === charId);
+    const hit = datacatFollowingCharacters.find(c => String(getCharId(c)) === charId
+        && getSourceKind(c) === card.dataset.datacatSource);
     if (hit) openPreviewModal(hit);
 }
 
@@ -2182,7 +2195,8 @@ function renderFollowing(append = false) {
                 <p data-cl-i18n-text="ui.no-characters-match-your-current-nsfw-e9ba3b64">No characters match your current NSFW filter setting.</p>
             </div>
         `;
-        datacatBrowseView.updateLoadMoreVisibility('datacatFollowingLoadMore', false, false);
+        const hasMore = datacatFollowingOffsets.size > 0;
+        datacatBrowseView.updateLoadMoreVisibility('datacatFollowingLoadMore', hasMore, hasMore);
         return;
     }
 
@@ -2199,7 +2213,7 @@ function renderFollowing(append = false) {
         datacatBrowseView.observeImages(grid);
     }
 
-    const hasMore = datacatFollowingDisplayLimit < sorted.length;
+    const hasMore = datacatFollowingDisplayLimit < sorted.length || datacatFollowingOffsets.size > 0;
     datacatBrowseView.updateLoadMoreVisibility('datacatFollowingLoadMore', hasMore, sorted.length > 0);
 }
 
@@ -3132,10 +3146,7 @@ function initDatacatView() {
         advanceDatacatPage();
     });
 
-    on('datacatFollowingLoadMoreBtn', 'click', () => {
-        datacatFollowingDisplayLimit += 60;
-        renderFollowing(true);
-    });
+    on('datacatFollowingLoadMoreBtn', 'click', loadMoreFollowingCharacters);
 
     // NSFW toggle
     on('datacatNsfwToggle', 'click', () => {
@@ -3303,6 +3314,7 @@ function initDatacatView() {
     document.querySelectorAll('.datacat-view-btn').forEach(btn => {
         btn.addEventListener('click', () => {
             const mode = btn.dataset.datacatView;
+            if (mode === 'browse' && datacatBrowseView.followingOnly) return;
             if (mode && mode !== datacatViewMode) {
                 switchDatacatViewMode(mode);
                 _returnToFollowing = false;
@@ -3433,13 +3445,29 @@ const datacatBrowseView = new (class DatacatBrowseView extends BrowseView {
     }
 
     _extractProviderIds(char, idSet) {
-        const dcData = char.data?.extensions?.datacat;
-        if (dcData?.id) idSet.add(String(dcData.id));
+        const extensions = char.data?.extensions || char.extensions;
+        const dc = extensions?.datacat;
+        if (dc?.id) idSet.add((dc.sourceKind === 'saucepan' ? 'saucepan:' : 'janitor:') + dc.id);
+        if (extensions?.janitorai?.id) idSet.add('janitor:' + extensions.janitorai.id);
+        if (extensions?.saucepan?.id) idSet.add('saucepan:' + extensions.saucepan.id);
     }
 
     // -- Following Manager --
 
     get supportsFollowingManager() { return true; }
+
+    getSaucepanSubscription(handle, creatorId) {
+        loadFollowedCreators();
+        return datacatFollowedCreators.find(creator => creator.source === 'saucepan'
+            && (creatorId ? String(creator.id) === String(creatorId) : creator.name?.toLowerCase() === handle.toLowerCase()));
+    }
+
+    toggleSaucepanSubscription(handle, creatorId) {
+        if (!handle) return;
+        const current = this.getSaucepanSubscription(handle, creatorId);
+        if (current) unfollowCreator(current.id, 'saucepan');
+        else if (creatorId) followCreator(creatorId, handle, 'saucepan');
+    }
 
     async getFollowedCreators() {
         return datacatFollowedCreators.map((c, i) => ({
@@ -3619,13 +3647,13 @@ const datacatBrowseView = new (class DatacatBrowseView extends BrowseView {
         closePreviewModal();
     }
 
-    get hasModeToggle() { return true; }
+    get hasModeToggle() { return !this.followingOnly; }
 
     get mobileFilterIds() {
         return {
-            sort: 'datacatSortSelect',
+            sort: this.followingOnly && datacatViewMode === 'following' ? 'datacatFollowingSortSelect' : 'datacatSortSelect',
             timelineSort: 'datacatFollowingSortSelect',
-            tags: 'datacatTagsBtn',
+            tags: datacatViewMode === 'following' ? null : 'datacatTagsBtn',
             filters: 'datacatFiltersBtn',
             nsfw: 'datacatNsfwToggle',
             refresh: 'datacatRefreshBtn',
@@ -3755,6 +3783,7 @@ const datacatBrowseView = new (class DatacatBrowseView extends BrowseView {
                 </div>
 
                 <!-- Results Grid -->
+                <p id="datacatSortNotice" class="hidden" role="status"></p>
                 <div id="datacatGrid" class="browse-grid"></div>
 
                 <!-- Load More -->
@@ -3933,17 +3962,14 @@ const datacatBrowseView = new (class DatacatBrowseView extends BrowseView {
 
     canLoadMore() {
         if (datacatViewMode === 'following') {
-            return datacatFollowingDisplayLimit < datacatFollowingFiltered.length;
+            return !datacatFollowingLoading && (datacatFollowingDisplayLimit < datacatFollowingFiltered.length
+                || datacatFollowingOffsets.size > 0);
         }
         return datacatHasMore && !datacatIsLoading && datacatViewMode === 'browse';
     }
 
     loadMore() {
-        if (datacatViewMode === 'following') {
-            datacatFollowingDisplayLimit += 60;
-            renderFollowing(true);
-            return;
-        }
+        if (datacatViewMode === 'following') return loadMoreFollowingCharacters();
         datacatAutoTopUps = 0;
         datacatTopUpVisible = 0;
         return advanceDatacatPage();
@@ -3964,6 +3990,7 @@ const datacatBrowseView = new (class DatacatBrowseView extends BrowseView {
 
         // Check cl-helper, auto-init session (with persistence), then load
         checkDcPluginAvailable().then(async ok => {
+            if (!grid?.isConnected) return;
             if (!ok) {
                 const g = document.getElementById('datacatGrid');
                 if (g) g.innerHTML = `
@@ -3982,6 +4009,7 @@ const datacatBrowseView = new (class DatacatBrowseView extends BrowseView {
                 if (g) renderSkeletonGrid(g);
                 const savedToken = getSetting('datacatToken') || null;
                 const token = await initDcSession(savedToken);
+                if (!grid?.isConnected) return;
                 if (token) {
                     if (token !== savedToken) setSetting('datacatToken', token);
                     loadCharacters(false);
@@ -4036,6 +4064,7 @@ const datacatBrowseView = new (class DatacatBrowseView extends BrowseView {
     }
 
     activate(container, options = {}) {
+        this.followingOnly = options.followingOnly === true;
         if (options.domRecreated) {
             datacatBrowseMode = 'recent';
             datacatSelectedChar = null;
@@ -4046,6 +4075,7 @@ const datacatBrowseView = new (class DatacatBrowseView extends BrowseView {
             datacatFreshLimitWeek = 20;
             datacatHasMore = true;
             datacatIsLoading = false;
+            datacatFollowingRequest++;
             datacatFollowingLoading = false;
             datacatGridRenderedCount = 0;
             datacatCreatorId = null;
@@ -4054,14 +4084,23 @@ const datacatBrowseView = new (class DatacatBrowseView extends BrowseView {
             datacatTagsLoaded = false;
             datacatViewMode = 'browse';
             datacatFollowingCharacters = [];
+            datacatFollowingFiltered = [];
+            datacatFollowingOffsets.clear();
             datacatFollowingDisplayLimit = 60;
         }
         const wasInitialized = this._initialized;
-        super.activate(container, options);
+        super.activate(container, this.followingOnly ? { ...options, defaults:null } : options);
 
         // Eager background load so the tag picker is ready before its first open
         // (guarded internally, so re-entries are free)
-        loadFacetedTags();
+        if (this.followingOnly) {
+            for (const button of document.querySelectorAll('.datacat-view-btn')) {
+                button.classList.toggle('hidden', button.dataset.datacatView === 'browse');
+            }
+            if (datacatBrowseMode !== 'creator') void switchDatacatViewMode('following');
+        } else {
+            loadFacetedTags();
+        }
 
         if (wasInitialized && this._initialized) {
             delegatesInitialized = true;
@@ -4077,10 +4116,10 @@ const datacatBrowseView = new (class DatacatBrowseView extends BrowseView {
 
     refreshInLibraryBadges() {
         super.refreshInLibraryBadges(card => {
-            const id = card.dataset.datacatId;
-            const name = card.querySelector('.browse-card-name')?.textContent || '';
-            const creatorName = card.querySelector('.browse-card-creator-link')?.textContent || '';
-            return isCharInLocalLibrary({ characterId: id, name, creatorName });
+            return isCharInLocalLibrary({
+                characterId:card.dataset.datacatId,
+                primary_content_source_kind:card.dataset.datacatSource,
+            });
         });
     }
 

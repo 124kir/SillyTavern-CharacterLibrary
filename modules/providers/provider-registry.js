@@ -9,6 +9,76 @@ const providers = new Map();
 let activeProviderId = null;
 let discovery;
 
+const LOCAL_FOLLOWING_ID = 'local';
+let followingSourceId = LOCAL_FOLLOWING_ID;
+let activeFollowingProvider = null;
+
+function getFollowingSources(catalogs = getViewProviders()) {
+    const native = catalogs.filter(provider => provider.id !== 'datacat' && provider.browseView?.supportsFollowingManager);
+    const sources = native.map(provider => ({ id:provider.id, label:provider.name, provider }));
+    const datacat = providers.get('datacat');
+    if (datacat?.browseView && catalogs.some(provider => provider.id === 'datacat' || provider.id === 'saucepan')) {
+        sources.unshift({ id:LOCAL_FOLLOWING_ID, label:'DataCat / Saucepan', provider:datacat });
+    }
+    return sources;
+}
+
+function getFollowingSource(sources = getFollowingSources()) {
+    return sources.find(source => source.id === followingSourceId) ?? sources[0];
+}
+
+const following = {
+    id:'creator-following',
+    icon:'fa-solid fa-user-group',
+    get name() { return globalThis.clTranslateUi?.('ui.following') ?? 'Following'; },
+    get browseView() { return (activeFollowingProvider ?? getFollowingSource()?.provider)?.browseView; },
+    renderFilterBar() { return getFollowingSource()?.provider.renderFilterBar() ?? ''; },
+    renderView() {
+        const sources = getFollowingSources();
+        const source = getFollowingSource(sources);
+        if (!source) return '';
+        const picker = sources.length > 1 ? `<div class="browse-section">
+            <label for="creatorFollowingSource" data-cl-i18n-text="ui.following-source">Following source</label>
+            <select id="creatorFollowingSource" class="glass-select">${sources.map(entry =>
+                `<option value="${entry.id}"${entry === source ? ' selected' : ''}>${entry.label}</option>`).join('')}</select>
+        </div>` : '';
+        return picker + source.provider.renderView();
+    },
+    async activate(container, options) {
+        const source = getFollowingSource();
+        if (!source) return;
+        const { provider } = source;
+        activeFollowingProvider = provider;
+        const picker = container.querySelector('#creatorFollowingSource');
+        if (picker) picker.onchange = () => {
+            if (activeProviderId !== this.id || picker.value === source.id) return;
+            if (!getFollowingSources().some(item => item.id === picker.value)) return;
+            this.deactivate();
+            followingSourceId = picker.value;
+            const filters = document.getElementById('onlineFilterContent');
+            if (filters) delete filters.dataset.renderedProvider;
+            delete container.dataset.renderedProvider;
+            void activateProvider(this.id, container, filters);
+        };
+        if (source.id === LOCAL_FOLLOWING_ID) {
+            await provider.browseView.activate(container, { ...options, followingOnly:true });
+        } else {
+            const saved = coreAPI?.getSetting?.('providerDefaults')?.[provider.id];
+            const view = provider.id === 'chub' ? 'timeline' : 'following';
+            const sorts = provider.browseView.getSettingsConfig?.()?.followingSortOptions ?? [];
+            const sort = saved?.view === view && sorts.some(option => option.value === saved.sort)
+                ? saved.sort : sorts[0]?.value;
+            await provider.activate(container, { ...options, defaults:{ ...saved, view, sort } });
+        }
+        if (getActiveProvider()?.browseView !== provider.browseView) provider.deactivate();
+    },
+    deactivate() {
+        const provider = activeFollowingProvider;
+        activeFollowingProvider = null;
+        provider?.deactivate();
+    },
+};
+
 /** Bumped per activateProvider call so a switch during an in-activate await can be detected. */
 let _activationGen = 0;
 
@@ -142,11 +212,16 @@ export function getViewProviders() {
  * @returns {import('./provider-interface.js').ProviderBase|null}
  */
 export function getOnlineViews() {
-    const catalogs = getViewProviders();
-    return discovery ? [...catalogs, discovery] : catalogs;
+    const views = getViewProviders();
+    if (getFollowingSources(views).length) {
+        views.push(following);
+    }
+    if (discovery) views.push(discovery);
+    return views;
 }
 
 export function getActiveProvider() {
+    if (activeProviderId === following.id) return following;
     if (discovery && activeProviderId === discovery.id) return discovery;
     return activeProviderId ? providers.get(activeProviderId) ?? null : null;
 }
@@ -178,7 +253,7 @@ export async function activateProvider(providerId, container, filterContainer) {
         try { prev.deactivate(); } catch (e) { console.error('[ProviderRegistry] deactivate error:', e); }
     }
 
-    const provider = discovery?.id === providerId ? discovery : providers.get(providerId);
+    const provider = getOnlineViews().find(view => view.id === providerId);
     if (!provider) {
         console.error(`[ProviderRegistry] Provider "${providerId}" not found`);
         return;
@@ -220,7 +295,7 @@ export async function activateProvider(providerId, container, filterContainer) {
     // re-armed a provider that was already deactivated, so undo it. Skipped when the newer
     // call activated this SAME provider, its activation is the current one.
     if (gen !== _activationGen) {
-        if (activeProviderId !== providerId) {
+        if (activeProviderId !== providerId && (!provider.browseView || getActiveProvider()?.browseView !== provider.browseView)) {
             try { provider.deactivate(); } catch (e) { console.error('[ProviderRegistry] stale-activation deactivate error:', e); }
         }
         return;
@@ -333,7 +408,8 @@ export function renderProviderSelector(activeId) {
         const selected = p.id === activeId ? ' selected' : '';
         const iconUrl = activeId === discovery?.id ? '' : p.iconUrl || '';
         const status = p.deprecated ? ' data-deprecated="true"' : (p.beta ? ' data-beta="true"' : '');
-        const label = p.id === discovery?.id ? ' data-cl-i18n="ui.universal-discovery"' : '';
+        const label = p.id === discovery?.id ? ' data-cl-i18n="ui.universal-discovery"'
+            : p.id === following.id ? ' data-cl-i18n="ui.following"' : '';
         return `<option value="${p.id}"${selected}${label} data-icon-url="${iconUrl}"${status}>${p.name}</option>`;
     }).join('');
 

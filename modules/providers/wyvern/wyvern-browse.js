@@ -102,21 +102,8 @@ function getCharStats(char) {
 }
 
 function isCharInLocalLibrary(wyvernChar) {
-    const charId = wyvernChar.id || '';
-    const creator = (wyvernChar.creator?.displayName || wyvernChar.creator?.username || '').toLowerCase().trim();
-
-    if (charId && view._lookup.byProviderId.has(charId)) {
-        return true;
-    }
-
-    // Both name forms count: cards imported before the chat_name remap carry the listing title
-    // as their card name.
-    const names = [getWyvernCharName(wyvernChar).toLowerCase(), (wyvernChar.name || '').toLowerCase().trim()];
-    for (const name of names) {
-        if (name && creator && view._lookup.byNameAndCreator.has(`${name}|${creator}`)) return true;
-    }
-
-    return false;
+    const id = wyvernChar.id;
+    return !!id && view._lookup.byProviderId.has(String(id));
 }
 
 function isCharPossibleMatchObj(c) {
@@ -226,8 +213,8 @@ class WyvernBrowseView extends BrowseView {
     }
 
     _extractProviderIds(char, idSet) {
-        const wyvernData = char.data?.extensions?.wyvern;
-        if (wyvernData?.id) idSet.add(wyvernData.id);
+        const wyvernData = (char.data?.extensions || char.extensions)?.wyvern;
+        if (wyvernData?.id) idSet.add(String(wyvernData.id));
     }
 
     get previewModalId() { return 'wyvernCharModal'; }
@@ -1027,9 +1014,13 @@ function initWyvernView() {
             wyvernNsfwEnabled = !wyvernNsfwEnabled;
             setSetting('wyvernNsfw', wyvernNsfwEnabled);
             updateWyvernNsfwToggle();
-            wyvernCharacters = [];
-            wyvernCurrentPage = 1;
-            loadWyvernCharacters();
+            if (wyvernViewMode === 'following') {
+                renderWyvernFollowing();
+            } else {
+                wyvernCharacters = [];
+                wyvernCurrentPage = 1;
+                loadWyvernCharacters();
+            }
         });
 
         window.registerOverlay?.({ id: 'wyvernCharModal', tier: 7, close: closeWyvernCharPreview });
@@ -1678,13 +1669,9 @@ async function loadWyvernCharacters(forceRefresh = false) {
             params.set('tags', includeTags.join(','));
         }
 
-        // Search - omit sort so results are global, not restricted to a trending/votes pool
-        if (wyvernCurrentSearch) {
-            params.set('q', wyvernCurrentSearch);
-        } else {
-            params.set('sort', wyvernCurrentSort);
-            params.set('order', 'DESC');
-        }
+        if (wyvernCurrentSearch) params.set('q', wyvernCurrentSearch);
+        params.set('sort', wyvernCurrentSort);
+        params.set('order', 'DESC');
 
         // NSFW rating filter
         if (wyvernNsfwEnabled && wyvernToken) {
@@ -2000,7 +1987,8 @@ function renderWyvernFollowing() {
     const grid = document.getElementById('wyvernFollowingGrid');
     if (!grid) return;
 
-    let filtered = wyvernFollowingCharacters;
+    let filtered = wyvernNsfwEnabled ? wyvernFollowingCharacters : wyvernFollowingCharacters.filter(card =>
+        card.rating === 'none' || (!card.rating && (card.isNsfw === false || card.is_nsfw === false)));
     if (wyvernFilterHideOwned) {
         filtered = filtered.filter(c => !isCharInLocalLibrary(c));
     }

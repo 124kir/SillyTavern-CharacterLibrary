@@ -163,13 +163,7 @@ function getAvatar(hit) {
 
 function isCharInLocalLibrary(hit) {
     const id = getCharId(hit);
-    if (id && view._lookup.byProviderId.has(String(id))) return true;
-
-    const name = (hit.name || '').toLowerCase().trim();
-    const creator = getCreatorName(hit).toLowerCase().trim();
-    if (name && creator && view._lookup.byNameAndCreator.has(`${name}|${creator}`)) return true;
-
-    return false;
+    return !!id && view._lookup.byProviderId.has(String(id));
 }
 
 function isCharPossibleMatchObj(c) {
@@ -658,7 +652,9 @@ async function loadCharacters(append = false) {
                     full = full.slice();
                 }
                 sortCreatorResults(full, saucepanCreatorSortMode);
+                if (thisToken !== saucepanLoadToken) return;
                 _saucepanCreatorFullList = full;
+                updateCreatorFollowButton();
                 list = full.slice(0, PAGE_SIZE);
                 total = full.length;
             } else {
@@ -786,6 +782,7 @@ function browseCreator(handle, opts = {}) {
     saucepanCreatorHandle = handle;
     saucepanCreatorName = opts.name || handle;
     _saucepanCreatorFullList = [];
+    updateCreatorFollowButton();
     saucepanCurrentOffset = 0;
     saucepanCharacters = [];
     saucepanHasMore = true;
@@ -808,6 +805,28 @@ function browseCreator(handle, opts = {}) {
 
     updateSortOptions();
     loadCharacters(false);
+}
+
+function updateCreatorFollowButton() {
+    const btn = document.getElementById('saucepanFollowCreatorBtn');
+    if (!btn) return;
+    const datacat = window.ProviderRegistry?.getProvider('datacat')?.browseView;
+    btn.classList.toggle('hidden', !datacat);
+    const creatorId = _saucepanCreatorFullList[0]?.creator_id;
+    const subscribed = Boolean(datacat?.getSaucepanSubscription(saucepanCreatorHandle, creatorId));
+    btn.disabled = !subscribed && !creatorId;
+    btn.classList.toggle('active', subscribed);
+    btn.setAttribute('aria-pressed', String(subscribed));
+    btn.title = clLocaleText(subscribed ? "ui.unfollow-this-creator-c88cabaf" : "ui.follow-this-creator-2ab623c0");
+    btn.querySelector('i').className = (subscribed ? 'fa-solid' : 'fa-regular') + ' fa-heart';
+    const label = btn.querySelector('span');
+    const key = subscribed ? 'ui.following' : 'ui.follow';
+    label.dataset.clI18nText = key;
+    label.textContent = clLocaleText(key);
+    btn.onclick = () => {
+        datacat?.toggleSaucepanSubscription(saucepanCreatorHandle, _saucepanCreatorFullList[0]?.creator_id);
+        updateCreatorFollowButton();
+    };
 }
 
 function clearCreatorFilter() {
@@ -2089,6 +2108,9 @@ class SaucepanBrowseView extends BrowseView {
                         <select data-cl-i18n-title="ui.sort-creator-s-characters" id="saucepanCreatorSortSelect" class="glass-select" title="Sort creator's characters">
                             ${CREATOR_SORT_OPTIONS.map(o => `<option value="${o.value}">${o.label}</option>`).join('')}
                         </select>
+                        <button id="saucepanFollowCreatorBtn" type="button" class="glass-btn hidden" aria-pressed="false">
+                            <i class="fa-regular fa-heart" aria-hidden="true"></i> <span data-cl-i18n-text="ui.follow">Follow</span>
+                        </button>
                         <button data-cl-i18n-title="ui.clear-creator-filter" id="saucepanClearCreatorBtn" class="glass-btn icon-only" title="Clear creator filter">
                             <i class="fa-solid fa-times"></i>
                         </button>

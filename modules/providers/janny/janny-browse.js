@@ -112,13 +112,7 @@ async function searchJanny(opts = {}) {
 // ========================================
 
 function isCharInLocalLibrary(jannyChar) {
-    if (jannyChar.id && view._lookup.byProviderId.has(String(jannyChar.id))) return true;
-
-    const name = (jannyChar.name || '').toLowerCase().trim();
-    const creator = (jannyChar.creatorUsername || '').toLowerCase().trim();
-    if (name && creator && view._lookup.byNameAndCreator.has(`${name}|${creator}`)) return true;
-
-    return false;
+    return !!jannyChar.id && view._lookup.byProviderId.has(String(jannyChar.id));
 }
 
 function isCharPossibleMatchObj(h) {
@@ -1174,7 +1168,7 @@ class JannyBrowseView extends BrowseView {
     }
 
     _extractProviderIds(char, idSet) {
-        const jannyData = char.data?.extensions?.jannyai;
+        const jannyData = (char.data?.extensions || char.extensions)?.jannyai;
         if (jannyData?.id) idSet.add(String(jannyData.id));
     }
 

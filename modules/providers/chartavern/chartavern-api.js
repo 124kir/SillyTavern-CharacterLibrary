@@ -15,14 +15,15 @@ export const CT_API_BASE = 'https://character-tavern.com/api';
 export const CT_SITE_BASE = 'https://character-tavern.com';
 export const CT_CARDS_CDN = 'https://ct-cards.storage.character-tavern.com';
 
-// Sort options accepted by /api/search/cards
 export const CT_SORT_OPTIONS = {
-    get most_popular() { return clLocaleLabel("ui.most-popular-564aba0f"); },
-    get trending() { return clLocaleLabel("ui.trending-ddfe68ad"); },
+    get best() { return clLocaleLabel("ui.chartavern-best"); },
     get newest() { return clLocaleLabel("ui.newest-f286119e"); },
-    get oldest() { return clLocaleLabel("ui.oldest-10c18f2e"); },
-    get most_likes() { return clLocaleLabel("ui.most-liked-845521dc"); }
+    get most_likes() { return clLocaleLabel("ui.most-liked-845521dc"); },
 };
+
+export function normalizeCtSort(sort) {
+    return Object.hasOwn(CT_SORT_OPTIONS, sort) ? sort : 'best';
+}
 
 // ========================================
 // NETWORK (shared)
@@ -243,15 +244,13 @@ function decodeCtSvelteKitSearch(documentData) {
  */
 export async function searchCards(opts = {}, apiRequest) {
     const {
-        query = '', sort = 'most_popular', page = 1,
+        query = '', sort = 'best', page = 1,
         tags = '', excludeTags = '', minimumTokens, maximumTokens,
         hasLorebook, isOC, nsfw = true, signal, publicOnly, request,
     } = opts;
     const params = new URLSearchParams();
     params.set('query', query);
-    // Only "best" has been confirmed. Trending currently aliases best.
-    const sortMap = { most_popular: 'best', trending: 'best', newest: 'newest', oldest: 'oldest', most_likes: 'most_likes' };
-    params.set('sort', sortMap[sort] || sort || 'best');
+    params.set('sort', normalizeCtSort(sort));
     params.set('page', String(page));
     if (tags) params.set('tags', tags);
     const excluded = excludeTags ? excludeTags.split(',').map(x => x.trim()).filter(Boolean) : [];

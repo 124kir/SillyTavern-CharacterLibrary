@@ -9,6 +9,8 @@ import CoreAPI from '../../core-api.js';
 import { IMG_PLACEHOLDER, formatNumber, BROWSE_PURIFY_CONFIG, skeletonLines, deferRender, deferCall, isMobileMode, finishBrowseImport, renderBrowseError } from '../provider-utils.js';
 import {
     searchCards,
+    CT_SORT_OPTIONS,
+    normalizeCtSort,
     fetchCharacterDetail,
     fetchTopTags,
     getAvatarUrl,
@@ -55,7 +57,7 @@ let ctIsLoading = false;
 let ctCurrentSearch = '';
 let ctNsfwEnabled = false;
 let ctNsfwWarnedThisSession = false;
-let ctSortMode = 'most_popular';
+let ctSortMode = 'best';
 let ctSelectedChar = null;
 let ctGridRenderedCount = 0;
 let ctLoadToken = 0; // Generation counter for search requests
@@ -89,14 +91,7 @@ let view; // module-scoped BrowseView instance reference (set once in constructo
 // ========================================
 
 function isCharInLocalLibrary(hit) {
-    if (hit.path && view._lookup.byProviderId.has(hit.path)) return true;
-
-    // Both name forms: cards imported before the inChatName remap carry the listing title
-    const names = [getCtCharName(hit).toLowerCase(), (hit.name || '').toLowerCase().trim()];
-    const creator = (hit.author_username || hit.author || '').toLowerCase().trim();
-    if (creator && names.some(n => n && view._lookup.byNameAndCreator.has(`${n}|${creator}`))) return true;
-
-    return false;
+    return !!hit.path && view._lookup.byProviderId.has(hit.path.toLowerCase());
 }
 
 function isCharPossibleMatchObj(h) {
@@ -1550,21 +1545,15 @@ class ChartavernBrowseView extends BrowseView {
     }
 
     _extractProviderIds(char, idSet) {
-        const ctData = char.data?.extensions?.chartavern;
-        if (ctData?.path) idSet.add(ctData.path);
+        const link = (char.data?.extensions || char.extensions)?.chartavern;
+        if (link?.path) idSet.add(link.path.toLowerCase());
     }
 
     get previewModalId() { return 'ctCharModal'; }
 
     getSettingsConfig() {
         return {
-            browseSortOptions: [
-                { value: 'most_popular', get label() { return clLocaleLabel("ui.most-popular-564aba0f"); } },
-                { value: 'trending', get label() { return clLocaleLabel("ui.trending-ddfe68ad"); } },
-                { value: 'newest', get label() { return clLocaleLabel("ui.newest-f286119e"); } },
-                { value: 'oldest', get label() { return clLocaleLabel("ui.oldest-10c18f2e"); } },
-                { value: 'most_likes', get label() { return clLocaleLabel("ui.most-liked-845521dc"); } },
-            ],
+            browseSortOptions: Object.keys(CT_SORT_OPTIONS).map(value => ({ value, get label() { return CT_SORT_OPTIONS[value]; } })),
             followingSortOptions: [],
             viewModes: [],
         };
@@ -1591,10 +1580,8 @@ class ChartavernBrowseView extends BrowseView {
             <!-- Sort -->
             <div class="browse-sort-container">
                 <select data-cl-i18n-title="ui.sort-order-799585ae" id="ctSortSelect" class="glass-select" title="Sort order">
-                    <option data-cl-i18n-text="ui.most-popular-1eb16058" value="most_popular" selected>🔥 Most Popular</option>
-                    <option data-cl-i18n-text="ui.trending-ddff816f" value="trending">📈 Trending</option>
+                    <option data-cl-i18n-text="ui.chartavern-best" value="best" selected>Best match</option>
                     <option data-cl-i18n-text="ui.newest-687de836" value="newest">🆕 Newest</option>
-                    <option data-cl-i18n-text="ui.oldest-0cd893d5" value="oldest">🕐 Oldest</option>
                     <option data-cl-i18n-text="ui.most-liked-97c5689a" value="most_likes">❤️ Most Liked</option>
                 </select>
             </div>
@@ -1916,9 +1903,12 @@ class ChartavernBrowseView extends BrowseView {
 
     applyDefaults(defaults) {
         if (defaults.sort) {
-            ctSortMode = defaults.sort;
+            ctSortMode = normalizeCtSort(defaults.sort);
             const el = document.getElementById('ctSortSelect');
-            if (el) el.value = defaults.sort;
+            if (el) {
+                el.value = ctSortMode;
+                el._customSelect?.refresh?.();
+            }
         }
         if (defaults.hideOwned) {
             ctFilterHideOwned = true;
@@ -1949,7 +1939,7 @@ class ChartavernBrowseView extends BrowseView {
             ctExcludeTags = new Set();
             ctMinTokens = 0;
             ctMaxTokens = 0;
-            ctSortMode = 'most_popular';
+            ctSortMode = 'best';
             ctNsfwEnabled = false;
             ctSelectedChar = null;
         }

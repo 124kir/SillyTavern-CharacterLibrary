@@ -94,13 +94,7 @@ let view; // module-scoped BrowseView instance reference (set once in constructo
 // ========================================
 
 function isCharInLocalLibrary(hit) {
-    if (hit.id && view._lookup.byProviderId.has(hit.id)) return true;
-
-    const name = (hit.displayName || hit.name || '').toLowerCase().trim();
-    const creator = (hit.owner?.username || hit.owner?.displayName || '').toLowerCase().trim();
-    if (name && creator && view._lookup.byNameAndCreator.has(`${name}|${creator}`)) return true;
-
-    return false;
+    return !!hit.id && view._lookup.byProviderId.has(String(hit.id));
 }
 
 function isCharPossibleMatchObj(h) {
@@ -2280,8 +2274,8 @@ class PygmalionBrowseView extends BrowseView {
     }
 
     _extractProviderIds(char, idSet) {
-        const pygData = char.data?.extensions?.pygmalion;
-        if (pygData?.id) idSet.add(pygData.id);
+        const pygData = (char.data?.extensions || char.extensions)?.pygmalion;
+        if (pygData?.id) idSet.add(String(pygData.id));
     }
 
     // -- Following Manager --

@@ -5834,7 +5834,7 @@ function activateOnlineProvider(requestedId) {
     const registry = window.ProviderRegistry;
     if (!registry) return;
 
-    const viewProviders = registry.getViewProviders();
+    const viewProviders = registry.getOnlineViews();
     if (viewProviders.length === 0) return;
 
     const container = document.getElementById('onlineView');
@@ -5842,8 +5842,7 @@ function activateOnlineProvider(requestedId) {
     if (!container) return;
 
     // Pick which provider to show
-    const targetId = requestedId
-        || lastOnlineProviderId
+    const targetId = viewProviders.find(provider => provider.id === (requestedId || lastOnlineProviderId))?.id
         || viewProviders[0].id;
 
     if ((lastOnlineProviderId === 'discovery') !== (targetId === 'discovery')) providerSelectorInitialized = false;

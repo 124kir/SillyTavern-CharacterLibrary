@@ -1867,7 +1867,7 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
             const ids = getIds();
             const realBtn = ids?.tags ? document.getElementById(ids.tags) : null;
             const box = realBtn?.closest('.browse-tags-dropdown-container') || realBtn;
-            mtTagsChip.style.display = (box && box.classList.contains('browse-filter-hidden')) ? 'none' : '';
+            mtTagsChip.style.display = !box || box.classList.contains('browse-filter-hidden') ? 'none' : '';
         }
 
         const mtFeaturesChip = createChip(("<i class=\"fa-solid fa-sliders\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.features", []) ?? "Features") + ""));
@@ -2098,6 +2098,7 @@ window.registerOverlay = window.registerOverlay || function(cfg) {
                     genericProviderLabel.textContent = prov ? prov.name : (globalThis.clTranslateUi?.("ui.online") ?? 'Online');
                     genericSortChip._syncLabel();
                     syncGenericNsfwState();
+                    genericTagsChip.style.display = ids?.tags ? '' : 'none';
                     genericFandomsChip.style.display = ids?.fandoms ? '' : 'none';
                 }
 
