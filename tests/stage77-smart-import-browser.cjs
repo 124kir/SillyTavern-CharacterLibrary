@@ -100,8 +100,8 @@ async function seedCards(c) {
     const conflict = await seed(c, 'Synthetic Spicy fixture03', { chartavern:{ path:'other/existing' } });
     const ct = await seed(c, 'Synthetic Tavern');
     const bot = await seed(c, 'Synthetic Bot 101');
-    await seed(c, 'Synthetic Spicy fixture02');
-    return { local, conflict, ct, bot };
+    const hidden = await seed(c, 'Synthetic Spicy fixture02');
+    return { local, conflict, ct, bot, hidden };
 }
 
 async function desktop(browser, codec, tavern) {
@@ -125,7 +125,8 @@ async function desktop(browser, codec, tavern) {
     const review = dialog(page);
     await review.waitFor(timeout);
     assert.ok(await review.locator('select option').count() >= 2);
-    assert.equal(await review.locator('.cl-smart-side img').first().getAttribute('referrerpolicy'), 'no-referrer');
+    await choose(review, cards.local);
+assert.equal(await review.locator('.cl-smart-side img').first().getAttribute('referrerpolicy'), 'no-referrer');
     await choose(review, cards.conflict);
     await review.getByText(/Conflicting source · CharacterTavern/).waitFor(timeout);
     assert.ok(await review.getByRole('button', { name:'Link existing character' }).isDisabled());
@@ -175,6 +176,7 @@ async function desktop(browser, codec, tavern) {
     await preview.locator('.close-btn').first().click();
 
     const hidden = await compareResult(page, 'fixture02');
+    await choose(hidden, cards.hidden);
     await hidden.getByText('Description · Unknown online').waitFor(timeout);
     assert.doesNotMatch(await hidden.innerText(), /HIDDEN SENTINEL/);
     await hidden.getByRole('button', { name:'Done', exact:true }).click();
@@ -219,6 +221,7 @@ async function desktop(browser, codec, tavern) {
 
     const ctBefore = cardChunks(cards.ct);
     const ct = await compareResult(page, 'fixture/tavern');
+    await choose(ct, cards.ct);
     await ct.getByText('Tavern synthetic public definition', { exact:true }).waitFor(timeout);
     await ct.getByRole('button', { name:'Link existing character' }).click();
     await expectLinked(page, 'fixture/tavern');
@@ -226,6 +229,7 @@ async function desktop(browser, codec, tavern) {
 
     const botBefore = cardChunks(cards.bot);
     const bot = await compareResult(page, '101');
+    await choose(bot, cards.bot);
     await bot.getByText('Bot public definition', { exact:true }).waitFor(timeout);
     await bot.getByRole('button', { name:'Link existing character' }).click();
     await expectLinked(page, '101');

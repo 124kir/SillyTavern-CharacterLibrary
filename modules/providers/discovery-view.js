@@ -59,9 +59,9 @@ export class DiscoveryView {
         this.search = new DiscoverySearch(this.sources, { onChange: () => this.paintResults() });
         this.queue = new DiscoveryImportQueue({
             run: (item, onWriteStart) => this.import(item, onWriteStart),
-            onChange: () => { this.paintQueue(); this.paintResults(); },
+            onChange: () => { this.paintQueue(); this.paintResults(); this.refreshPreviewImport(); },
         });
-        this.updateLibrary = () => { this.indexLibrary(); this.paintResults(); };
+        this.updateLibrary = () => { this.indexLibrary(); this.paintResults(); this.refreshPreviewImport(); };
         this.updateLanguage = () => {
             this.localizedControls.forEach(update => update());
             this.paintQueue();
@@ -538,24 +538,29 @@ export class DiscoveryView {
         if (!modal) return;
         modal.dataset.discoveryPreview = '';
         const original = modal.querySelector('#' + controls[item.provider]);
-        const add = button(t("ui.queue-import"), () => {
-            if (this.addToQueue(item)) {
-                add.disabled = true;
-                add.textContent = t("ui.in-queue");
-            }
-        }, this.isOwned(item) || item.importable === false || this.queue.jobs.some(job => job.key === keyOf(item)));
+        const add = button(t("ui.queue-import"), () => this.addToQueue(item));
         add.classList.add('cl-discovery-preview-action');
         original?.before(add);
         const observer = new MutationObserver(() => {
             if (modal.classList.contains('hidden')) this.finishPreview();
         });
         observer.observe(modal, { attributes:true, attributeFilter:['class'] });
-        this.previewState = { modal, view, add, observer, focus:keyOf(item) + '-preview' };
+        this.previewState = { item, modal, view, add, observer, focus:keyOf(item) + '-preview' };
+        this.refreshPreviewImport();
         Promise.resolve(source.provider.openPreview(item.raw, { discovery: true })).catch(error => {
             this.api.showToast(error.message, 'error');
             this.closePreview();
         });
         modal.querySelector('.close-btn')?.focus({ preventScroll:true });
+    }
+
+    refreshPreviewImport() {
+        if (!this.previewState) return;
+        const { item, add } = this.previewState;
+        const owned = this.isOwned(item);
+        const queued = this.queue.jobs.some(job => job.key === keyOf(item));
+        add.disabled = owned || queued || item.importable === false;
+        add.textContent = owned ? t("ui.in-library") : queued ? t("ui.in-queue") : t("ui.queue-import");
     }
 
     finishPreview() {

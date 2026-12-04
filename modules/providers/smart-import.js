@@ -71,13 +71,16 @@ export async function reviewOnlineImport(online) {
 
 export async function openLocalComparison(online) {
     const { findImportCandidates } = await import('./smart-import-content.js');
-    const candidates = await findImportCandidates(online);
+    const candidates = await findImportCandidates(online, { fullContent:true });
     if (!candidates) return { choice:'skip' };
-    if (!candidates.length) {
+    if (candidates.length) return CoreAPI.showPreImportDuplicateWarning(online, candidates, { preview:true });
+
+    const localCards = CoreAPI.getAllCharacters().filter(char => char?.avatar).map(char => ({ char, unverified:true }));
+    if (!localCards.length) {
         CoreAPI.showToast(clLocaleText("ui.no-local-candidates-found-59f7f827"), 'info');
         return { choice:'skip' };
     }
-    return CoreAPI.showPreImportDuplicateWarning(online, candidates, { preview:true });
+    return CoreAPI.showPreImportDuplicateWarning(online, localCards, { preview:true, requireSelection:true });
 }
 
 export function attachLocalComparison(modal, anchorId, getOnline) {
@@ -86,22 +89,33 @@ export function attachLocalComparison(modal, anchorId, getOnline) {
     modal.querySelector('.cl-smart-preview')?.remove();
     const section = element('span', null, 'cl-smart-preview');
     const compare = button(clLocaleText("ui.compare-with-local"));
-    const presence = element('small');
+    const presence = element('small', null, 'cl-smart-link-status');
+    const check = element('i', null, 'fa-solid fa-check');
+    check.setAttribute('aria-hidden', 'true');
+    const presenceLabel = element('span');
+    presence.setAttribute('role', 'status');
+    presence.hidden = true;
+    presence.append(check, presenceLabel);
     section.append(compare, presence);
     section.hidden = true;
     anchor.before(section);
-    const refresh = async () => {
-        const online = getOnline();
-        const candidates = await CoreAPI.checkCharacterForDuplicatesAsync(online);
+    const refresh = () => {
         if (!section.isConnected) return;
-        section.hidden = !candidates.length && online.provider !== 'botbooru';
-        presence.textContent = candidates.some(candidate => candidate.exactSource) ? t("ui.linked") : '';
+        const online = getOnline();
+        const characters = CoreAPI.getAllCharacters();
+        const provider = window.ProviderRegistry?.getProvider(online.provider);
+        const expected = sourceKey(online.provider, online.link);
+        const linked = !!expected && !!provider && characters.some(char => char
+            && sourceKey(online.provider, provider.getLinkInfo(char)) === expected);
+        section.hidden = !linked && !characters.some(char => char?.avatar) && online.provider !== 'botbooru';
+        presenceLabel.textContent = linked ? t("ui.linked") : '';
+        presence.hidden = !linked;
     };
     compare.onclick = async () => {
         compare.disabled = true;
         try { await openLocalComparison(getOnline()); }
         catch (error) { CoreAPI.showToast(error.message, 'error'); }
-        finally { compare.disabled = false; void refresh(); }
+        finally { compare.disabled = false; refresh(); }
     };
     const observer = new MutationObserver(() => {
         if (modal.classList.contains('hidden') || !section.isConnected) {
@@ -111,7 +125,7 @@ export function attachLocalComparison(modal, anchorId, getOnline) {
     });
     observer.observe(modal, { attributes:true, attributeFilter:['class'], childList:true, subtree:true });
     document.addEventListener('cl-source-presence-changed', refresh);
-    void refresh();
+    refresh();
 }
 
 function localFields(card) {
@@ -188,6 +202,7 @@ export async function localTokenCounts(local, online, signal) {
 
 export function candidateReason(candidate, online, local = candidate.char) {
     if (candidate.exactSource) return t('smart.match.exact');
+    if (candidate.unverified) return t('smart.match.unverified');
     if (!local._slim) {
         const data = localFields(local);
         const all = definitionFields.every(key => online.fields[key] !== undefined && equal(data[key], online.fields[key]));
@@ -406,6 +421,11 @@ export async function reviewSmartImport(online, candidates, options = {}) {
     const body = element('div', null, 'cl-smart-content');
     const pickerLabel = element('label', t("ui.local-character"), 'cl-smart-picker');
     const picker = element('select');
+    if (options.requireSelection) {
+        const placeholder = new Option(t("ui.choose-a-local-character"), '', true, true);
+        placeholder.disabled = true;
+        picker.append(placeholder);
+    }
     for (const [index, candidate] of candidates.entries()) {
         const name = candidate.char.data?.name || candidate.char.name || t("ui.unnamed-character");
         picker.append(new Option(name + ' · ' + candidate.char.avatar, String(index)));
@@ -434,13 +454,14 @@ export async function reviewSmartImport(online, candidates, options = {}) {
     const separate = button(t("ui.import-as-separate-character"));
     separate.id = 'preImportAnyway';
     separate.hidden = !!options.preview || online.allowImport === false;
+    const openLocal = button(t("ui.open-card"));
     const update = button(t("ui.update-existing-character"));
     const link = button(t("ui.link-existing-character"), 'primary');
-    footer.append(status, skip, separate, update, link);
+    footer.append(status, skip, openLocal, separate, update, link);
     dialog.append(header, body, footer);
 
     return new Promise(resolve => {
-        let generation = 0, busy = false, choice = 'skip', selected = null, saved, rows, updateSelection;
+        let generation = 0, busy = false, openingLocal = false, choice = 'skip', selected = null, saved, rows, updateSelection;
         let tokenController;
         const finish = answer => { choice = answer; dialog.close(); };
         const tokenSummary = (tokens, side) => {
@@ -457,29 +478,46 @@ export async function reviewSmartImport(online, candidates, options = {}) {
             renderTokens(tokenContent, totals);
         };
         const paintRows = () => renderFields(differences, rows || [], filter.checked, updateSelection);
+        const publishConfirmedLink = card => {
+            try { options.onLink?.(card, online.provider); }
+            catch (error) { console.warn('[Smart Import] Saved link could not be displayed immediately.', error); }
+        };
         filter.onchange = paintRows;
         skip.onclick = close.onclick = () => finish('skip');
         separate.onclick = () => finish('import');
+        openLocal.onclick = () => {
+            if (busy || !selected?.char) return;
+            openingLocal = true;
+            finish('skip');
+            CoreAPI.openCharModalElevated(selected.char, [selected.char]);
+        };
         const setBusy = value => {
             busy = value;
-            for (const control of [picker, close, skip, separate, update, link]) control.disabled = value;
+            for (const control of [picker, close, skip, openLocal, separate, update, link]) control.disabled = value;
         };
         const paint = async () => {
             const seq = ++generation;
             tokenController?.abort();
             const controller = new AbortController();
             tokenController = controller;
-            selected = candidates[Number(picker.value)];
+            selected = picker.value === '' ? null : candidates[Number(picker.value)];
             const candidate = selected;
             saved = null;
             updateSelection = null;
+            openLocal.disabled = !candidate;
+            details.hidden = compare.hidden = !candidate;
+            if (!candidate) {
+                update.disabled = link.disabled = true;
+                return;
+            }
             tokensAndFields(null);
             status.textContent = t("ui.reading-saved-character");
             try {
                 const snapshot = await loadLocalCard(candidate.char.avatar);
                 if (seq !== generation || !dialog.open) return;
                 saved = snapshot;
-                tokensAndFields(saved.card);
+                const state = tokensAndFields(saved.card);
+                if (state.status === 'linked') publishConfirmedLink(saved.card);
                 const counts = await localTokenCounts(saved.card, online, controller.signal).catch(() => null);
                 if (counts && seq === generation && dialog.open) {
                     saved.counts = counts;
@@ -515,6 +553,7 @@ export async function reviewSmartImport(online, candidates, options = {}) {
             tokenContent.replaceChildren();
             if (card) renderTokens(tokenContent, totals);
             paintRows();
+            return state;
         }
         picker.onchange = paint;
         link.onclick = async () => {
@@ -523,8 +562,7 @@ export async function reviewSmartImport(online, candidates, options = {}) {
             status.textContent = t("ui.saving-source-link");
             try {
                 const result = await linkExistingCard(saved, online, registry);
-                try { options.onLink?.(result.card, online.provider); }
-                catch (error) { console.warn('[Smart Import] Saved link could not be displayed immediately.', error); }
+                publishConfirmedLink(result.card);
                 CoreAPI.showToast(result.choice === 'linked' ? t("ui.source-linked") : t("ui.already-linked"), 'success');
                 finish(result.choice);
             } catch (error) {
@@ -582,7 +620,7 @@ export async function reviewSmartImport(online, candidates, options = {}) {
             ++generation;
             tokenController?.abort();
             dialog.remove();
-            if (trigger?.isConnected) trigger.focus({ preventScroll:true });
+            if (!openingLocal && trigger?.isConnected) trigger.focus({ preventScroll:true });
             resolve({ choice, avatar:selected?.char.avatar });
         }, { once:true });
         active = dialog;

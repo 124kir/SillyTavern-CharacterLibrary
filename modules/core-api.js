@@ -944,10 +944,11 @@ export async function autoSnapshotBeforeChange(char, reason, opts) {
 /**
  * Async duplicate check with hydration for cross-provider matching
  * @param {Object} card - Character card to check
+ * @param {Object} [options] - Online comparison options
  * @returns {Promise<Array>} Duplicate matches sorted by score
  */
-export function checkCharacterForDuplicatesAsync(card) {
-    return window.checkCharacterForDuplicatesAsync?.(card) || Promise.resolve([]);
+export function checkCharacterForDuplicatesAsync(card, options) {
+    return window.checkCharacterForDuplicatesAsync?.(card, options) || Promise.resolve([]);
 }
 
 /**

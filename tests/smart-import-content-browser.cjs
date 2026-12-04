@@ -1,7 +1,7 @@
 const { start, context, library, launch, seed, assert } = require('./stand74.cjs');
 
 const description = 'The synthetic cartographer maintains a lantern beside the northern harbor and records each unusual storm in a weathered observation journal.';
-const online = { provider:'botbooru', fields:{ name:'Different remote title', description },
+const online = { provider:'botbooru', fields:{ name:'Same name, different content', creator:'Fixture Author', description },
     link:{ id:'101', fullPath:'101' } };
 
 (async () => {
@@ -11,7 +11,9 @@ const online = { provider:'botbooru', fields:{ name:'Different remote title', de
         browser = await launch();
         const { context:client, requests } = await context(browser);
         const match = await seed(client, 'Unrelated local name', {}, { description });
-        await seed(client, 'Another synthetic character', {}, { description:'A completely different synthetic definition with a distinct background and details.' });
+        const namesake = await seed(client, online.fields.name, {}, {
+            description:'A completely different synthetic definition with a distinct background and details.',
+        });
         const page = await library(client);
         await page.waitForFunction(() => window.clLibraryReady, null, { timeout:30000 });
         const errors = [];
@@ -20,13 +22,14 @@ const online = { provider:'botbooru', fields:{ name:'Different remote title', de
         async function search(card) {
             return page.evaluate(async input => {
                 const { findImportCandidates } = await import('../modules/providers/smart-import-content.js');
-                const found = await findImportCandidates(input);
+                const found = await findImportCandidates(input, { fullContent:true });
                 return found?.map(item => ({ avatar:item.char.avatar, reason:item.matchReason, exact:item.exactSource })) ?? null;
             }, card);
         }
         const found = await search(online);
         assert.ok(found.some(item => item.avatar === match && /description/i.test(item.reason)), JSON.stringify(found));
         assert.equal(found.length, 1);
+        assert.ok(!found.some(item => item.avatar === namesake));
 
         let release;
         const waiting = new Promise(resolve => { release = resolve; });
@@ -46,10 +49,10 @@ const online = { provider:'botbooru', fields:{ name:'Different remote title', de
         await page.unroute('**/characters/**', missing);
 
         assert.deepEqual(await search({ ...online, fields:{ name:'unknown' } }), []);
-        await page.getByText(/content is unavailable or too short/).waitFor();
+        await page.getByText(/has not provided enough card text/).waitFor();
         assert.deepEqual(errors, []);
         assert.equal(requests.length, 0);
-        console.log('PASS content match with different names, cancellation, unreadable cards and unavailable online text');
+        console.log('PASS same-author content match with different names, rejected namesake, cancellation, unreadable cards and unavailable online text');
         await client.close();
     } finally {
         await browser?.close();

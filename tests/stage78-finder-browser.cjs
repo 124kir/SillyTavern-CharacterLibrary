@@ -193,6 +193,7 @@ async function desktop(browser, pngFixture) {
 
     await hit(finder,'fixture03').getByRole('button', { name:'Compare with local' }).click();
     const smart = page.locator('dialog#preImportDuplicateModal[open]');
+    await smart.locator('select').selectOption({ label:'Synthetic Spicy fixture03 · ' + avatar });
     await smart.getByText('Token breakdown', { exact:true }).waitFor(wait);
     assert.deepEqual(fs.readFileSync(pngPath), before);
     await smart.getByRole('button', { name:'Link Existing Character', exact:false }).click();

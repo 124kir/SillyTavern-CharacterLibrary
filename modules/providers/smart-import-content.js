@@ -3,6 +3,7 @@ import { t } from '../i18n.js';
 import { readLocalCard } from '../library-quality.js';
 import { scanCards } from '../library-quality-engine.js';
 
+const MAX_CONTENT_READS = 15;
 const fields = ['description', 'personality', 'scenario', 'first_mes', 'mes_example',
     'alternate_greetings', 'group_only_greetings', 'system_prompt', 'post_history_instructions', 'creator_notes', 'character_book'];
 
@@ -35,14 +36,37 @@ export function matchingContent(online, local) {
     return matches;
 }
 
-export async function findImportCandidates(online) {
-    const candidates = await CoreAPI.checkCharacterForDuplicatesAsync(online);
-    if (online.provider !== 'botbooru') return candidates;
+function withContentMatch(candidate, matched) {
+    return { ...candidate, matchReason:t('smart.content.match', {
+        fields:matched.map(key => t('smart.field.' + key)).join(', '),
+    }) };
+}
+
+export async function findImportCandidates(online, { fullContent = false } = {}) {
     const available = fields.some(key => normalized(online.fields?.[key]).length >= 60);
-    if (!available) {
-        CoreAPI.showToast(t('smart.content.unavailable'), 'warning', 8000);
-        return candidates;
+    const candidates = await CoreAPI.checkCharacterForDuplicatesAsync(online, { includeContentCandidates:fullContent && available });
+    if (!fullContent) {
+        return candidates.map(candidate => candidate.exactSource || matchingContent(online.fields, candidate.char).length
+            ? candidate : { ...candidate, unverified:true });
     }
+
+    const matches = candidates.filter(candidate => candidate.exactSource);
+    if (!available) {
+        if (!matches.length) CoreAPI.showToast(t('smart.content.unavailable'), 'warning', 8000);
+        return matches;
+    }
+
+    const shortlist = [];
+    for (const candidate of candidates) {
+        if (candidate.exactSource) continue;
+        if (candidate.char._slim) {
+            if (shortlist.length < MAX_CONTENT_READS && candidate.char.avatar) shortlist.push(candidate);
+        } else {
+            const matched = matchingContent(online.fields, candidate.char);
+            if (matched.length) matches.push(withContentMatch(candidate, matched));
+        }
+    }
+    if (!shortlist.length) return matches;
 
     const dialog = document.createElement('dialog');
     dialog.className = 'cl-smart-import cl-content-scan';
@@ -70,18 +94,17 @@ export async function findImportCandidates(online) {
     const controller = new AbortController();
     cancel.onclick = () => controller.abort();
     dialog.addEventListener('cancel', event => { event.preventDefault(); controller.abort(); });
-    const list = CoreAPI.getAllCharacters().slice();
-    progress.max = Math.max(list.length, 1);
+    progress.max = shortlist.length;
     progress.value = 0;
-    status.textContent = t('smart.content.progress', { done:0, total:list.length });
+    status.textContent = t('smart.content.progress', { done:0, total:shortlist.length });
     let unavailable = 0;
     dialog.showModal();
     try {
-        const result = await scanCards(list, {
+        const result = await scanCards(shortlist, {
             signal:controller.signal,
             async load(item, signal) {
                 try {
-                    const loaded = await readLocalCard(item, signal, false, 32 * 1024 * 1024);
+                    const loaded = await readLocalCard(item.char, signal, false, 32 * 1024 * 1024);
                     if (!loaded.card) unavailable++;
                     return loaded;
                 } catch (error) {
@@ -98,14 +121,11 @@ export async function findImportCandidates(online) {
             },
         });
         if (controller.signal.aborted) return null;
-        const existing = new Set(candidates.map(item => item.char.avatar));
         for (const entry of result.results) {
-            if (!entry.summary.length || existing.has(entry.item.avatar)) continue;
-            candidates.push({ char:entry.item, score:30, confidence:'low', exactSource:false,
-                matchReason:t('smart.content.match', { fields:entry.summary.map(key => t('smart.field.' + key)).join(', ') }) });
+            if (entry.summary.length) matches.push(withContentMatch(entry.item, entry.summary));
         }
         if (unavailable) CoreAPI.showToast(t('smart.content.failed', { count:unavailable }), 'warning', 10000);
-        return candidates.sort((a, b) => Number(b.exactSource) - Number(a.exactSource) || b.score - a.score);
+        return matches.sort((a, b) => Number(b.exactSource) - Number(a.exactSource) || b.score - a.score);
     } finally {
         dialog.close();
         dialog.remove();

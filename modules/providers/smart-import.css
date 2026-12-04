@@ -63,6 +63,7 @@ dialog.cl-smart-import[open] { display: flex; flex-direction: column; }
 }
 
 .cl-smart-preview:not([hidden]) { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.cl-smart-link-status:not([hidden]) { display: inline-flex; align-items: center; gap: 4px; }
 
 .cl-smart-content { overscroll-behavior: contain; scrollbar-gutter: stable; }
 .cl-smart-field { padding: 8px; border: 1px solid var(--glass-border); border-inline-start-width: 3px; border-radius: var(--radius-md); }

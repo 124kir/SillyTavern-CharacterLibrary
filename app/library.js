@@ -26844,9 +26844,9 @@ function checkCharacterForDuplicates(newChar, linkIndex) {
     return matches;
 }
 
-async function checkCharacterForDuplicatesAsync(newChar) {
+async function checkCharacterForDuplicatesAsync(newChar, { includeContentCandidates = false } = {}) {
     if (newChar.fields) {
-        const { sourceKey, candidateReason } = await import('../modules/providers/smart-import.js');
+        const { sourceKey } = await import('../modules/providers/smart-import.js');
         const provider = window.ProviderRegistry?.getProvider(newChar.provider);
         const key = sourceKey(newChar.provider, newChar.link);
         const visibleText = Object.fromEntries(Object.entries(newChar.fields).filter(([, value]) => typeof value === 'string'));
@@ -26859,13 +26859,16 @@ async function checkCharacterForDuplicatesAsync(newChar) {
             const sameName = onlineName.length >= 2 && onlineName === normalizeCharName(getCharField(char, 'name'));
             const sameAuthor = !!onlineAuthor && onlineAuthor === getCharField(char, 'creator').toLowerCase().trim();
             const similarity = exactSource ? { score:100 } : calculateCharacterSimilarity(visibleText, char);
-            if (!exactSource && !sameName && !similarity.confidence) continue;
+            const shortlist = includeContentCandidates && char._slim
+                && (similarity.breakdown?.name >= 13 || similarity.breakdown?.creator === 15);
+            if (!exactSource && !sameName && !similarity.confidence && !shortlist) continue;
             const candidate = { ...similarity, char, exactSource };
             if (sameName && !similarity.matchReason) candidate.matchReason = sameAuthor ? 'Same name and author' : 'Same name';
-            candidate.reason = candidateReason(candidate, newChar);
             matches.push(candidate);
         }
-        return matches.sort((a, b) => Number(b.exactSource) - Number(a.exactSource) || b.score - a.score);
+        const nameScore = candidate => candidate.breakdown?.name ?? 0;
+        return matches.sort((a, b) => Number(b.exactSource) - Number(a.exactSource)
+            || b.score - a.score || nameScore(b) - nameScore(a));
     }
 
     const syncMatches = checkCharacterForDuplicates(newChar);
@@ -28278,7 +28281,7 @@ on('closeCharDuplicatesModalBtn', 'click', () => closeCharDuplicatesModal());
 
 function syncSmartImportLink(stored, providerId) {
     const avatar = stored.avatar;
-    const metadata = stored.data?.extensions?.[providerId];
+    const metadata = stored.data?.extensions?.[providerId] ?? stored.extensions?.[providerId];
     const records = new Set([
         getCharacterByAvatar(avatar),
         activeChar?.avatar === avatar ? activeChar : null,
