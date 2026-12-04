@@ -1,9 +1,13 @@
-# Character Library 7.11.0
+# Character Library 7.11.1
 
 ## English
 
-Duplicate Manager brings matches closer to the top on narrow screens, shows portraits and distinguishes exact and possible matches. Reviewers can preview a single group decision and continue through the filtered list. The release also improves keyboard interaction, settings, Quality, Finder and Smart Import. The Windows package pairs Character Library with cl-helper 1.12.8.
+The library opens from a compact profile-scoped catalog in cl-helper 1.12.9. The helper keeps a recoverable file cache and reprocesses changed PNGs. The character editor and full card reader use SillyTavern's existing paths. Opening a card loads its details on demand. The library uses the previous list when the catalog endpoint is unavailable.
+
+Avatar and gallery requests share concurrent thumbnail work. Populate runs as a bounded profile-scoped job with cancellation.
 
 ## Русский
 
-В Duplicate Manager группы видны выше на узком экране, у карточек есть аватары, точные и возможные совпадения помечены текстом. Решение по группе можно предварительно проверить и продолжить работу с текущим фильтром. Обновление также улучшает клавиатурную навигацию, настройки, Quality, Finder и Smart Import. В комплекте cl-helper 1.12.8.
+Character Library открывается по компактному каталогу профиля из cl-helper 1.12.9. Helper хранит восстанавливаемый файловый кэш и перечитывает изменённые PNG. Редактор и чтение полных карточек используют штатные маршруты SillyTavern. Детали загружаются при открытии карточки. Если компактный каталог недоступен, библиотека использует прежний список.
+
+Одновременные запросы одинаковых миниатюр используют одну обработку. Populate ограничивает фоновую нагрузку, показывает состояние текущего профиля и поддерживает отмену.

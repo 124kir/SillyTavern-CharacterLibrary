@@ -154,7 +154,8 @@ async function linkFixture(mode = 'normal') {
         window.autoSnapshotBeforeChange = async () => assert.fail('snapshot would assign a version UID');
     }
     f.context.refreshSourcePresence = () => {};
-    f.functions(app, 'linkToProviderUrl', 'readStoredCharacter', 'unlinkSpicyChat', 'saveSpicyChatLink', 'saveProviderLink', 'writeCardFields');
+    f.context.libraryIndexRevision = null;
+    f.functions(app, 'linkToProviderUrl', 'readStoredCharacter', 'unlinkSpicyChat', 'saveSpicyChatLink', 'saveProviderLink', 'writeCardFields', 'scheduleLibraryIndexSync');
     vm.runInContext('const pendingSpicyChatLinks = new Set()', f.context);
     const link = () => f.context.linkToProviderUrl('https://spicychat.ai/chatbot/fixture01');
     return { ...f, char, stored: () => stored, link, writes, toasts };

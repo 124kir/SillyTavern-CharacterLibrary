@@ -2,6 +2,7 @@
 
 | Version | English | Русский |
 | --- | --- | --- |
+| 7.11.1 | Compact profile catalog, incremental PNG reconciliation and bounded thumbnail generation. Includes cl-helper 1.12.9. | Компактный профильный каталог, инкрементальная сверка PNG и ограниченная генерация миниатюр. В комплекте cl-helper 1.12.9. |
 | 7.11.0 | Duplicate review, responsive dialogs, keyboard navigation and comparison polish. | Проверка дубликатов, адаптивность диалогов, клавиатурная навигация и сравнение карточек. |
 | 7.10.0 | Independent Auto, English and Russian interface languages. Includes cl-helper 1.12.8. | Независимый выбор языка интерфейса, полный русский перевод. В комплекте cl-helper 1.12.8. |
 | 7.9.1 RC2 | Offline Windows ZIP, SHA-256, paired installation and recovery tooling. Removed the embedded JannyAI fallback and stop on missing runtime configuration. | Локальный ZIP для Windows, SHA-256, установка и восстановление пары компонентов. Удалён встроенный ключ JannyAI. Поиск останавливается при недоступной конфигурации. |

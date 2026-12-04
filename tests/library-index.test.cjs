@@ -1,0 +1,207 @@
+
+'use strict';
+
+const { before, test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { tmpdir } = require('node:os');
+const { join, resolve } = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { createHash } = require('node:crypto');
+
+const routes = new Map();
+const root = fs.mkdtempSync(join(tmpdir(), 'cl-index-acceptance-'));
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPQTFoLAAHwATlNFrC4AAAAAElFTkSuQmCC', 'base64');
+const cacheFile = 'cl-library-index-v1.json';
+const current = 'get /library-index';
+let writePng;
+
+function profile(name) {
+    const home = join(root, name);
+    const characters = join(home, 'characters');
+    const userImages = join(home, 'user', 'images');
+    fs.mkdirSync(characters, { recursive: true });
+    fs.mkdirSync(userImages, { recursive: true });
+    return { root: home, characters, userImages };
+}
+
+before(async () => {
+    const st = resolve(process.env.CL_PERF_ST || resolve(__dirname, '../../acceptance-st'));
+    process.chdir(st);
+    globalThis.DATA_ROOT = root;
+    profile('default-user');
+    await import(pathToFileURL(join(st, 'src', 'fetch-patch.js')).href);
+    ({ write: writePng } = await import(pathToFileURL(join(st, 'src', 'character-card-parser.js')).href));
+    const { init } = await import('../extras/cl-helper/index.js');
+    const router = {};
+    for (const verb of ['get', 'post', 'patch', 'delete']) {
+        router[verb] = (names, handler) => {
+            for (const name of [names].flat()) routes.set(verb + ' ' + name, handler);
+        };
+    }
+    await init(router);
+});
+
+async function request(route, directories, { params = {}, query = {} } = {}) {
+    const result = {
+        statusCode: 200, headers: {},
+        status(code) { this.statusCode = code; return this; },
+        set(name, value) { this.headers[name] = value; return this; },
+        type(name) { return this.set('Content-Type', name); },
+        send(body) { this.body = body; return this; },
+        json(body) { return this.send(body); },
+    };
+    await routes.get(route)({ user: directories && { directories }, params, query }, result);
+    return result;
+}
+
+function card(name, extra = {}) {
+    return {
+        spec: 'chara_card_v2', spec_version: '2.0',
+        data: {
+            name, creator: 'Synthetic author', description: 'Private definition from a synthetic fixture'.repeat(12),
+            creator_notes: 'Synthetic searchable notes', personality: 'Patient', first_mes: 'Hi',
+            tags: ['Synthetic'], nickname: 'Fixture nickname',
+            extensions: { fav: true, gallery_id: 'gallery-key', version_uid: 'stable-key',
+                chub: { id: 'public-id', full_path: 'fixture/card', pageName: 'Fixture listing', token: 'FAKE_TOKEN' },
+                another_extension: { password: 'FAKE_PASSWORD' }, apiKey: 'FAKE_API_KEY',
+            },
+            ...extra,
+        },
+        chat: 'FAKE_CHAT_NAME_TO_EXCLUDE',
+    };
+}
+
+function save(directories, name, data) {
+    const bytes = writePng(png, JSON.stringify(data));
+    fs.writeFileSync(join(directories.characters, name), bytes);
+    return bytes;
+}
+
+test('reuses unchanged PNGs and emits deltas for edit, rename, delete and import', async () => {
+    const p = profile('deltas');
+    const one = save(p, 'a.png', card('Before'));
+    save(p, 'b.png', card('Rename'));
+    save(p, 'c.png', card('Delete'));
+    const first = await request(current, p);
+    assert.equal(first.statusCode, 200);
+    assert.equal(first.body.parsed, 3);
+    assert.equal(first.body.persistent, true);
+    assert.deepEqual(first.body.rows.map(row => row.avatar), ['a.png', 'b.png', 'c.png']);
+    const row = first.body.rows[0];
+    assert.equal(row._tokenEstimate, Math.round(('Private definition from a synthetic fixture'.length * 12 + 9) / 4));
+    assert.equal(row.extensions.chub.full_path, 'fixture/card');
+    assert.equal(row.extensions.gallery_id, 'gallery-key');
+    assert.equal(row._recommendationDescription.length, 400);
+    const cache = join(p.root, cacheFile);
+    const before = fs.readFileSync(cache, 'utf8');
+    assert.doesNotMatch(before, /FAKE_(TOKEN|PASSWORD|API_KEY|CHAT_NAME)/);
+    assert.deepEqual(fs.readFileSync(join(p.characters, 'a.png')), one);
+    const unchanged = await request(current, p, { query: { since: first.body.revision } });
+    assert.equal(unchanged.body.unchanged, true);
+    assert.equal(unchanged.body.parsed, 0);
+    assert.equal(fs.readFileSync(cache, 'utf8'), before);
+
+    const editedPath = join(p.characters, 'a.png');
+    const old = fs.statSync(editedPath);
+    // Keep length and restore mtime. The ctime/inode signature catches this external edit.
+    const edited = save(p, 'a.png', card('After!'));
+    assert.equal(edited.length, one.length);
+    fs.utimesSync(editedPath, old.atime, old.mtime);
+    fs.renameSync(join(p.characters, 'b.png'), join(p.characters, 'd.png'));
+    fs.unlinkSync(join(p.characters, 'c.png'));
+    save(p, 'e.png', card('Import'));
+
+    const options = { query: { since: first.body.revision } };
+    const [left, right] = await Promise.all([request(current, p, options), request(current, p, options)]);
+    assert.deepEqual(left.body, right.body);
+    assert.deepEqual(left.body.removed, ['b.png', 'c.png']);
+    assert.deepEqual(left.body.upserts.map(row => [row.avatar, row.name]),
+        [['a.png', 'After!'], ['d.png', 'Rename'], ['e.png', 'Import']]);
+    assert.equal(left.body.parsed, 3);
+    assert.equal(left.headers['Cache-Control'], 'private, no-store');
+    assert.deepEqual(fs.readFileSync(editedPath), edited);
+});
+
+test('rejects unauthorized and redirected paths and excludes broken cards', async () => {
+    const a = profile('account-a');
+    const b = profile('account-b');
+    save(a, 'same.png', card('From A'));
+    save(b, 'same.png', card('From B'));
+    fs.writeFileSync(join(a.characters, 'broken.png'), 'Not a PNG');
+    const privateFixture = save(b, 'linked.png', card('Linked fixture'));
+    assert(privateFixture.length > 0);
+    fs.linkSync(join(b.characters, 'linked.png'), join(a.characters, 'hardlink.png'));
+    // Keep a simple multi-account fixture as well as a directory junction.
+    const alias = join(a.root, 'redirected');
+    fs.symlinkSync(b.characters, alias, 'junction');
+
+    assert.equal((await request(current)).statusCode, 403);
+    assert.equal((await request(current, { ...a, characters: alias })).statusCode, 403);
+    assert.equal((await request(current, { ...a, characters: b.characters })).statusCode, 403);
+    assert.equal((await request(current, a, { query: { since: '../b' } })).statusCode, 400);
+    const left = await request(current, a);
+    const right = await request(current, b);
+    assert.deepEqual(left.body.rows.map(row => row.name), ['From A']);
+    assert.equal(left.body.rejected, 1);
+    assert.deepEqual(right.body.rows.map(row => row.name), ['From B']);
+    assert.notEqual(left.body.revision, right.body.revision);
+    assert.equal((await request(current, b, { query: { since: left.body.revision } })).body.rows[0].name, 'From B');
+});
+
+test('recovers removed and corrupted snapshots and tolerates an unwritable destination', async () => {
+    const p = profile('cache-recovery');
+    const original = save(p, 'avatar.png', card('Rebuild'));
+    const filename = join(p.root, cacheFile);
+    fs.writeFileSync(filename, '{"entries":"broken snapshot"}');
+    const first = await request(current, p);
+    assert.equal(first.body.rows[0].name, 'Rebuild');
+    assert.equal(first.body.parsed, 1);
+    for (const remove of [true, false]) {
+        if (remove) fs.unlinkSync(filename);
+        else fs.writeFileSync(filename, '[invalid');
+        const rebuilt = await request(current, p);
+        assert.equal(rebuilt.body.persistent, true);
+        assert.equal(rebuilt.body.parsed, 0);
+        const cache = JSON.parse(fs.readFileSync(filename, 'utf8'));
+        assert.equal(cache.checksum, createHash('sha256').update(cache.entries).digest('hex'));
+    }
+    fs.unlinkSync(filename);
+    fs.mkdirSync(filename);
+    const fallback = await request(current, p);
+    assert.equal(fallback.body.persistent, false);
+    assert.equal(fallback.body.rows[0].name, 'Rebuild');
+    assert.equal(fs.statSync(filename).isDirectory(), true);
+    assert.deepEqual(fs.readFileSync(join(p.characters, 'avatar.png')), original);
+});
+
+test('deduplicates concurrent avatar requests and keeps Populate progress within a profile', async () => {
+    const a = profile('thumb-a');
+    const b = profile('thumb-b');
+    const bytes = save(a, 'avatar.png', card('Thumbnail'));
+    for (let i = 0; i < 10; i++) save(a, 'synthetic-' + i + '.png', card('Synthetic thumbnail'));
+    save(b, 'avatar.png', card('Other thumbnail'));
+    const options = { params: { file: 'avatar.png' }, query: { s: 64 } };
+    const result = await Promise.all(Array.from({ length: 8 }, () => request('get /avatar-thumb/:file', a, options)));
+    assert(result.every(reply => reply.statusCode === 200 && Buffer.isBuffer(reply.body)));
+    assert(result.every(reply => reply.body.equals(result[0].body)));
+    assert.deepEqual(fs.readdirSync(join(a.root, 'cl_avatar_thumbs')), ['avatar.png_64.jpg']);
+    assert.equal(result[0].headers['Cache-Control'], 'private, no-cache');
+    assert.deepEqual(fs.readFileSync(join(a.characters, 'avatar.png')), bytes);
+
+    assert.equal((await request('post /avatar-thumb-populate', a, { query: { s: 64 } })).statusCode, 200);
+    const own = await request('get /avatar-thumb-populate-status', a);
+    const other = await request('get /avatar-thumb-populate-status', b);
+    assert.equal(own.body.running, true);
+    assert.equal(own.body.total, 11);
+    assert.equal(other.body.total, 0);
+    assert.equal((await request('post /avatar-thumb-populate-cancel', b)).body.cancelled, false);
+    assert.equal((await request('post /avatar-thumb-populate-cancel', a)).body.cancelled, true);
+    const deadline = Date.now() + 3000;
+    for (;;) {
+        const { body } = await request('get /avatar-thumb-populate-status', a);
+        if (!body.running) { assert(body.processed < body.total); break; }
+        if (Date.now() > deadline) assert.fail('Populate did not cancel');
+        await new Promise(resolve => setTimeout(resolve, 20));
+    }
+});

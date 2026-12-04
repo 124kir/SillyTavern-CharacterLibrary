@@ -108,7 +108,7 @@ $update = Join-Path $bundle 'Update.ps1'
 $rollback = Join-Path $bundle 'Rollback.ps1'
 $verify = Join-Path $bundle 'Verify.ps1'
 $pair = & $verify
-Assert-Test ($pair.Extension -eq [version]'7.11.0' -and $pair.Helper -eq [version]'1.12.8') 'Wrong pair'
+Assert-Test ($pair.Extension -eq [version]'7.11.1' -and $pair.Helper -eq [version]'1.12.9') 'Wrong pair'
 $clean = New-Fixture 'clean'
 $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
 $listener.Start()

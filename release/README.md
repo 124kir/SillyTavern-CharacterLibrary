@@ -6,7 +6,7 @@ From the checkout of the reviewed branch, build into an existing output director
 
 ~~~powershell
 $commit = git rev-parse HEAD
-$zip = Join-Path (Resolve-Path 'release/out').Path 'CharacterLibrary-7.11.0.zip'
+$zip = Join-Path (Resolve-Path 'release/out').Path 'CharacterLibrary-7.11.1.zip'
 .\release\Build.ps1 -Commit $commit -Destination $zip
 ~~~
 

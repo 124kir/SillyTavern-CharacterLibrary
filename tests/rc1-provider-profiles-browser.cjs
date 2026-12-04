@@ -146,6 +146,16 @@ const last = (site, pathname) => received.findLast(row => row.host === site && r
 
     const aAvatar = await seed(a, 'Synthetic source route A');
     const bAvatar = await seed(b, 'Synthetic source route B');
+    const catalogA = await (await expected(get(a, 'library-index'), 200)).json();
+    const catalogB = await (await expected(get(b, 'library-index?since=' + catalogA.revision), 200)).json();
+    assert(catalogA.rows.some(row => row.avatar === aAvatar));
+    assert(!catalogA.rows.some(row => row.avatar === bAvatar));
+    assert(catalogB.rows.some(row => row.avatar === bAvatar));
+    assert(!catalogB.rows.some(row => row.avatar === aAvatar));
+    const aThumbnail = await expected(get(a, 'avatar-thumb/' + encodeURIComponent(aAvatar) + '?s=64'), 200);
+    assert.equal(aThumbnail.headers()['cache-control'], 'private, no-cache');
+    await expected(get(b, 'avatar-thumb/' + encodeURIComponent(aAvatar) + '?s=64'), 404);
+    console.log('PASS authenticated HTTP catalog and thumbnail isolation between ST profiles');
     await expected(a.request.post(base + prefix + 'character-link', { data:{ avatar:aAvatar } }), 403);
     await expected(put(b, 'character-link', { avatar:aAvatar }), 404);
     await expected(put(a, 'character-link', { avatar:bAvatar }), 404);

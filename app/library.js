@@ -506,7 +506,9 @@ function prepareCharacterKeys(chars) {
         const lastChat = c.date_last_chat;
         c._dateLastChat = lastChat ? (parseDateValue(lastChat)?.getTime() || 0) : 0;
         // Shallow cards have no heavy text; undefined = "not known yet" (sorts last / filters out) until recovery fills it.
-        if (c.shallow) {
+        if (c._libraryProjection) {
+            _tokenEstimateCache.set(c.avatar, c._tokenEstimate);
+        } else if (c.shallow) {
             c._tokenEstimate = _tokenEstimateCache.has(c.avatar) ? _tokenEstimateCache.get(c.avatar) : undefined;
         } else {
             c._tokenEstimate = computeTokenEstimate(c);
@@ -3521,18 +3523,22 @@ function setupSettingsModal() {
         }
     }
     let _populatePollTimer = null;
+    let _avatarPopulateRunning = false;
     function stopPopulatePolling() {
         if (_populatePollTimer) { clearInterval(_populatePollTimer); _populatePollTimer = null; }
     }
     function paintPopulateButton(job) {
         if (!gridThumbPopulateBtn) return;
-        if (!job || !job.running) {
+        _avatarPopulateRunning = Boolean(job?.running);
+        if (!job?.running) {
             gridThumbPopulateBtn.innerHTML = ("<i class=\"fa-solid fa-download\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.populate-at-current-size", []) ?? "Populate at current size") + "");
             applyGridThumbsDisabledStates();
             return;
         }
-        gridThumbPopulateBtn.disabled = true;
-        gridThumbPopulateBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> ${job.processed}/${job.total}`;
+        const canCancel = _clHelperRunningVersion && compareVersions(_clHelperRunningVersion, '1.12.9') >= 0;
+        gridThumbPopulateBtn.disabled = !canCancel || job.cancelled;
+        const cancel = canCancel ? (globalThis.clTranslateMarkup?.("ui.cancel", []) ?? 'Cancel') + ' · ' : '';
+        gridThumbPopulateBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> ${cancel}${job.processed}/${job.total}`;
     }
     async function pollPopulateStatus() {
         try {
@@ -3541,8 +3547,13 @@ function setupSettingsModal() {
             const job = await r.json();
             paintPopulateButton(job);
             refreshGridThumbCacheStats();
-            if (job && !job.running && job.finishedAt) {
+            if (!job.running) {
                 stopPopulatePolling();
+                if (job.cancelled) {
+                    showToast?.(globalThis.clTranslateUi?.("ui.cancelled-0ec9befc") ?? 'Cancelled', 'info');
+                    return;
+                }
+                if (!job.finishedAt) return;
                 showToast?.((globalThis.clTranslateUi?.("ui.populate-done-new-cached-failed-d0c73e98", { p0: (job.generated), p1: (job.skipped), p2: (job.failed) }) ?? `Populate done: ${job.generated} new, ${job.skipped} cached, ${job.failed} failed`), job.failed ? 'warning' : 'success');
             }
         } catch { /* keep polling until next tick */ }
@@ -3554,6 +3565,18 @@ function setupSettingsModal() {
     }
     if (gridThumbPopulateBtn) {
         gridThumbPopulateBtn.addEventListener('click', async () => {
+            if (_avatarPopulateRunning) {
+                gridThumbPopulateBtn.disabled = true;
+                try {
+                    const response = await apiRequest('/plugins/cl-helper/avatar-thumb-populate-cancel', 'POST');
+                    if (!response.ok) throw new Error('HTTP ' + response.status);
+                    await pollPopulateStatus();
+                } catch (error) {
+                    gridThumbPopulateBtn.disabled = false;
+                    showToast?.(globalThis.clTranslateUi?.("ui.failed-c0554638", { p0: error.message }) ?? error.message, 'error');
+                }
+                return;
+            }
             const size = parseInt(gridThumbSizeSelect?.value) || 512;
             gridThumbPopulateBtn.disabled = true;
             try {
@@ -3563,8 +3586,14 @@ function setupSettingsModal() {
                     showToast?.((globalThis.clTranslateUi?.("ui.populating-characters-in-the-background-c92b7a86", { p0: (d.total) }) ?? `Populating ${d.total} characters in the background...`), 'info');
                     startPopulatePolling();
                 } else if (r.status === 409) {
-                    showToast?.((globalThis.clTranslateUi?.("ui.populate-already-running-attaching-to-existing-d4f9e1a6") ?? 'Populate already running, attaching to existing job'), 'info');
-                    startPopulatePolling();
+                    const conflict = await r.json().catch(() => null);
+                    if (conflict?.job?.running) {
+                        showToast?.(globalThis.clTranslateUi?.("ui.populate-already-running-attaching-to-existing-d4f9e1a6") ?? 'Populate already running', 'info');
+                        startPopulatePolling();
+                    } else {
+                        showToast?.(globalThis.clTranslateUi?.("ui.populate-failed-to-start-http-819864dd", { p0: r.status }) ?? 'Populate is busy', 'warning');
+                        applyGridThumbsDisabledStates();
+                    }
                 } else {
                     showToast?.((globalThis.clTranslateUi?.("ui.populate-failed-to-start-http-819864dd", { p0: (r.status) }) ?? `Populate failed to start (HTTP ${r.status})`), 'error');
                     applyGridThumbsDisabledStates();
@@ -9078,8 +9107,105 @@ async function loadCharInMain(charOrAvatar, newChat = false) {
 
 // Data Fetching
 // forceRefresh: if true, fetch directly from API (authoritative) and refresh main window in background
+
+let libraryIndexRevision = null;
+let libraryIndexRequest = null;
+let libraryIndexSyncTimer;
+let libraryIndexSyncStarted = false;
+
+function indexedCharacter(row) {
+    // The catalog has the same grid fields as a slim host card; full details still come from ST.
+    const { extensions, nickname, ...char } = row;
+    char._libraryProjection = true;
+    char.data = {
+        name: char.name, nickname, creator: char.creator, tags: char.tags,
+        extensions, creator_notes: char.creator_notes, character_version: char.character_version,
+    };
+    prepareCharacterKeys([char]);
+    return slimCharacter(char);
+}
+
+function loadCharacterIndex() {
+    // Refresh, focus and host events share one scan. The server answers a delta when possible.
+    if (!libraryIndexRequest) {
+        libraryIndexRequest = refreshCharacterIndex().finally(() => { libraryIndexRequest = null; });
+    }
+    return libraryIndexRequest;
+}
+
+async function refreshCharacterIndex() {
+    try {
+        const requested = libraryIndexRevision;
+        const query = requested ? '?since=' + encodeURIComponent(requested) : '';
+        const response = await apiRequest('/plugins/cl-helper/library-index' + query, 'GET', null, {
+            cache: 'no-store', signal: AbortSignal.timeout?.(45_000),
+        });
+        if (response.status === 401 || response.status === 403) return 'forbidden';
+        if (!response.ok) return false;
+        const result = await response.json();
+        if (result?.version !== 1 || !/^[a-f0-9]{64}$/.test(result.revision)) return false;
+        if (Array.isArray(result.rows)) {
+            _extensionsCache.clear();
+            _tokenEstimateCache.clear();
+            processAndRender(result.rows.map(indexedCharacter), true);
+        } else if (requested && Array.isArray(result.upserts) && Array.isArray(result.removed)) {
+            const byAvatar = new Map(allCharacters.map(char => [char.avatar, char]));
+            for (const avatar of result.removed) {
+                byAvatar.delete(avatar);
+                _extensionsCache.delete(avatar);
+                _tokenEstimateCache.delete(avatar);
+            }
+            for (const row of result.upserts) {
+                _extensionsCache.delete(row.avatar);
+                byAvatar.set(row.avatar, indexedCharacter(row));
+            }
+            // ST returns files in directory order; preserve tie order for equal names and dates.
+            const characters = [...byAvatar.values()].sort((a, b) => a.avatar < b.avatar ? -1 : a.avatar > b.avatar ? 1 : 0);
+            processAndRender(characters, true);
+        } else if (!(requested && result.unchanged && result.revision === requested)) {
+            return false;
+        }
+
+        libraryIndexRevision = result.revision;
+        _needsCharacterRefresh = false;
+        if (!libraryIndexSyncStarted) {
+            libraryIndexSyncStarted = true;
+            const host = getSTContext();
+            for (const event of ['CHARACTER_EDITED', 'CHARACTER_RENAMED', 'CHARACTER_DUPLICATED', 'CHARACTER_DELETED']) {
+                const name = host?.event_types?.[event];
+                if (name) host.eventSource?.on?.(name, scheduleLibraryIndexSync);
+            }
+            window.addEventListener('focus', scheduleLibraryIndexSync);
+            document.addEventListener('visibilitychange', scheduleLibraryIndexSync);
+            setInterval(scheduleLibraryIndexSync, 30_000);
+        }
+        return true;
+    } catch (error) {
+        debugLog('[Character Library] Catalog unavailable:', error.message);
+        return false;
+    }
+}
+
+function scheduleLibraryIndexSync() {
+    if (!libraryIndexRevision || document.hidden) return;
+    clearTimeout(libraryIndexSyncTimer);
+    libraryIndexSyncTimer = setTimeout(() => {
+        if (!document.hidden && libraryIndexRevision) loadCharacterIndex();
+    }, 350);
+}
+
 async function fetchCharacters(forceRefresh = false) {
-    // Clear computation cache on refresh to prevent stale token estimates, etc.
+    if (forceRefresh || libraryIndexRevision) {
+        const indexed = await loadCharacterIndex();
+        if (indexed === true) return;
+        if (indexed === 'forbidden') {
+            libraryIndexRevision = null;
+            document.getElementById('loading').textContent = globalThis.clTranslateUi?.("ui.cl-helper-unavailable") ?? 'Character catalog unavailable';
+            return;
+        }
+    }
+    libraryIndexRevision = null;
+    // Clear computation cache on a legacy refresh to prevent stale token estimates.
     if (forceRefresh) {
         clearCache();
     }
@@ -9179,9 +9305,12 @@ async function fetchAndAddCharacter(avatarFileName, options = {}) {
 
         prepareCharacterKeys([char]);
         const slim = slimCharacter(char);
-        allCharacters.push(slim);
-        currentCharacters.push(slim);
-
+        // A host event can have already brought this avatar into the catalog.
+        if (!allCharacters.some(item => item.avatar === slim.avatar)) {
+            allCharacters.push(slim);
+            currentCharacters.push(slim);
+        }
+        scheduleLibraryIndexSync();
         _needsCharacterRefresh = true;
         return slim;
     } catch (e) {
@@ -9198,6 +9327,9 @@ async function fetchAndAddCharacter(avatarFileName, options = {}) {
 function removeCharacterFromList(avatar) {
     allCharacters = allCharacters.filter(c => c.avatar !== avatar);
     currentCharacters = currentCharacters.filter(c => c.avatar !== avatar);
+    _extensionsCache.delete(avatar);
+    _tokenEstimateCache.delete(avatar);
+    scheduleLibraryIndexSync();
     _needsCharacterRefresh = true;
 }
 
@@ -9246,7 +9378,8 @@ function slimCharacter(char) {
         _createDate: char._createDate,
         _dateLastChat: char._dateLastChat,
         _tokenEstimate: char._tokenEstimate,
-        _slim: true
+        _slim: true,
+        _libraryProjection: char._libraryProjection,
     };
 
     if (char.data) {
@@ -9273,9 +9406,18 @@ function slimCharacter(char) {
  * @param {Object} char - Character object (may be slim or already hydrated)
  * @returns {Promise<Object>} The same char, now with heavy fields populated
  */
-async function hydrateCharacter(char) {
-    if (!char || !char._slim) return char;
+const pendingHydrations = new WeakMap();
 
+async function hydrateCharacter(char) {
+    if (!char?._slim) return char;
+    if (!pendingHydrations.has(char)) {
+        const pending = hydrateCharacterFromHost(char).finally(() => pendingHydrations.delete(char));
+        pendingHydrations.set(char, pending);
+    }
+    return pendingHydrations.get(char);
+}
+
+async function hydrateCharacterFromHost(char) {
     try {
         const response = await apiRequest(ENDPOINTS.CHARACTERS_GET, 'POST', { avatar_url: char.avatar });
         if (!response.ok) {
@@ -9311,6 +9453,9 @@ async function hydrateCharacter(char) {
 
         if (full.spec) char.spec = full.spec;
         if (full.spec_version) char.spec_version = full.spec_version;
+        for (const field of ['chat', 'date_last_chat', 'chat_size', 'data_size']) {
+            if (full[field] !== undefined) char[field] = full[field];
+        }
 
         // Refresh now the heavy text is present (a save may have changed it).
         char._tokenEstimate = computeTokenEstimate(char);
@@ -9442,7 +9587,7 @@ async function recoverShallowExtensions(generation) {
 }
 
 // Process and Render (extracted to be reusable)
-function processAndRender(data) {
+function processAndRender(data, prepared = false) {
     _needsCharacterRefresh = false;
     const activeCharAvatar = activeChar ? activeChar.avatar : null;
     
@@ -9475,12 +9620,14 @@ function processAndRender(data) {
         }
     }
     
-    // Pre-compute sort/search keys once (avoids repeated toLowerCase, date parsing, etc.)
-    prepareCharacterKeys(allCharacters);
-    
-    // Strip heavy text fields to keep idle memory low (~2-5 KB/char instead of ~50-100 KB).
-    // Full data is fetched on demand when the detail modal opens (hydrateCharacter).
-    allCharacters = allCharacters.map(c => slimCharacter(c));
+    if (!prepared) {
+        prepareCharacterKeys(allCharacters);
+        allCharacters = allCharacters.map(slimCharacter);
+    } else if (window.extensionsRecoveryInProgress) {
+        _recoveryGeneration++;
+        window.extensionsRecoveryInProgress = false;
+        window.ProviderRegistry?.hideRecoveryBanner?.();
+    }
     
     // Re-link activeChar to the new object in allCharacters if modal is open
     if (activeCharAvatar) {
@@ -12067,7 +12214,12 @@ async function openModal(char, { navList } = {}) {
         // processAndRender may have replaced activeChar with a new slim object during the await
         // (non-awaited fetchCharacters(true) from _needsCharacterRefresh). Transfer hydrated data to
         // the array-linked object so Edit tab etc. stay in sync.
-        if (activeChar !== char && activeChar?.avatar === char.avatar && activeChar._slim) {
+        if (activeChar !== char && activeChar?.avatar === char.avatar && char._libraryProjection) {
+            // A catalog delta can represent an external edit to this PNG.
+            char = activeChar;
+            await hydrateCharacter(char);
+            if (gen !== _modalOpenGen) return;
+        } else if (activeChar !== char && activeChar?.avatar === char.avatar && activeChar._slim) {
             for (const field of HEAVY_FIELDS) {
                 if (char[field] !== undefined) activeChar[field] = char[field];
                 if (char.data?.[field] !== undefined) {
@@ -30478,7 +30630,10 @@ async function writeCardFields(char, fieldUpdates, opts = {}) {
             f => f === 'extensions' || f.startsWith('extensions.') || f.startsWith('depth_prompt.'));
 
         // Slim chars lack heavy fields; sending undefined would erase them server-side.
-        if (!surgical || (writesExtensions && !opts.verify && !extensionsReady(char))) await hydrateCharacter(char);
+        if (!surgical || (writesExtensions && !opts.verify && !extensionsReady(char))) {
+            await hydrateCharacter(char);
+            if (char._slim) return { ok: false };
+        }
 
         // PRE-FLIGHT: sentinel-delete null-valued extension keys before the main write; ST otherwise drops object writes aimed at a null namespace. No-op on older ST.
         // A surgical payload that never touches extensions cant hit the null landmine; skip.
@@ -30668,6 +30823,7 @@ async function writeCardFields(char, fieldUpdates, opts = {}) {
             f => f === 'name' || f === 'creator' || f.endsWith('.name') || f.endsWith('.creator')
         );
         if (touchedNameOrCreator) window.ProviderRegistry?.invalidateBrowseLookupBase?.();
+        scheduleLibraryIndexSync();
 
         return { ok: true, response };
     } catch (error) {

@@ -9,8 +9,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import { homedir, tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import { join, resolve, sep, dirname } from 'node:path';
-import { existsSync, mkdirSync, readdirSync, rmSync, readFileSync, lstatSync, realpathSync, openSync, writeFileSync, fsyncSync, closeSync, renameSync, unlinkSync } from 'node:fs';
-import { stat, lstat, readFile, writeFile, rename, unlink, readdir, open } from 'node:fs/promises';
+import { constants as fsConstants, existsSync, mkdirSync, readdirSync, rmSync, readFileSync, lstatSync, realpathSync, openSync, writeFileSync, fsyncSync, closeSync, renameSync, unlinkSync } from 'node:fs';
+import { lstat, realpath, readFile, writeFile, rename, unlink, readdir, mkdir, open } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as zlib from 'node:zlib';
 import { promisify } from 'node:util';
@@ -70,60 +70,6 @@ const AVATAR_THUMB_MAX_FILE_BYTES = 256 * 1024 * 1024;  // 256 MB on-disk
 const THUMB_MAX_PIXELS = 150_000_000;            // ~150 MP (decoded RAM ~600 MB worst case)
 const THUMB_HEADER_PEEK_BYTES = 65536;           // 64 KB scan for JPEG SOF
 
-/**
- * Peek image dimensions without decoding. Returns {w, h} when known, null otherwise.
- * Handles PNG (IHDR at fixed offset), GIF (LSD), and JPEG (scan first 64KB for SOF).
- * WebP/AVIF/TIFF/BMP fall through to the file-size cap.
- */
-async function peekImageDimensions(filePath) {
-    let fh;
-    try {
-        fh = await open(filePath, 'r');
-        const buf = Buffer.alloc(THUMB_HEADER_PEEK_BYTES);
-        const { bytesRead } = await fh.read(buf, 0, THUMB_HEADER_PEEK_BYTES, 0);
-        if (bytesRead < 16) return null;
-
-        // PNG: 89 50 4E 47 0D 0A 1A 0A, IHDR width/height at bytes 16..23 (BE uint32)
-        if (bytesRead >= 24 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47) {
-            return { w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) };
-        }
-
-        // GIF: "GIF87a"/"GIF89a", logical screen width/height at bytes 6..9 (LE uint16)
-        if (bytesRead >= 10 && buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46) {
-            return { w: buf.readUInt16LE(6), h: buf.readUInt16LE(8) };
-        }
-
-        // JPEG: starts FF D8; scan markers for SOF0/1/2 (FF C0/C1/C2)
-        if (bytesRead >= 4 && buf[0] === 0xFF && buf[1] === 0xD8) {
-            let i = 2;
-            while (i + 9 < bytesRead) {
-                if (buf[i] !== 0xFF) { i++; continue; }
-                let marker = buf[i + 1];
-                // skip padding 0xFF bytes
-                while (marker === 0xFF && i + 2 < bytesRead) { i++; marker = buf[i + 1]; }
-                if (marker === 0xD8 || marker === 0xD9) { i += 2; continue; }
-                // SOF0/1/2/3/5/6/7/9..11/13..15 carry dimensions; SOF4/8/12 are not frame headers
-                if ((marker >= 0xC0 && marker <= 0xCF) && marker !== 0xC4 && marker !== 0xC8 && marker !== 0xCC) {
-                    if (i + 9 >= bytesRead) return null;
-                    const h = buf.readUInt16BE(i + 5);
-                    const w = buf.readUInt16BE(i + 7);
-                    return { w, h };
-                }
-                // Other markers carry length at next 2 bytes (BE)
-                const segLen = buf.readUInt16BE(i + 2);
-                if (segLen < 2) return null;
-                i += 2 + segLen;
-            }
-        }
-
-        return null;
-    } catch {
-        return null;
-    } finally {
-        if (fh) await fh.close().catch(() => {});
-    }
-}
-
 let _Jimp = null;
 let _imagesDir = null;
 let _charactersDir = null;
@@ -131,25 +77,30 @@ let _thumbsReady = false;
 let _thumbActive = 0;
 let _thumbQueue = [];
 
-function _thumbSemaphore() {
+function _thumbSemaphore(background) {
     if (_thumbActive < THUMB_CONCURRENCY) {
         _thumbActive++;
         return Promise.resolve();
     }
-    return new Promise(resolve => _thumbQueue.push(resolve));
+    return new Promise(resolve => {
+        const waiter = { resolve, background };
+        const position = background ? -1 : _thumbQueue.findIndex(entry => entry.background);
+        if (position === -1) _thumbQueue.push(waiter);
+        else _thumbQueue.splice(position, 0, waiter);
+    });
 }
 
 function _thumbRelease() {
     if (_thumbQueue.length > 0) {
-        _thumbQueue.shift()();
+        _thumbQueue.shift().resolve();
     } else {
         _thumbActive--;
     }
 }
 
 // Single guaranteed release; a throw after a manual release used to double-release and corrupt the counter.
-async function withThumbSlot(fn) {
-    await _thumbSemaphore();
+async function withThumbSlot(fn, background) {
+    await _thumbSemaphore(background);
     try {
         return await fn();
     } finally {
@@ -196,19 +147,10 @@ function resolveCharactersDir() {
 }
 
 // resolve() to absolute: a relative DATA_ROOT (eg. ./data) fails the routes' absolute-path startsWith guard and 403s
-function imagesDirForReq(req) {
-    const dir = req.user?.directories?.userImages || _imagesDir;
-    return dir ? resolve(dir) : null;
-}
 function charactersDirForReq(req) {
     const dir = req.user?.directories?.characters || _charactersDir;
     return dir ? resolve(dir) : null;
 }
-function avatarThumbDirForReq(req) {
-    const charactersDir = charactersDirForReq(req);
-    return charactersDir ? join(charactersDir, '..', 'cl_avatar_thumbs') : null;
-}
-
 async function initImageLib() {
     const stModules = join(process.cwd(), 'node_modules');
     const stImport = async (pkg) => {
@@ -240,329 +182,235 @@ async function initImageLib() {
     }
 }
 
+
+const pendingThumbs = new Map();
+const populateJobs = new Map();
+const pictureName = /^[^\x00-\x1f<>:"/\\|?*]+$/;
+const validPictureName = name => typeof name === 'string' && pictureName.test(name) && name !== '.' && name !== '..';
+
+async function childDirectory(parent, name, create = false) {
+    const target = join(parent, name);
+    if (create) await mkdir(target, { recursive: false }).catch(error => {
+        if (error.code !== 'EEXIST') throw error;
+    });
+    try {
+        if (!(await lstat(target)).isDirectory() || !_pathEq(await realpath(target), target)) return null;
+        return target;
+    } catch (error) {
+        if (error.code === 'ENOENT') return null;
+        throw error;
+    }
+}
+
+async function thumbnailProfile(req, gallery = false) {
+    const profile = await getCharacterProfile(req);
+    if (!profile || !gallery) return profile;
+    const user = await childDirectory(profile.profile, 'user');
+    const dir = user && await childDirectory(user, 'images');
+    if (!dir || !req.user?.directories?.userImages) return null;
+    const configured = await realpath(req.user.directories.userImages);
+    return _pathEq(configured, dir) ? { profile: user, dir } : null;
+}
+
+function thumbDimensions(buffer) {
+    if (buffer.length >= 24 && buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) {
+        return [buffer.readUInt32BE(16), buffer.readUInt32BE(20)];
+    }
+    if (buffer.length >= 10 && buffer.toString('ascii', 0, 3) === 'GIF') {
+        return [buffer.readUInt16LE(6), buffer.readUInt16LE(8)];
+    }
+    if (buffer.length >= 4 && buffer[0] === 0xff && buffer[1] === 0xd8) {
+        for (let i = 2; i + 9 < Math.min(buffer.length, THUMB_HEADER_PEEK_BYTES);) {
+            if (buffer[i++] !== 0xff) continue;
+            const marker = buffer[i++];
+            if (marker === 0xff) { i--; continue; }
+            if (marker === 0xd9 || marker === 0xda) break;
+            if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+                return [buffer.readUInt16BE(i + 5), buffer.readUInt16BE(i + 3)];
+            }
+            const length = buffer.readUInt16BE(i);
+            if (length < 2) break;
+            i += length;
+        }
+    }
+    return null;
+}
+
+async function cachedThumbnail(filename, source) {
+    try {
+        const info = await lstat(filename, { bigint: true });
+        if (info.mtimeNs <= source.mtimeNs || info.mtimeNs <= source.ctimeNs) return null;
+        return await readProfileFile(filename, info, THUMB_MAX_FILE_BYTES);
+    } catch { return null; }
+}
+
+const thumbError = (status, message) => Object.assign(new Error(message), { status });
+const thumbSize = (value, fallback) => Math.min(Math.max(parseInt(value) || fallback, 64), THUMB_MAX_SIZE);
+
+async function makeThumbnail(profile, folder, file, size, background = false) {
+    const gallery = folder != null;
+    const originalDir = gallery ? await childDirectory(profile.dir, folder) : profile.dir;
+    if (!originalDir) throw thumbError(404, 'Not found');
+    const original = join(originalDir, file);
+    const originalInfo = await lstat(original, { bigint: true }).catch(() => null);
+    if (!originalInfo || !regularFile(originalInfo)) throw thumbError(404, 'Not found');
+    const limit = gallery ? THUMB_MAX_FILE_BYTES : AVATAR_THUMB_MAX_FILE_BYTES;
+    if (originalInfo.size > BigInt(limit)) throw thumbError(413, 'Image too large');
+
+    const cacheRoot = await childDirectory(profile.profile, gallery ? 'cl_thumbs' : 'cl_avatar_thumbs', true);
+    const cache = gallery && cacheRoot ? await childDirectory(cacheRoot, folder, true) : cacheRoot;
+    if (!cache) throw thumbError(403, 'Invalid thumbnail storage');
+    const name = file + '_' + size + '.jpg';
+    const target = join(cache, name);
+    const cached = await cachedThumbnail(target, originalInfo);
+    if (cached) return { buffer: cached, generated: false };
+
+    const key = target + ':' + fileStamp(originalInfo);
+    const pending = pendingThumbs.get(key);
+    if (pending) return { buffer: await pending, generated: false };
+    if (pendingThumbs.size >= 256) throw thumbError(503, 'Thumbnail queue is busy');
+
+    const generation = withThumbSlot(async () => {
+        const found = await cachedThumbnail(target, originalInfo);
+        if (found) return found;
+        const bytes = await readProfileFile(original, originalInfo, limit);
+        const dimensions = thumbDimensions(bytes);
+        if (dimensions && dimensions[0] * dimensions[1] > THUMB_MAX_PIXELS) {
+            throw thumbError(413, 'Image dimensions too large');
+        }
+        const image = await _Jimp.fromBuffer(bytes);
+        if (image.bitmap.width * image.bitmap.height > THUMB_MAX_PIXELS) throw thumbError(413, 'Image dimensions too large');
+        image.cover({ w: size, h: gallery ? size : Math.round(size * 1.5) });
+        const buffer = await image.getBuffer('image/jpeg', { quality: THUMB_QUALITY, jpegColorSpace: 'ycbcr' });
+        try {
+            const latest = await lstat(original, { bigint: true });
+            if (sameCardStamp(originalInfo, latest) && _pathEq(await realpath(cache), cache)) {
+                replaceProfileFile(cache, name, buffer, 0o600);
+            }
+        } catch { /* an unwritable cache must not prevent this response */ }
+        return buffer;
+    }, background).finally(() => pendingThumbs.delete(key));
+    pendingThumbs.set(key, generation);
+    return { buffer: await generation, generated: true };
+}
+
+async function sendThumbnail(req, res, gallery) {
+    if (!_Jimp) return res.status(503).json({ error: 'Thumbnails unavailable' });
+    const { file, folder } = req.params;
+    if (!validPictureName(file) || (gallery && !validPictureName(folder)) ||
+        !(gallery ? THUMB_EXTENSIONS : /\.png$/i).test(file)) {
+        return res.status(400).json({ error: 'Invalid path' });
+    }
+    try {
+        const profile = await thumbnailProfile(req, gallery);
+        if (!profile) return res.status(403).json({ error: 'Profile unavailable' });
+        const { buffer } = await makeThumbnail(profile, gallery ? folder : null, file, thumbSize(req.query.s, gallery ? 384 : 512));
+        res.set('Cache-Control', 'private, no-cache');
+        res.set('Vary', 'Cookie, Authorization');
+        return res.type('image/jpeg').send(buffer);
+    } catch (error) {
+        return res.status(error.status || 500).json({ error: error.status ? error.message : 'Thumbnail unavailable' });
+    }
+}
+
+async function runAvatarPopulateJob(profile, size, files, job) {
+    try {
+        for (const file of files) {
+            if (job.cancelled) break;
+            try {
+                const { generated } = await makeThumbnail(profile, null, file, size, true);
+                job[generated ? 'generated' : 'skipped']++;
+            } catch { job.failed++; }
+            job.processed++;
+            await new Promise(resolve => setTimeout(resolve, 16));
+        }
+    } finally {
+        job.running = false;
+        job.finishedAt = Date.now();
+    }
+}
+
 function registerThumbnailRoutes(router) {
-    router.get('/gallery-thumb/:folder/:file', async (req, res) => {
-        if (!_Jimp || !_imagesDir) {
-            return res.status(503).json({ error: 'Thumbnails not available' });
-        }
+    router.get('/gallery-thumb/:folder/:file', (req, res) => sendThumbnail(req, res, true));
+    router.get('/avatar-thumb/:file', (req, res) => sendThumbnail(req, res, false));
 
-        const { folder, file } = req.params;
-        const size = Math.min(Math.max(parseInt(req.query.s) || 384, 64), THUMB_MAX_SIZE);
-
-        const imagesDir = imagesDirForReq(req);
-        if (!imagesDir) {
-            return res.status(503).json({ error: 'Thumbnails not available' });
-        }
-
-        // Block path separators only; benign filenames can legitimately contain ".." (eg. ellipsis).
-        // The resolve + startsWith check below catches any traversal that survives this.
-        if (!folder || !file
-            || folder.includes('/') || folder.includes('\\')
-            || file.includes('/') || file.includes('\\')) {
-            return res.status(400).json({ error: 'Invalid path' });
-        }
-
-        if (!THUMB_EXTENSIONS.test(file)) {
-            return res.status(400).json({ error: 'Unsupported file type' });
-        }
-
-        const originalPath = resolve(imagesDir, folder, file);
-        if (!originalPath.startsWith(imagesDir + sep)) {
-            return res.status(403).json({ error: 'Access denied' });
-        }
-
-        let origStat;
-        try {
-            origStat = await stat(originalPath);
-        } catch {
-            console.log(`[cl-helper] 404: ${originalPath}`);
-            return res.status(404).json({ error: 'Not found' });
-        }
-
-        if (origStat.size > THUMB_MAX_FILE_BYTES) {
-            console.log(`[cl-helper] thumb rejected (file too large ${origStat.size}): ${folder}/${file}`);
-            return res.status(413).json({ error: 'Image too large' });
-        }
-
-        const dims = await peekImageDimensions(originalPath);
-        if (dims && (dims.w * dims.h) > THUMB_MAX_PIXELS) {
-            console.log(`[cl-helper] thumb rejected (dimensions ${dims.w}x${dims.h}): ${folder}/${file}`);
-            return res.status(413).json({ error: 'Image dimensions too large' });
-        }
-
-        const cacheFolder = join(imagesDir, '..', 'cl_thumbs', folder);
-        const cachePath = join(cacheFolder, `${file}_${size}.jpg`);
-
-        try {
-            const cacheStat = await stat(cachePath);
-            if (cacheStat.mtimeMs > origStat.mtimeMs) {
-                res.set('Content-Type', 'image/jpeg');
-                res.set('Cache-Control', 'public, max-age=86400');
-                return res.send(await readFile(cachePath));
-            }
-        } catch { /* cache miss */ }
-
-        try {
-            const buffer = await withThumbSlot(async () => {
-                const image = await _Jimp.read(originalPath);
-                image.cover({ w: size, h: size });
-                return image.getBuffer('image/jpeg', { quality: THUMB_QUALITY, jpegColorSpace: 'ycbcr' });
-            });
-
-            mkdirSync(cacheFolder, { recursive: true });
-            writeFile(cachePath, buffer).catch(() => {});
-
-            res.set('Content-Type', 'image/jpeg');
-            res.set('Cache-Control', 'public, max-age=86400');
-            res.send(buffer);
-        } catch (err) {
-            console.error(`[cl-helper] Thumb error ${folder}/${file}:`, err.message);
-            res.status(500).json({ error: 'Generation failed' });
-        }
-    });
-
-    router.post('/gallery-thumb-cleanup/:folder', (req, res) => {
-        const imagesDir = imagesDirForReq(req);
-        if (!imagesDir) {
-            return res.status(503).json({ error: 'Thumbnails not available' });
-        }
-
+    router.post('/gallery-thumb-cleanup/:folder', async (req, res) => {
         const { folder } = req.params;
-        if (!folder || folder.includes('/') || folder.includes('\\')) {
-            return res.status(400).json({ error: 'Invalid folder' });
-        }
-
-        const cacheDir = join(imagesDir, '..', 'cl_thumbs');
-        const cacheFolder = resolve(cacheDir, folder);
-        if (!cacheFolder.startsWith(cacheDir + sep)) {
-            return res.status(403).json({ error: 'Access denied' });
-        }
-
+        if (!validPictureName(folder)) return res.status(400).json({ error: 'Invalid folder' });
         try {
-            if (existsSync(cacheFolder)) {
-                rmSync(cacheFolder, { recursive: true, force: true });
-                console.log(`[cl-helper] Cleaned thumb cache: ${folder}`);
-                res.json({ ok: true, deleted: true });
-            } else {
-                res.json({ ok: true, deleted: false });
-            }
-        } catch (err) {
-            console.error(`[cl-helper] Cache cleanup error ${folder}:`, err.message);
-            res.status(500).json({ error: 'Cleanup failed' });
-        }
-    });
-
-    // Avatar thumbnail: aspect-preserving JPEG resize of a character PNG.
-    // ST's built-in /thumbnail?type=avatar serves 96x144 which is too small
-    // for retina-DPR mobile grids; we serve a larger one (default 512w) with
-    // our own jimp pipeline + on-disk cache.
-    router.get('/avatar-thumb/:file', async (req, res) => {
-        const charactersDir = charactersDirForReq(req);
-        if (!_Jimp || !charactersDir) {
-            return res.status(503).json({ error: 'Avatar thumbnails not available' });
-        }
-
-        const { file } = req.params;
-        const size = Math.min(Math.max(parseInt(req.query.s) || 512, 64), THUMB_MAX_SIZE);
-
-        if (!file || file.includes('/') || file.includes('\\')) {
-            return res.status(400).json({ error: 'Invalid path' });
-        }
-        if (!/\.png$/i.test(file)) {
-            return res.status(400).json({ error: 'Unsupported file type' });
-        }
-
-        const originalPath = resolve(charactersDir, file);
-        if (!originalPath.startsWith(charactersDir + sep)) {
-            return res.status(403).json({ error: 'Access denied' });
-        }
-
-        let origStat;
-        try {
-            origStat = await stat(originalPath);
-        } catch {
-            return res.status(404).json({ error: 'Not found' });
-        }
-
-        if (origStat.size > AVATAR_THUMB_MAX_FILE_BYTES) {
-            return res.status(413).json({ error: 'Image too large' });
-        }
-
-        const dims = await peekImageDimensions(originalPath);
-        if (dims && (dims.w * dims.h) > THUMB_MAX_PIXELS) {
-            console.log(`[cl-helper] avatar thumb rejected (dimensions ${dims.w}x${dims.h}): ${file}`);
-            return res.status(413).json({ error: 'Image dimensions too large' });
-        }
-
-        const avatarThumbDir = avatarThumbDirForReq(req);
-        const cachePath = join(avatarThumbDir, `${file}_${size}.jpg`);
-
-        try {
-            const cacheStat = await stat(cachePath);
-            if (cacheStat.mtimeMs > origStat.mtimeMs) {
-                res.set('Content-Type', 'image/jpeg');
-                res.set('Cache-Control', 'public, max-age=86400');
-                return res.send(await readFile(cachePath));
-            }
-        } catch { /* cache miss */ }
-
-        try {
-            const buffer = await withThumbSlot(async () => {
-                const image = await _Jimp.read(originalPath);
-                // Match .char-card aspect (2:3) so browser object-fit: cover is a no-op and doesnt double-crop.
-                image.cover({ w: size, h: Math.round(size * 1.5) });
-                return image.getBuffer('image/jpeg', { quality: THUMB_QUALITY, jpegColorSpace: 'ycbcr' });
-            });
-
-            mkdirSync(avatarThumbDir, { recursive: true });
-            writeFile(cachePath, buffer).catch(() => {});
-
-            res.set('Content-Type', 'image/jpeg');
-            res.set('Cache-Control', 'public, max-age=86400');
-            res.send(buffer);
-        } catch (err) {
-            console.error(`[cl-helper] Avatar thumb error ${file}:`, err.message);
-            res.status(500).json({ error: 'Generation failed' });
-        }
+            const profile = await thumbnailProfile(req, true);
+            if (!profile) return res.status(403).json({ error: 'Profile unavailable' });
+            const root = await childDirectory(profile.profile, 'cl_thumbs');
+            const dir = root && await childDirectory(root, folder);
+            if (dir) rmSync(dir, { recursive: true, force: true });
+            return res.json({ ok: true, deleted: Boolean(dir) });
+        } catch { return res.status(500).json({ error: 'Cleanup failed' }); }
     });
 
     router.get('/avatar-thumb-stats', async (req, res) => {
-        const avatarThumbDir = avatarThumbDirForReq(req);
-        if (!avatarThumbDir) {
-            return res.json({ count: 0, bytes: 0, available: false });
-        }
+        const profile = await getCharacterProfile(req);
+        if (!profile) return res.status(403).json({ error: 'Profile unavailable' });
         try {
-            if (!existsSync(avatarThumbDir)) return res.json({ count: 0, bytes: 0, available: true });
-            const entries = readdirSync(avatarThumbDir);
+            const dir = await childDirectory(profile.profile, 'cl_avatar_thumbs');
+            const files = dir ? (await readdir(dir, { withFileTypes: true })).filter(file => file.isFile() && /\.jpg$/i.test(file.name)) : [];
             let bytes = 0;
-            for (const name of entries) {
-                try {
-                    const s = await stat(join(avatarThumbDir, name));
-                    if (s.isFile()) bytes += s.size;
-                } catch { /* skip */ }
-            }
-            res.json({ count: entries.length, bytes, available: true });
-        } catch (err) {
-            console.error('[cl-helper] Avatar thumb stats error:', err.message);
-            res.status(500).json({ error: 'Stats failed' });
-        }
+            for (const file of files) bytes += await lstat(join(dir, file.name)).then(info => info.isFile() ? info.size : 0, () => 0);
+            return res.json({ count: files.length, bytes, available: Boolean(_Jimp) });
+        } catch { return res.status(500).json({ error: 'Stats failed' }); }
     });
 
-    router.post('/avatar-thumb-cleanup', (req, res) => {
-        const avatarThumbDir = avatarThumbDirForReq(req);
-        if (!avatarThumbDir) {
-            return res.status(503).json({ error: 'Avatar thumbnails not available' });
-        }
+    router.post('/avatar-thumb-cleanup', async (req, res) => {
+        const profile = await getCharacterProfile(req);
+        if (!profile) return res.status(403).json({ error: 'Profile unavailable' });
         try {
-            let deleted = 0;
-            if (existsSync(avatarThumbDir)) {
-                deleted = readdirSync(avatarThumbDir).length;
-                rmSync(avatarThumbDir, { recursive: true, force: true });
-                console.log(`[cl-helper] Purged avatar thumb cache (${deleted} files)`);
-            }
-            res.json({ ok: true, deleted });
-        } catch (err) {
-            console.error('[cl-helper] Avatar thumb cleanup error:', err.message);
-            res.status(500).json({ error: 'Cleanup failed' });
-        }
+            const active = populateJobs.get(profile.profile);
+            if (active?.status.running) return res.status(409).json({ error: 'Stop population before clearing the cache' });
+            const dir = await childDirectory(profile.profile, 'cl_avatar_thumbs');
+            const files = dir ? await readdir(dir) : [];
+            if (dir) rmSync(dir, { recursive: true, force: true });
+            return res.json({ ok: true, deleted: files.length });
+        } catch { return res.status(500).json({ error: 'Cleanup failed' }); }
     });
 
-    // Populate runs as a background job: client kicks it off, polls /populate-status
-    // for progress. Sequential + setImmediate yield between each thumb keeps ST's
-    // event loop responsive (jimp's PNG decode is synchronous on the main thread).
     router.post('/avatar-thumb-populate', async (req, res) => {
-        const charactersDir = charactersDirForReq(req);
-        const avatarThumbDir = avatarThumbDirForReq(req);
-        if (!_Jimp || !charactersDir || !avatarThumbDir) {
-            return res.status(503).json({ error: 'Avatar thumbnails not available' });
-        }
-        if (_populateJob && _populateJob.running) {
-            return res.status(409).json({ error: 'Populate already running', job: _populateJob });
-        }
-        const size = Math.min(Math.max(parseInt(req.query.s) || 512, 64), THUMB_MAX_SIZE);
-
+        if (!_Jimp) return res.status(503).json({ error: 'Avatar thumbnails unavailable' });
+        const profile = await getCharacterProfile(req);
+        if (!profile) return res.status(403).json({ error: 'Profile unavailable' });
         let files;
         try {
-            files = readdirSync(charactersDir).filter(f => /\.png$/i.test(f));
-        } catch (err) {
-            return res.status(500).json({ error: 'Failed to read characters directory' });
-        }
+            files = (await readdir(profile.dir, { withFileTypes: true })).filter(file =>
+                file.isFile() && validPictureName(file.name) && /\.png$/i.test(file.name)).map(file => file.name);
+        } catch { return res.status(500).json({ error: 'Failed to read characters directory' }); }
 
-        mkdirSync(avatarThumbDir, { recursive: true });
-        runAvatarPopulateJob(size, files, charactersDir, avatarThumbDir).catch(err => {
-            console.error('[cl-helper] populate job crashed:', err.message);
-            if (_populateJob) { _populateJob.running = false; _populateJob.finishedAt = Date.now(); }
-        });
-        res.json({ started: true, total: files.length, size });
+        const running = [...populateJobs.values()].some(entry => entry.status.running);
+        if (running) {
+            const ownJob = populateJobs.get(profile.profile)?.status;
+            return res.status(409).json({ error: 'Thumbnail background slot is busy', job: ownJob?.running ? ownJob : undefined });
+        }
+        const size = thumbSize(req.query.s, 512);
+        const status = { running: true, total: files.length, processed: 0, generated: 0, skipped: 0, failed: 0,
+            size, startedAt: Date.now(), finishedAt: null, cancelled: false };
+        if (populateJobs.size >= 16) populateJobs.delete(populateJobs.keys().next().value);
+        populateJobs.set(profile.profile, { status });
+        void runAvatarPopulateJob(profile, size, files, status);
+        return res.json({ started: true, total: files.length, size });
     });
 
-    router.get('/avatar-thumb-populate-status', (req, res) => {
-        res.json(_populateJob || { running: false, total: 0, processed: 0, generated: 0, skipped: 0, failed: 0 });
+    router.get('/avatar-thumb-populate-status', async (req, res) => {
+        const profile = await getCharacterProfile(req);
+        if (!profile) return res.status(403).json({ error: 'Profile unavailable' });
+        res.set('Cache-Control', 'private, no-store');
+        return res.json(populateJobs.get(profile.profile)?.status ??
+            { running: false, total: 0, processed: 0, generated: 0, skipped: 0, failed: 0 });
     });
-}
 
-let _populateJob = null;
-
-async function runAvatarPopulateJob(size, files, charactersDir, avatarThumbDir) {
-    _populateJob = {
-        running: true,
-        total: files.length,
-        processed: 0,
-        generated: 0,
-        skipped: 0,
-        failed: 0,
-        size,
-        startedAt: Date.now(),
-        finishedAt: null,
-    };
-
-    for (const file of files) {
-        const originalPath = resolve(charactersDir, file);
-        const cachePath = join(avatarThumbDir, `${file}_${size}.jpg`);
-
-        try {
-            const origStat = await stat(originalPath);
-            const dims = origStat.size > AVATAR_THUMB_MAX_FILE_BYTES ? null : await peekImageDimensions(originalPath);
-            if (origStat.size > AVATAR_THUMB_MAX_FILE_BYTES) {
-                console.warn(`[cl-helper] Avatar thumb populate skipped (over ${Math.round(AVATAR_THUMB_MAX_FILE_BYTES / 1024 / 1024)} MB cap, ${(origStat.size / 1024 / 1024).toFixed(1)} MB): ${file}`);
-                _populateJob.failed++;
-            } else if (dims && (dims.w * dims.h) > THUMB_MAX_PIXELS) {
-                console.warn(`[cl-helper] Avatar thumb populate skipped (dimensions ${dims.w}x${dims.h}): ${file}`);
-                _populateJob.failed++;
-            } else {
-                let needs = true;
-                try {
-                    const cacheStat = await stat(cachePath);
-                    if (cacheStat.mtimeMs > origStat.mtimeMs) { _populateJob.skipped++; needs = false; }
-                } catch { /* cache miss */ }
-                if (needs) {
-                    try {
-                        const buffer = await withThumbSlot(async () => {
-                            const image = await _Jimp.read(originalPath);
-                            image.cover({ w: size, h: Math.round(size * 1.5) });
-                            return image.getBuffer('image/jpeg', { quality: THUMB_QUALITY, jpegColorSpace: 'ycbcr' });
-                        });
-                        await writeFile(cachePath, buffer);
-                        _populateJob.generated++;
-                    } catch (err) {
-                        console.warn(`[cl-helper] Avatar thumb populate failed for ${file}:`, err.message);
-                        _populateJob.failed++;
-                    }
-                }
-            }
-        } catch (err) {
-            console.warn(`[cl-helper] Avatar thumb populate failed for ${file} (stat):`, err.message);
-            _populateJob.failed++;
-        }
-
-        _populateJob.processed++;
-        // Yield back to the event loop between every thumb so other ST requests still get serviced during a long populate.
-        await new Promise(r => setImmediate(r));
-    }
-
-    _populateJob.running = false;
-    _populateJob.finishedAt = Date.now();
-    console.log(`[cl-helper] Avatar thumb populate done: ${_populateJob.generated} new, ${_populateJob.skipped} cached, ${_populateJob.failed} failed (size ${size})`);
+    router.post('/avatar-thumb-populate-cancel', async (req, res) => {
+        const profile = await getCharacterProfile(req);
+        if (!profile) return res.status(403).json({ error: 'Profile unavailable' });
+        const status = populateJobs.get(profile.profile)?.status;
+        if (status?.running) status.cancelled = true;
+        return res.json({ cancelled: Boolean(status?.cancelled) });
+    });
 }
 
 // =============================================================================
@@ -4503,6 +4351,236 @@ function cardPngData(bytes, codec) {
     return { card, cards, chunks };
 }
 
+
+// The catalog is a disposable projection. Full card reads and all writes stay on ST's API.
+const LIBRARY_INDEX_VERSION = 1;
+const LIBRARY_INDEX_FILE = 'cl-library-index-v1.json';
+const catalogAvatarSyntax = /^[^\\/\x00]+\.png$/i;
+const LIBRARY_CACHE_LIMIT = 96 * 1024 * 1024;
+const libraryIndexes = new Map();
+let readStCharacterPng;
+
+async function getCharacterProfile(req) {
+    const { root, characters } = req.user?.directories || {};
+    if (!root || !characters) return null;
+    try {
+        const [profile, dir, rootInfo, charInfo] = await Promise.all([
+            realpath(root), realpath(characters), lstat(root), lstat(characters),
+        ]);
+        if (!rootInfo.isDirectory() || !charInfo.isDirectory() ||
+            !_pathEq(dir, join(profile, 'characters'))) return null;
+        return { profile, dir };
+    } catch { return null; }
+}
+
+const fileStamp = info => [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(':');
+const regularFile = info => info.isFile() && info.nlink === 1n;
+
+async function readProfileFile(filename, info, limit) {
+    if (!regularFile(info) || info.size > BigInt(limit)) throw new Error('Unsupported file');
+    const handle = await open(filename, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW || 0));
+    try {
+        if (!sameCardStamp(info, await handle.stat({ bigint: true }))) throw new Error('File changed');
+        const bytes = Buffer.allocUnsafe(Number(info.size));
+        for (let offset = 0; offset < bytes.length;) {
+            const { bytesRead } = await handle.read(bytes, offset, bytes.length - offset, offset);
+            if (!bytesRead) throw new Error('File changed');
+            offset += bytesRead;
+        }
+        if (!sameCardStamp(info, await handle.stat({ bigint: true }))) throw new Error('File changed');
+        return bytes;
+    } finally { await handle.close(); }
+}
+
+function publicCardUrl(value) {
+    if (typeof value !== 'string') return undefined;
+    try {
+        const url = new URL(value);
+        return (url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password
+            ? url.origin + url.pathname : undefined;
+    } catch { return undefined; }
+}
+
+function projectLibraryCard(card, avatar, info) {
+    if (!record(card)) return null;
+    const data = record(card.data) ? card.data : card;
+    const source = record(data.extensions) ? data.extensions : {};
+    const string = value => typeof value === 'string' ? value : undefined;
+    const scalar = value => typeof value === 'string' || typeof value === 'boolean' || Number.isFinite(value) ? value : undefined;
+    const name = string(data.name) || string(card.name);
+    if (!name) return null;
+
+    // Project only fields needed before hydration. Provider settings and arbitrary
+    // extension objects are never stored. Query strings and URL credentials are dropped.
+    const extensions = {};
+    for (const key of ['fav', 'world', 'version_uid', 'gallery_id', 'update_locked', 'total_tokens', 'media_localized']) {
+        const value = scalar(source[key]);
+        if (value !== undefined) extensions[key] = value;
+    }
+    const cl = source.cl;
+    if (record(cl)) {
+        const fallback = { pageName: string(cl.pageName), tagline: string(cl.tagline) };
+        if (fallback.pageName !== undefined || fallback.tagline !== undefined) extensions.cl = fallback;
+    }
+    for (const [provider, keys] of CARD_LINK_KEYS) {
+        const link = source[provider];
+        if (!record(link)) continue;
+        const projection = {};
+        for (const key of new Set([...keys.split(' '), 'fullPath', 'tagline', 'url'])) {
+            const value = key === 'url' ? publicCardUrl(link[key]) : scalar(link[key]);
+            if (value !== undefined) projection[key] = value;
+        }
+        extensions[provider] = projection;
+    }
+
+    const strings = ['description', 'personality', 'scenario', 'first_mes', 'system_prompt'];
+    const length = strings.reduce((sum, key) => {
+        const value = key === 'system_prompt' ? card[key] || data[key] : data[key] ?? card[key];
+        return sum + (value ? String(value).length : 0);
+    }, 0);
+    const dateAdded = Number(info.ctimeNs) / 1e6;
+    const tags = Array.isArray(data.tags) ? data.tags : Array.isArray(card.tags) ? card.tags : [];
+    return {
+        avatar, name, date_added: dateAdded,
+        create_date: scalar(card._meta?.create_date || card.create_date || data.create_date) || new Date(Math.round(dateAdded)).toISOString(),
+        creator: string(card.creator || data.creator), nickname: string(data.nickname),
+        tags: tags.filter(tag => typeof tag === 'string'),
+        creator_notes: string(card.creator_notes || data.creator_notes || card.creatorcomment),
+        character_version: scalar(card.character_version || data.character_version),
+        fav: record(card.data) ? scalar(source.fav) ?? false : scalar(card.fav ?? source.fav),
+        spec: string(card.spec), spec_version: string(card.spec_version),
+        _recommendationDescription: (string(data.description ?? card.description) || '').slice(0, 400),
+        _tokenEstimate: Math.round(length / 4), extensions,
+    };
+}
+
+async function libraryEntriesFromDisk(filename, owner) {
+    try {
+        const info = await lstat(filename, { bigint: true });
+        const saved = JSON.parse((await readProfileFile(filename, info, LIBRARY_CACHE_LIMIT)).toString('utf8'));
+        if (saved.version !== LIBRARY_INDEX_VERSION || saved.owner !== owner || typeof saved.entries !== 'string' ||
+            saved.checksum !== createHash('sha256').update(saved.entries).digest('hex') ||
+            !/^[a-f0-9]{64}$/.test(saved.revision)) return null;
+        const entries = JSON.parse(saved.entries);
+        if (!Array.isArray(entries) || !entries.every(item => typeof item?.avatar === 'string' && catalogAvatarSyntax.test(item.avatar)
+            && typeof item.stamp === 'string' && (item.row === null || item.row?.avatar === item.avatar))) return null;
+        const byName = new Map(entries.map(item => [item.avatar, item]));
+        return byName.size === entries.length ? { entries: byName, revision: saved.revision, stamp: fileStamp(info) } : null;
+    } catch { return null; }
+}
+
+async function reconcileLibraryIndex(profile, dir, state) {
+    const filename = join(profile, LIBRARY_INDEX_FILE);
+    const owner = createHash('sha256').update(profile).digest('hex');
+    const saved = state.entries ? state : await libraryEntriesFromDisk(filename, owner);
+    const previous = saved?.entries ?? new Map();
+    const entries = new Map();
+    const reader = await (readStCharacterPng ??= import(pathToFileURL(join(process.cwd(), 'src/character-card-parser.js')).href));
+    const files = (await readdir(dir, { withFileTypes: true }))
+        .filter(file => file.isFile() && catalogAvatarSyntax.test(file.name))
+        .map(file => file.name).sort();
+    const upserts = [];
+    let parsed = 0;
+
+    for (let start = 0; start < files.length; start += 16) {
+        const rows = await Promise.all(files.slice(start, start + 16).map(async avatar => {
+            const target = join(dir, avatar);
+            let info;
+            try { info = await lstat(target, { bigint: true }); }
+            catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+            if (!regularFile(info)) return null;
+            const stamp = fileStamp(info);
+            const old = previous.get(avatar);
+            if (old?.stamp === stamp) return old;
+            // Directly invoke ST's read-only parser so V3 preference and PNG validation stay aligned.
+            // A valid but very large PNG keeps the existing ST list path rather than disappearing.
+            if (info.size > BigInt(CARD_LIMIT)) throw new Error('Card exceeds catalog read budget');
+            let row = null;
+            let reusable = stamp;
+            try {
+                const bytes = await readProfileFile(target, info, CARD_LIMIT);
+                parsed++;
+                try { row = projectLibraryCard(JSON.parse(reader.read(bytes)), avatar, info); } catch { /* malformed card */ }
+            } catch {
+                // A concurrent replacement or transient read failure must be retried on the next scan.
+                reusable = '';
+            }
+            return { avatar, stamp: reusable, row };
+        }));
+        for (const entry of rows) {
+            if (!entry) continue;
+            entries.set(entry.avatar, entry);
+            if (entry.row && entry !== previous.get(entry.avatar)) upserts.push(entry.row);
+        }
+    }
+
+    const removed = Array.from(previous.values()).filter(item => item.row && !entries.get(item.avatar)?.row).map(item => item.avatar);
+    const changed = !saved || upserts.length || removed.length || entries.size !== previous.size
+        || Array.from(entries.values()).some(entry => entry !== previous.get(entry.avatar));
+    const rev = changed ? createHash('sha256').update(randomUUID()).digest('hex') : saved.revision;
+    const delta = changed ? { from: saved?.revision, upserts, removed } : state.delta;
+    const rows = Array.from(entries.values(), item => item.row).filter(Boolean);
+    let stamp = saved?.stamp;
+
+    // Conserve disk writes on warm opens. A removed/corrupt snapshot is regenerated from PNGs.
+    // Writes replace our cache only after checking the profile path and destination type.
+    try {
+        const cacheInfo = await lstat(filename, { bigint: true }).catch(error => {
+            if (error.code !== 'ENOENT') throw error;
+            return null;
+        });
+        if (cacheInfo && !regularFile(cacheInfo)) throw new Error('Unsafe cache path');
+        if (changed || !cacheInfo || stamp !== fileStamp(cacheInfo)) {
+            const contents = JSON.stringify(Array.from(entries.values()));
+            const checksum = createHash('sha256').update(contents).digest('hex');
+            const snapshot = JSON.stringify({ version: LIBRARY_INDEX_VERSION, owner, revision: rev, checksum, entries: contents });
+            if (Buffer.byteLength(snapshot) > LIBRARY_CACHE_LIMIT || !_pathEq(await realpath(profile), profile)) {
+                throw new Error('Cache unavailable');
+            }
+            replaceProfileFile(profile, LIBRARY_INDEX_FILE, snapshot, 0o600);
+            stamp = fileStamp(await lstat(filename, { bigint: true }));
+        }
+    } catch { stamp = undefined; }
+    return { entries, revision: rev, delta, rows, stamp, parsed, rejected: entries.size - rows.length };
+}
+
+async function libraryIndexRoute(req, res) {
+    res.set('Cache-Control', 'private, no-store');
+    const directories = await getCharacterProfile(req);
+    if (!directories) return res.status(403).json({ error: 'Profile unavailable' });
+    const { profile, dir } = directories;
+    const since = req.query?.since;
+    if (since !== undefined && (typeof since !== 'string' || !/^[a-f0-9]{64}$/.test(since))) {
+        return res.status(400).json({ error: 'Invalid catalog revision' });
+    }
+    let state = libraryIndexes.get(profile);
+    if (!state) {
+        state = {};
+        libraryIndexes.set(profile, state);
+    }
+    // Bound the number of resident snapshots. A busy profile owns its scan until it finishes.
+    libraryIndexes.delete(profile);
+    libraryIndexes.set(profile, state);
+    for (const [key, value] of libraryIndexes) {
+        if (libraryIndexes.size <= 4) break;
+        if (value !== state && !value.scan) libraryIndexes.delete(key);
+    }
+    try {
+        state.scan ??= reconcileLibraryIndex(profile, dir, state)
+            .then(snapshot => Object.assign(state, snapshot)).finally(() => { state.scan = null; });
+        await state.scan;
+        const meta = { version: LIBRARY_INDEX_VERSION, revision: state.revision, parsed: state.parsed, rejected: state.rejected,
+            persistent: Boolean(state.stamp) };
+        if (since === state.revision) return res.json({ ...meta, unchanged: true });
+        if (since && since === state.delta?.from) {
+            return res.json({ ...meta, upserts: state.delta.upserts, removed: state.delta.removed });
+        }
+        return res.json({ ...meta, rows: state.rows });
+    } catch {
+        return res.status(503).json({ error: 'Catalog projection unavailable' });
+    }
+}
+
 async function characterLinkRoute(req, res) {
     const { avatar, expected, provider, metadata } = req.body || {};
     const writing = expected !== undefined || provider !== undefined || metadata !== undefined;
@@ -4707,6 +4785,7 @@ async function countCharacterTokens(req, res) {
 }
 
 export async function init(router) {
+    router.get('/library-index', libraryIndexRoute);
     router.post('/library-storage-cas', (req, res) => writeLibraryStorage(req, res));
     router.post('/duplicate-review-cas', writeDuplicateReview);
     router.post('/character-link', characterLinkRoute);

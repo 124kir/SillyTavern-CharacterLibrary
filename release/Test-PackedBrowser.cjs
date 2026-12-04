@@ -6,7 +6,7 @@ assert.ok(process.argv[2], 'Pass an extraction of the verified pack or the resto
 const extensionSource = rollback ? path.join(input, 'synthetic-data/test-user/extensions/CharacterLibrary') :
     path.join(input, 'payload/extension');
 const helperSource = rollback ? path.join(input, 'plugins/cl-helper') : path.join(input, 'payload/helper');
-const expectedVersion = rollback ? (process.argv.includes('--rollback-rc2') ? '7.9.1' : '7.10.0') : '7.11.0';
+const expectedVersion = rollback ? (process.argv.includes('--rollback-rc2') ? '7.9.1' : '7.10.0') : '7.11.1';
 const wait = { timeout: 30000 };
 let browser;
 let stop;
@@ -69,7 +69,7 @@ async function checkLibrary(width, language) {
     const extension = await (await browserContext.request.get(app.replace(/app\/library\.html$/, 'manifest.json'))).json();
     const health = await (await browserContext.request.get(base + '/api/plugins/cl-helper/health')).json();
     assert.equal(extension.version, expectedVersion);
-    assert.equal(health.version, '1.12.8');
+    assert.equal(health.version, rollback ? '1.12.8' : '1.12.9');
     const errors = [];
     const consoleErrors = [];
     const httpErrors = new Map();

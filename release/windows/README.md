@@ -1,4 +1,4 @@
-# Character Library 7.11.0
+# Character Library 7.11.1
 
 [English](#english) · [Русский](#русский) · [Personal acceptance](PERSONAL_ACCEPTANCE.md) · [Release notes](RELEASE_NOTES.md)
 
@@ -6,12 +6,12 @@
 
 Install and update both components using this package. The SillyTavern Git updater updates the extension checkout alone and follows its configured origin. Use this package to migrate an upstream checkout to the preview.
 
-This Windows package contains Character Library 7.11.0 and cl-helper 1.12.8. The exact source and build revisions appear in the Verify output. Use SillyTavern 1.19.1, Node.js 22.15.0 or newer and PowerShell 5.1 or 7. For a fresh host, initialize the selected profile in SillyTavern once and create its extensions directory before deploying. The selected component directories must be conventional copied directories on local NTFS or ReFS. A separate local data drive is supported. Custom junction and symbolic-link deployments require their own link-aware procedure.
+This Windows package contains Character Library 7.11.1 and cl-helper 1.12.9. The exact source and build revisions appear in the Verify output. Use SillyTavern 1.19.1, Node.js 22.15.0 or newer and PowerShell 5.1 or 7. For a fresh host, initialize the selected profile in SillyTavern once and create its extensions directory before deploying. The selected component directories must be conventional copied directories on local NTFS or ReFS. A separate local data drive is supported. Custom junction and symbolic-link deployments require their own link-aware procedure.
 
 1. Verify the ZIP SHA-256 against the release value before extracting into a new directory outside the SillyTavern root and the selected profile. Set the working directory to the extracted bundle. Run '.\Verify.ps1' to check all extracted files and see the exact archive commit.
 2. Make and verify a separate local backup of the SillyTavern data root, including custom locations and separately stored media. Stop the target SillyTavern process, close its browser tabs and identify the exact installed extension path and configured TCP port. The helper lives under the selected server's 'plugins\cl-helper' and is shared by its profiles. The scripts check the host and component identities, the Node version used for deployment, and the specified port before writes. They rely on the operator to supply the right port and keep the host stopped.
 3. Preview via '-WhatIf'. Use 'Install.ps1' only when both components are absent in the intended locations. Use 'Update.ps1' for an existing extension with an old or missing helper. A byte-identical update is a no-op. Replacing custom edits or an existing Git checkout preserves the entire previous component directory in the transaction backup. A newer installed component is refused.
-4. Keep the displayed transaction ID and retain the extracted bundle. Run the installed-file verification. Start SillyTavern. Ensure server plugins are enabled through your existing configuration procedure and verify cl-helper 1.12.8 via Character Library's Settings → Info. Reload the extension and follow the personal acceptance checklist.
+4. Keep the displayed transaction ID and retain the extracted bundle. Run the installed-file verification. Start SillyTavern. Ensure server plugins are enabled through your existing configuration procedure and verify cl-helper 1.12.9 via Character Library's Settings → Info. Reload the extension and follow the personal acceptance checklist.
 
 Replace the example paths and port below with your own. Run from the extracted bundle.
 
@@ -37,12 +37,12 @@ Package rollback restores only the previous component directories. For a clean i
 
 Устанавливайте и обновляйте оба компонента этим комплектом. Штатный Git-обновитель SillyTavern следует за origin текущего клона и обновляет только расширение. Для перехода с оригинального клона на предварительный выпуск используйте этот комплект.
 
-ZIP содержит Character Library 7.11.0 и cl-helper 1.12.8. Точные коммиты исходников и сборки выводит Verify. Используйте SillyTavern 1.19.1, Node.js от 22.15.0 и PowerShell 5.1 или 7. При чистой установке один раз откройте нужный профиль SillyTavern для инициализации и создайте его каталог extensions. Поддерживаются обычные каталоги компонентов на локальных NTFS и ReFS, в том числе при отдельном диске данных. Для junction и символических ссылок нужна отдельная процедура с учётом предоставленного расположения исходников.
+ZIP содержит Character Library 7.11.1 и cl-helper 1.12.9. Точные коммиты исходников и сборки выводит Verify. Используйте SillyTavern 1.19.1, Node.js от 22.15.0 и PowerShell 5.1 или 7. При чистой установке один раз откройте нужный профиль SillyTavern для инициализации и создайте его каталог extensions. Поддерживаются обычные каталоги компонентов на локальных NTFS и ReFS, в том числе при отдельном диске данных. Для junction и символических ссылок нужна отдельная процедура с учётом предоставленного расположения исходников.
 
 1. Сверьте SHA-256 ZIP с указанным в релизе. Распакуйте его в новую папку вне каталога SillyTavern и выбранного профиля. Откройте PowerShell в папке пакета и запустите '.\Verify.ps1'. Скрипт проверит файлы и покажет точный коммит ZIP.
 2. Создайте отдельную проверенную локальную резервную копию корня данных SillyTavern, включая нестандартные размещения и отдельно хранящиеся медиа. Закройте вкладки Character Library и остановите нужный процесс SillyTavern. Уточните активный путь расширения и TCP-порт. Helper устанавливается в 'plugins\cl-helper' и используется всеми профилями выбранного сервера. Скрипты проверяют версии и указанный порт. Укажите фактический порт и держите SillyTavern остановленным во время изменений.
 3. Подставьте свои значения в команды выше и посмотрите план через '-WhatIf'. Для чистой установки используйте Install, когда обе папки компонентов отсутствуют. Для существующего расширения используйте Update. Старый либо отсутствующий helper будет заменён комплектным. При байтовом совпадении повторное обновление завершается без замены. Если стоял Git-клон или были локальные изменения, прежний каталог целиком сохраняется в резервной копии транзакции. При более новом компоненте скрипт прекращает работу.
-4. Сохраните выведенный TransactionId и распакованный комплект. Проверьте установленные файлы командой Verify. Запустите SillyTavern с включёнными серверными плагинами и проверьте cl-helper 1.12.8 в настройках Character Library → Info. Обновите страницу и пройдите чек-лист личной приёмки.
+4. Сохраните выведенный TransactionId и распакованный комплект. Проверьте установленные файлы командой Verify. Запустите SillyTavern с включёнными серверными плагинами и проверьте cl-helper 1.12.9 в настройках Character Library → Info. Обновите страницу и пройдите чек-лист личной приёмки.
 
 При нестандартном размещении Node укажите '-NodeExecutable' в Install или Update. Храните распакованный комплект в отдельной папке с содержимым ZIP.
 
