@@ -53,10 +53,13 @@ async function checkHostLauncher(browserContext, page) {
     const title = host.locator('#charlib-settings-injected b[data-cl-i18n="app.name"]');
     await title.waitFor({ ...wait, state: 'attached' });
     assert.equal(await title.textContent(), 'Character Library');
+    const modeLabel = '#charlib-settings-injected label[for="charlib-display-mode"]';
+    assert.equal(await host.locator(modeLabel).textContent(), 'Display Mode');
     const hostLanguage = await host.locator('html').getAttribute('lang');
     await page.locator('#gallerySettingsBtn').evaluate(button => button.click());
     await page.locator('#settingsLanguage').selectOption('ru', wait);
-    await host.waitForFunction(() => document.querySelector('#charlib-settings-injected b')?.textContent === 'Библиотека персонажей', null, wait);
+    await host.waitForFunction(selector => document.querySelector(selector)?.textContent === 'Режим отображения', modeLabel, wait);
+    assert.equal(await title.textContent(), 'Character Library');
     assert.equal(await host.locator('html').getAttribute('lang'), hostLanguage);
     await host.close();
     console.log('PASS packaged SillyTavern launcher switches its label while retaining the host language');
