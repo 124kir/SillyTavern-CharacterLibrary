@@ -397,7 +397,7 @@ class ChubBrowseView extends BrowseView {
                         <option data-cl-i18n-text="ui.most-downloaded-5db64fc4" value="popular_all">👑 Most Downloaded</option>
                     </optgroup>
                     <optgroup data-cl-i18n-label="ui.quality-06a66d8d" label="Quality">
-                        <option data-cl-i18n-text="ui.top-rated-week-7db9328e" value="rated_week">⭐ Top Rated (Week)</option>
+                        <option data-cl-i18n-text="ui.top-rated-week-7db9328e" value="rated_week">⭐ Top Rated New Cards (7 Days)</option>
                         <option data-cl-i18n-text="ui.top-rated-all-time-2ec81245" value="rated_all">⭐ Top Rated (All Time)</option>
                     </optgroup>
                     <optgroup data-cl-i18n-label="ui.discovery-174f426d" label="Discovery">
@@ -2778,6 +2778,11 @@ function performChubSearch() {
     loadChubCharacters();
 }
 
+function chubPresetDayLimit(preset) {
+    // Keep an explicit rating window during search. The default popularity preset searches all dates.
+    return !chubCurrentSearch || preset.sort === 'rating' ? preset.days : 0;
+}
+
 // Chub assigns AI scores roughly two weeks after upload and min_ai_rating excludes unscored cards,
 // so any all-fresh result set returns 0 rows: trending, newcomer, and windows up to 14 days
 // (boundary verified live: max_days_ago=14 breaks, 15 works). Author views filter correctly but
@@ -2786,9 +2791,9 @@ function chubAiRatingSupported() {
     if (chubAuthorFilter) return true;
     const preset = CHUB_DISCOVERY_PRESETS[chubDiscoveryPreset] || CHUB_DISCOVERY_PRESETS['popular_week'];
     if (preset.sort === 'trending' || preset.sort === 'trending_downloads') return false;
-    // Search mode drops special_mode and max_days_ago from the query, so those only block general browsing
-    if (chubCurrentSearch) return true;
-    return !preset.special_mode && !(preset.days > 0 && preset.days <= 14);
+    const dayLimit = chubPresetDayLimit(preset);
+    const newcomerMode = !chubCurrentSearch && preset.special_mode;
+    return !newcomerMode && !(dayLimit > 0 && dayLimit <= 14);
 }
 
 function updateChubAiRatingFieldState() {
@@ -2851,11 +2856,9 @@ async function loadChubCharacters(forceRefresh = false) {
             // We want to see all their characters, not just recent ones
         } else {
             if (preset.sort !== 'default') params.set('sort', preset.sort);
-            // Text search spans all cards, even when the browse preset has a time window.
-            if (!chubCurrentSearch) {
-                if (preset.days > 0) params.set('max_days_ago', String(preset.days));
-                if (preset.special_mode) params.set('special_mode', preset.special_mode);
-            }
+            const dayLimit = chubPresetDayLimit(preset);
+            if (dayLimit > 0) params.set('max_days_ago', String(dayLimit));
+            if (!chubCurrentSearch && preset.special_mode) params.set('special_mode', preset.special_mode);
         }
         
         // Add additional filters

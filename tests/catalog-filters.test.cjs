@@ -158,3 +158,31 @@ test('Character Tavern sends Best for its two former aliases and keeps explicit 
     assert.deepEqual(calls.map(url => url.searchParams.get('sort')), ['best', 'best', 'best', 'newest', 'most_likes']);
     assert.ok(calls.every(url => url.searchParams.get('query') === 'fixture' && url.searchParams.get('page') === '2'));
 });
+
+test('Chub keeps the seven-day rating preset in text searches', () => {
+    const code = source(chubFile);
+    const presets = code.slice(code.indexOf('const CHUB_DISCOVERY_PRESETS ='), code.indexOf('\n};', code.indexOf('const CHUB_DISCOVERY_PRESETS =')) + 3);
+    const loadStart = code.indexOf('async function loadChubCharacters(');
+    const queryStart = code.indexOf('        const params = new URLSearchParams();', loadStart);
+    const queryEnd = code.indexOf('        // Add additional filters', queryStart);
+    const f = fixture({ globals: {
+        chubDiscoveryPreset: 'rated_week', chubCurrentSearch: 'fixture', chubCurrentPage: 2,
+        chubNsfwEnabled: false, chubExcludeForks: true, chubAuthorFilter: null,
+    } });
+    vm.runInContext(presets, f.context);
+    f.functions(chubFile, 'chubPresetDayLimit', 'chubAiRatingSupported');
+    const build = () => new URLSearchParams(vm.runInContext('(() => {\n' + code.slice(queryStart, queryEnd) + '\nreturn params.toString();})()', f.context));
+    const weekly = build();
+    assert.equal(weekly.get('sort'), 'rating');
+    assert.equal(weekly.get('max_days_ago'), '7');
+    assert.equal(weekly.get('search'), 'fixture');
+    assert.equal(weekly.get('page'), '2');
+    assert.equal(f.context.chubAiRatingSupported(), false);
+
+    f.context.chubDiscoveryPreset = 'rated_all';
+    assert.equal(build().get('max_days_ago'), null);
+
+    f.context.chubDiscoveryPreset = 'popular_week';
+    assert.equal(build().get('max_days_ago'), null);
+    assert.equal(f.context.chubAiRatingSupported(), true);
+});
