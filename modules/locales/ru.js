@@ -1,4 +1,8 @@
 export default {
+    "ui.load-local-card-media": "Загрузить внешние медиа этой карточки",
+    "ui.restore-legacy-settings": "Восстановить копию из браузера",
+    "ui.restore-legacy-settings-confirm": "Восстановить настройки и сохранённые данные входа из копии браузера в профиль {0}?",
+    "ui.restore-legacy-settings-pending": "Копия сохранена. Откройте Character Library из SillyTavern и проверьте профиль перед восстановлением.",
     "ui.catalog-chat-never": "Никогда",
     "ui.catalog-chat-unknown": "Неизвестно",
     "ui.catalog-checking": "Сверка библиотеки…",

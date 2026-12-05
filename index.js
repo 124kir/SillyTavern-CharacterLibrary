@@ -16,7 +16,13 @@ async function initHostLocalization() {
     let preference;
     try {
         const response = await fetch('/api/users/me', { cache:'no-store', redirect:'error' });
-        if (response.ok) preference = hostLocalization.createLanguagePreference(await response.json(), window.localStorage);
+        if (response.ok) {
+            const profile = await response.json();
+            if (profile?.handle) {
+                globalThis.clSettingsProfile = JSON.stringify([profile.handle, profile.created ?? null]);
+                preference = hostLocalization.createLanguagePreference(profile, window.localStorage);
+            }
+        }
     } catch { /* Use the host language when the profile cannot be read. */ }
     const apply = () => {
         let choice = 'auto';

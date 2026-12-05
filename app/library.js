@@ -523,8 +523,7 @@ function prepareCharacterKeys(chars) {
 
 // ========================================
 // SETTINGS PERSISTENCE SYSTEM
-// Uses SillyTavern's extensionSettings via main window for server-side storage
-// Falls back to localStorage if main window unavailable
+// Uses the authenticated SillyTavern profile for persistent storage
 // ========================================
 
 const SETTINGS_KEY = 'SillyTavernCharacterGallery';
@@ -709,6 +708,48 @@ function getHostWindow() {
 }
 
 let interfaceLocalization;
+let settingsProfileKey = null;
+let settingsProfileRequest;
+
+function fetchSettingsProfile() {
+    return apiRequest('/users/me', 'GET', null, { cache: 'no-store', redirect: 'error' })
+        .then(response => response.ok ? response.json() : null)
+        .catch(() => null);
+}
+
+function getSettingsProfile() {
+    return settingsProfileRequest ??= fetchSettingsProfile();
+}
+
+function settingsProfileId(profile) {
+    return profile?.handle ? JSON.stringify([profile.handle, profile.created ?? null]) : null;
+}
+
+function profileSettingsContext() {
+    try {
+        if (settingsProfileKey && getHostWindow()?.clSettingsProfile === settingsProfileKey) return getSTContext();
+    } catch { /* detached or cross-origin host */ }
+    return null;
+}
+
+function getLegacySettingsBackup() {
+    try {
+        const raw = localStorage.getItem(SETTINGS_KEY);
+        const settings = JSON.parse(raw);
+        if (settings && typeof settings === 'object' && !Array.isArray(settings)) return { raw, settings };
+    } catch { /* neither malformed nor inaccessible storage can be migrated */ }
+    return null;
+}
+
+function clearVerifiedSettingsBackup(legacy, persisted) {
+    if (!legacy || !persisted || !Object.entries(legacy.settings).every(([key, value]) =>
+        JSON.stringify(persisted[key]) === JSON.stringify(value))) return false;
+    try {
+        if (localStorage.getItem(SETTINGS_KEY) !== legacy.raw) return false;
+        localStorage.removeItem(SETTINGS_KEY);
+        return true;
+    } catch { return false; }
+}
 
 async function initializeLanguage() {
     const i18n = interfaceLocalization = await import('../modules/i18n.js');
@@ -726,9 +767,9 @@ async function initializeLanguage() {
 
     let preference;
     try {
-        const response = await apiRequest('/users/me', 'GET', null, { cache:'no-store', redirect:'error' });
-        if (!response.ok) throw new Error('Profile unavailable');
-        preference = i18n.createLanguagePreference(await response.json(), window.localStorage);
+        const profile = await getSettingsProfile();
+        if (!profile) throw new Error('Profile unavailable');
+        preference = i18n.createLanguagePreference(profile, window.localStorage);
         apply(preference.read());
     } catch {
         i18n.bindText(status, 'settings.language.profileUnavailable');
@@ -1215,70 +1256,41 @@ function getPersonaName() {
     return '{{user}}';
 }
 
-/**
- * Load settings from SillyTavern's settings.json on disk via API
- * Falls back to opener's in-memory extensionSettings, then localStorage
- */
 async function loadGallerySettings() {
-    // Try to load fresh from disk via ST's settings API (authoritative source)
-    try {
-        const st = await fetchStSettings();
-        if (st) {
-            const parsedSettings = st.settings;
-            // Key in settings.json on disk is snake_case "extension_settings"
-            // (ST's context API uses camelCase "extensionSettings", but the raw file doesn't)
-            if (parsedSettings?.extension_settings?.[SETTINGS_KEY]) {
-                gallerySettings = { ...DEFAULT_SETTINGS, ...parsedSettings.extension_settings[SETTINGS_KEY] };
-                // localStorage is written synchronously by saveGallerySettings() and may
-                // contain changes that haven't flushed to disk yet (debounced save window)
-                try {
-                    const stored = localStorage.getItem(SETTINGS_KEY);
-                    if (stored) {
-                        const localData = JSON.parse(stored);
-                        if (localData.namePreferences && Object.keys(localData.namePreferences).length) {
-                            gallerySettings.namePreferences = localData.namePreferences;
-                        }
-                    }
-                } catch (_) { /* ignore */ }
-                debugLog('[Settings] Loaded fresh from disk via /api/settings/get', gallerySettings);
-                // Live namespace keys win over the disk read (they may carry another CL
-                // instance's not-yet-flushed changes); defaults+disk fill the gaps so
-                // ST-side readers keep seeing the full key set.
-                const context = getSTContext();
-                if (context && context.extensionSettings) {
-                    const merged = { ...gallerySettings, ...(context.extensionSettings[SETTINGS_KEY] || {}) };
-                    context.extensionSettings[SETTINGS_KEY] = merged;
-                    gallerySettings = { ...merged };
-                }
-                return;
-            }
-            debugLog('[Settings] No extension settings found on disk for key:', SETTINGS_KEY, 'keys found:', Object.keys(parsedSettings?.extension_settings || {}));
-        }
-    } catch (e) {
-        console.warn('[Settings] Failed to load from API, trying fallbacks:', e);
-    }
+    const [st, profile] = await Promise.all([fetchStSettings(), getSettingsProfile()]);
+    settingsProfileKey = settingsProfileId(profile);
+    if (!settingsProfileKey) return;
 
-    // Fallback: opener's in-memory extensionSettings
-    const context = getSTContext();
-    if (context && context.extensionSettings) {
-        if (!context.extensionSettings[SETTINGS_KEY]) {
-            context.extensionSettings[SETTINGS_KEY] = { ...DEFAULT_SETTINGS };
+    const persisted = st?.settings?.extension_settings?.[SETTINGS_KEY];
+    const context = profileSettingsContext();
+    const live = context?.extensionSettings?.[SETTINGS_KEY];
+    gallerySettings = { ...DEFAULT_SETTINGS, ...persisted, ...live };
+    if (context?.extensionSettings) context.extensionSettings[SETTINGS_KEY] = { ...gallerySettings };
+    clearVerifiedSettingsBackup(getLegacySettingsBackup(), persisted);
+}
+
+async function restoreLegacySettingsBackup() {
+    const context = profileSettingsContext();
+    const legacy = getLegacySettingsBackup();
+    if (!legacy || typeof context?.saveSettingsDebounced !== 'function') return false;
+    const profile = await fetchSettingsProfile();
+    if (settingsProfileId(profile) !== settingsProfileKey) return false;
+
+    const prompt = globalThis.clTranslateMarkup?.("ui.restore-legacy-settings-confirm", [profile.handle])
+        ?? 'Restore the browser backup, including any saved provider credentials, into profile ' + profile.handle + '?';
+    if (!window.confirm(prompt)) return false;
+    setSettings(legacy.settings);
+
+    for (let attempt = 0; attempt < 6; attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 500));
+        if (settingsProfileId(await fetchSettingsProfile()) !== settingsProfileKey) break;
+        const st = await fetchStSettings();
+        if (clearVerifiedSettingsBackup(legacy, st?.settings?.extension_settings?.[SETTINGS_KEY])) {
+            location.reload();
+            return true;
         }
-        gallerySettings = { ...DEFAULT_SETTINGS, ...context.extensionSettings[SETTINGS_KEY] };
-        debugLog('[Settings] Loaded from SillyTavern extensionSettings (in-memory fallback)');
-        return;
     }
-    
-    // Final fallback: localStorage
-    try {
-        const stored = localStorage.getItem(SETTINGS_KEY);
-        if (stored) {
-            gallerySettings = { ...DEFAULT_SETTINGS, ...JSON.parse(stored) };
-            debugLog('[Settings] Loaded from localStorage (fallback)');
-        }
-    } catch (e) {
-        console.warn('[Settings] Failed to load from localStorage:', e);
-    }
+    return false;
 }
 
 // ============================================================
@@ -1305,13 +1317,9 @@ function migrateSettings() {
     }
 }
 
-/**
- * Save settings to SillyTavern's extension settings (server-side)
- * Also saves to localStorage as backup
- */
+/** Save to the matching SillyTavern profile. Detached windows hold unsaved changes in memory. */
 function saveGallerySettings(changedKeys = null) {
-    // Try to save to SillyTavern extension settings first
-    const context = getSTContext();
+    const context = profileSettingsContext();
     if (context && context.extensionSettings) {
         const ns = context.extensionSettings[SETTINGS_KEY];
         if (changedKeys && ns) {
@@ -1329,12 +1337,7 @@ function saveGallerySettings(changedKeys = null) {
         }
     }
     
-    // Also save to localStorage as backup
-    try {
-        localStorage.setItem(SETTINGS_KEY, JSON.stringify(gallerySettings));
-    } catch (e) {
-        console.warn('[Settings] Failed to save to localStorage:', e);
-    }
+    if (!context && changedKeys) debugLog('[Settings] Changes are available in this window only');
 }
 
 function getSetting(key) {
@@ -1979,6 +1982,18 @@ function setupSettingsModal() {
     const closeSettingsModal = document.getElementById('closeSettingsModal');
     const saveSettingsBtn = document.getElementById('saveSettingsBtn');
     const resetSettingsBtn = document.getElementById('resetSettingsBtn');
+    const restoreBackupBtn = document.getElementById('restoreLegacySettingsBtn');
+    restoreBackupBtn.classList.toggle('hidden', !getLegacySettingsBackup());
+    restoreBackupBtn.onclick = async () => {
+        restoreBackupBtn.disabled = true;
+        try {
+            if (await restoreLegacySettingsBackup()) return;
+            showToast(globalThis.clTranslateUi?.("ui.restore-legacy-settings-pending")
+                ?? 'Browser backup kept. Open Character Library from SillyTavern and verify the profile before restoring.', 'warning');
+        } finally {
+            restoreBackupBtn.disabled = false;
+        }
+    };
     
     // Input elements
     const chubTokenInput = document.getElementById('settingsChubToken');
@@ -10846,6 +10861,7 @@ let activeChar = null;
 let modalNavList = null;
 const getModalNavList = () => modalNavList ?? currentCharsList;
 let _modalOpenGen = 0;
+let _localCardMediaAllowed = false;
 // Quality navigation displays card fields without loading linked books or remote media.
 let _qualityLocalOnlyOpen = false;
 
@@ -11935,6 +11951,15 @@ async function openModal(char, { navList } = {}) {
     modal.classList.toggle('lq-local-only', _qualityLocalOnlyOpen);
     modal.classList.toggle('lq-read-only', qualityEditorReadOnly());
     activeChar = char;
+    _localCardMediaAllowed = false;
+    const externalMedia = document.getElementById('loadLocalCardMedia');
+    externalMedia.classList.toggle('hidden', _qualityLocalOnlyOpen || !!char._slim);
+    externalMedia.onclick = () => {
+        if (gen !== _modalOpenGen || _qualityLocalOnlyOpen || _localCardMediaAllowed) return;
+        _localCardMediaAllowed = true;
+        externalMedia.classList.add('hidden');
+        refreshModalDisplay();
+    };
     updateCharModalNavState();
 
     // Show loading state for avatar while new image loads
@@ -12475,6 +12500,10 @@ function closeModal() {
     if (cardModalOpener?.getClientRects().length) cardModalOpener.focus({ preventScroll:true });
     cardModalOpener = null;
     _modalOpenGen++;
+    _localCardMediaAllowed = false;
+    document.getElementById('loadLocalCardMedia').onclick = null;
+    document.getElementById('modalDescription').replaceChildren();
+    document.getElementById('modalFirstMes').replaceChildren();
     _qualityLocalOnlyOpen = false;
     modal.classList.remove('lq-local-only', 'lq-read-only');
     activeChar = null;
@@ -14307,12 +14336,14 @@ function paintModalHeavyContent(char, creatorNotes, gen) {
         return;
     }
 
+    document.getElementById('loadLocalCardMedia').classList.toggle('hidden', _localCardMediaAllowed);
+
     // Store raw content for fullscreen expand feature
     window.currentFirstMesContent = firstMes || null;
 
     // Details tab uses rich HTML rendering (initially without localization for instant display)
-    document.getElementById('modalDescription').innerHTML = formatRichText(desc, char.name);
-    document.getElementById('modalFirstMes').innerHTML = formatRichText(firstMes, char.name);
+    document.getElementById('modalDescription').innerHTML = formatLocalCardText(desc, char.name);
+    document.getElementById('modalFirstMes').innerHTML = formatLocalCardText(firstMes, char.name);
 
     // Alternate Greetings
     const altGreetings = char.alternate_greetings || (char.data ? char.data.alternate_greetings : []) || [];
@@ -14325,7 +14356,7 @@ function paintModalHeavyContent(char, creatorNotes, gen) {
         if (altGreetings && altGreetings.length > 0) {
             document.getElementById('altGreetingsCount').innerText = altGreetings.length;
             const listHTML = altGreetings.map((g, i) =>
-                `<div style="margin-bottom: 15px; padding-bottom: 10px; border-bottom: 1px dashed rgba(255,255,255,0.1);"><strong style="color:var(--accent);">#${i+1}:</strong> <span>${formatRichText((g || '').trim(), char.name)}</span></div>`
+                `<div style="margin-bottom: 15px; padding-bottom: 10px; border-bottom: 1px dashed rgba(255,255,255,0.1);"><strong style="color:var(--accent);">#${i+1}:</strong> <span>${formatLocalCardText((g || '').trim(), char.name)}</span></div>`
             ).join('');
             document.getElementById('modalAltGreetings').innerHTML = listHTML;
             altBox.style.display = 'block';
@@ -16166,13 +16197,14 @@ function openExpandedFieldEditor(fieldId, fieldLabel) {
                 // Switch to preview mode
                 expandTextarea.style.display = 'none';
                 previewDiv.style.display = 'block';
-                previewDiv.innerHTML = formatRichText(expandTextarea.value, 'Character', true);
+                renderCardHtmlSecure(expandTextarea.value, 'Character', previewDiv, false);
                 previewToggle.innerHTML = ("<i class=\"fa-solid fa-code\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.edit", []) ?? "Edit") + "");
                 previewToggle.title = (globalThis.clTranslateUi?.("ui.switch-to-edit-mode-3d295de7") ?? 'Switch to Edit Mode');
             } else {
                 // Switch to edit mode
                 expandTextarea.style.display = 'block';
                 previewDiv.style.display = 'none';
+                cleanupCreatorNotesContainer(previewDiv);
                 previewToggle.innerHTML = ("<i class=\"fa-solid fa-eye\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.preview", []) ?? "Preview") + "");
                 previewToggle.title = (globalThis.clTranslateUi?.("ui.toggle-preview-f4ab6539") ?? 'Toggle Preview');
                 expandTextarea.focus();
@@ -16264,7 +16296,8 @@ function openBrowseExpandedView(sectionId, label, iconClass) {
             body { font-size: 0.88rem; padding: 12px; }
         }
     </style>`;
-    const iframeDoc = `<!DOCTYPE html><html><head><meta charset="UTF-8">${iframeStyles}</head><body>${content}</body></html>`;
+    const iframeDoc = buildCreatorNotesIframeDoc(
+        iframeStyles + hardenCreatorNotesMedia(sanitizeCreatorNotesHTML(content)), null, true);
     
     // Create expanded view modal with size and zoom controls (same pattern as Creator's Notes)
     const expandModalHtml = `
@@ -18533,7 +18566,7 @@ function renderProviderTaglineRow(char) {
     const providerTagline = getDisplayTagline(char);
     if (getSetting('showProviderTagline') !== false && providerTagline) {
         if (_qualityLocalOnlyOpen) taglineEl.textContent = providerTagline;
-        else taglineEl.innerHTML = sanitizeTaglineHtml(providerTagline, char.name);
+        else taglineEl.innerHTML = sanitizeTaglineHtml(providerTagline, char.name, true);
         taglineRow.style.display = 'block';
     } else {
         taglineEl.textContent = '';
@@ -18761,14 +18794,61 @@ function safePurify(html, config) {
     });
     // Tab-nabbing post-pass: every <a target="..."> must have rel="noopener noreferrer"
     if (typeof sanitized === 'string' && sanitized.indexOf('<a') !== -1 && sanitized.indexOf('target') !== -1) {
-        const tmp = document.createElement('div');
+        const tmp = document.createElement('template');
         tmp.innerHTML = sanitized;
-        tmp.querySelectorAll('a[target]').forEach(a => {
+        tmp.content.querySelectorAll('a[target]').forEach(a => {
             a.setAttribute('rel', 'noopener noreferrer');
         });
         sanitized = tmp.innerHTML;
     }
     return sanitized;
+}
+
+// Template contents are inert until the sanitized result is mounted.
+function restrictLocalCardResources(html, allowExternal, origins) {
+    const template = document.createElement('template');
+    template.innerHTML = html;
+    for (const element of template.content.querySelectorAll('[src], [srcset], [poster], [background]')) {
+        element.removeAttribute('srcset');
+        element.removeAttribute('poster');
+        element.removeAttribute('background');
+        const src = element.getAttribute('src');
+        if (src === null) continue;
+        element.removeAttribute('src');
+        if (!src.trim()) continue;
+        let url;
+        try { url = new URL(src, location.origin); } catch { continue; }
+        if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) continue;
+        if (url.origin === location.origin) {
+            if (!url.pathname.startsWith('/user/images/')) continue;
+        } else {
+            if (!allowExternal) continue;
+            origins?.add(url.origin);
+        }
+        element.setAttribute('src', url.href);
+        if (element.localName === 'img') element.setAttribute('referrerpolicy', 'no-referrer');
+    }
+    for (const link of template.content.querySelectorAll('a[href]')) {
+        let url;
+        try { url = new URL(link.getAttribute('href'), location.href); } catch { /* malformed URL */ }
+        if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
+            link.removeAttribute('href');
+        } else {
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+        }
+    }
+    return template.innerHTML;
+}
+
+function formatLocalCardText(text, charName) {
+    return restrictLocalCardResources(safePurify(formatRichText(text, charName), {
+        ALLOWED_TAGS: ['p', 'br', 'strong', 'em', 'del', 'span', 'a', 'img', 'audio', 'source',
+            'h1', 'h2', 'h3', 'h4', 'h5', 'h6'],
+        ALLOWED_ATTR: ['src', 'href', 'target', 'rel', 'title', 'alt', 'class', 'loading',
+            'controls', 'preload', 'type'],
+        ALLOW_DATA_ATTR: false,
+    }), _localCardMediaAllowed);
 }
 
 function formatNumber(num) {
@@ -19068,7 +19148,7 @@ function formatRichText(text, charName = '', preserveHtml = false) {
     return formatted;
 }
 
-function sanitizeTaglineHtml(content, charName) {
+function sanitizeTaglineHtml(content, charName, localCard = false) {
     if (!content) return '';
 
     if (getSetting('allowRichTagline') !== true) {
@@ -19096,13 +19176,15 @@ function sanitizeTaglineHtml(content, charName) {
         KEEP_CONTENT: true
     });
 
-    return sanitizeTaglineStyles(sanitized);
+    return sanitizeTaglineStyles(localCard
+        ? restrictLocalCardResources(sanitized, _localCardMediaAllowed)
+        : sanitized);
 }
 
 function sanitizeTaglineStyles(html) {
     if (!html) return '';
 
-    const container = document.createElement('div');
+    const container = document.createElement('template');
     container.innerHTML = html;
 
     const allowedProps = new Set([
@@ -19118,7 +19200,7 @@ function sanitizeTaglineStyles(html) {
         return lower.includes('expression(') || lower.includes('javascript:') || lower.includes('url(');
     };
 
-    container.querySelectorAll('[style]').forEach(node => {
+    container.content.querySelectorAll('[style]').forEach(node => {
         const style = node.getAttribute('style') || '';
         const safeParts = [];
         style.split(';').forEach(part => {
@@ -23375,7 +23457,7 @@ async function downloadEmbeddedMediaForCharacter(folderName, mediaUrls, options 
                     if (onLogUpdate && logEntry) onLogUpdate(logEntry, `Skipped (already localized): ${displayUrl}`, 'success');
                 }
             }
-            debugLog(`[EmbeddedMedia] Duplicate found: ${url} -> ${existingFile.fileName}`);
+            debugLog('[EmbeddedMedia] Duplicate found');
             if (onProgress) onProgress(i + 1, mediaUrls.length);
             continue;
         }
@@ -23909,8 +23991,9 @@ function isUrlSafeForDownload(url) {
     catch { return { ok: false, reason: 'invalid URL' }; }
 
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-        return { ok: false, reason: `blocked scheme: ${parsed.protocol}` };
+        return { ok: false, reason: 'Unsupported URL scheme' };
     }
+    if (parsed.username || parsed.password) return { ok: false, reason: 'URL credentials are not allowed' };
 
     const host = parsed.hostname.toLowerCase();
     if (!host) return { ok: false, reason: 'empty hostname' };
@@ -23979,7 +24062,7 @@ async function downloadMediaToMemory(url, timeoutMs = 30000, abortSignal = null)
     try {
         const safety = isUrlSafeForDownload(url);
         if (!safety.ok) {
-            debugLog(`[EmbeddedMedia] URL rejected: ${safety.reason} (${url})`);
+            debugLog(`[EmbeddedMedia] URL rejected: ${safety.reason}`);
             return { success: false, error: safety.reason, blocked: true };
         }
 
@@ -24005,10 +24088,13 @@ async function downloadMediaToMemory(url, timeoutMs = 30000, abortSignal = null)
             abortSignal.addEventListener('abort', abortListener, { once: true });
         }
 
+        let arrayBuffer;
         try {
             // Try direct fetch first
             try {
-                response = await fetch(url, { signal: controller.signal });
+                response = await fetch(url, {
+                    credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error', signal: controller.signal,
+                });
             } catch (directError) {
                 if (directError.name === 'AbortError') throw directError;
                 // fetch() rejected (CORS/network) — try proxy
@@ -24028,6 +24114,7 @@ async function downloadMediaToMemory(url, timeoutMs = 30000, abortSignal = null)
                 httpErr.httpStatus = response.status;
                 throw httpErr;
             }
+            arrayBuffer = await readBodyWithCap(response, MAX_MEDIA_BYTES);
         } finally {
             clearTimeout(timeoutId);
             if (abortSignal && abortListener) {
@@ -24035,7 +24122,6 @@ async function downloadMediaToMemory(url, timeoutMs = 30000, abortSignal = null)
             }
         }
         
-        const arrayBuffer = await readBodyWithCap(response, MAX_MEDIA_BYTES);
         const contentType = response.headers.get('content-type') || '';
         
         // Validate that the downloaded content is actually valid media
@@ -24045,7 +24131,7 @@ async function downloadMediaToMemory(url, timeoutMs = 30000, abortSignal = null)
         // file type regardless of what the server claims.
         const validation = validateMediaContent(arrayBuffer, contentType);
         if (!validation.valid) {
-            debugLog(`[EmbeddedMedia] Invalid media from ${url}: ${validation.reason}`);
+            debugLog(`[EmbeddedMedia] Invalid media: ${validation.reason}`);
             return {
                 success: false,
                 error: validation.reason
@@ -25819,7 +25905,7 @@ async function applyMediaLocalizationToModal(char, desc, firstMes, altGreetings,
     if (desc) {
         const localizedDesc = replaceMediaUrlsInText(desc, urlMap);
         if (localizedDesc !== desc) {
-            document.getElementById('modalDescription').innerHTML = formatRichText(localizedDesc, charName);
+            document.getElementById('modalDescription').innerHTML = formatLocalCardText(localizedDesc, charName);
         }
     }
     
@@ -25827,7 +25913,7 @@ async function applyMediaLocalizationToModal(char, desc, firstMes, altGreetings,
     if (firstMes) {
         const localizedFirstMes = replaceMediaUrlsInText(firstMes, urlMap);
         if (localizedFirstMes !== firstMes) {
-            document.getElementById('modalFirstMes').innerHTML = formatRichText(localizedFirstMes, charName);
+            document.getElementById('modalFirstMes').innerHTML = formatLocalCardText(localizedFirstMes, charName);
         }
     }
     
@@ -25838,7 +25924,7 @@ async function applyMediaLocalizationToModal(char, desc, firstMes, altGreetings,
             const original = (g || '').trim();
             const localized = replaceMediaUrlsInText(original, urlMap);
             if (localized !== original) anyChanged = true;
-            return `<div style="margin-bottom: 15px; padding-bottom: 10px; border-bottom: 1px dashed rgba(255,255,255,0.1);"><strong style="color:var(--accent);">#${i+1}:</strong> <span>${formatRichText(localized, charName)}</span></div>`;
+            return `<div style="margin-bottom: 15px; padding-bottom: 10px; border-bottom: 1px dashed rgba(255,255,255,0.1);"><strong style="color:var(--accent);">#${i+1}:</strong> <span>${formatLocalCardText(localized, charName)}</span></div>`;
         }).join('');
         
         if (anyChanged) {
@@ -28550,7 +28636,7 @@ function renderCreatorNotesSimple(content, charName, container) {
         KEEP_CONTENT: true
     });
     
-    container.innerHTML = sanitizedNotes;
+    container.innerHTML = restrictLocalCardResources(sanitizedNotes, _localCardMediaAllowed);
 }
 
 // ============================================================================
@@ -28801,11 +28887,15 @@ function getCreatorNotesBaseStyles() {
  * @param {string} content - Sanitized content
  * @returns {string} - Complete HTML document
  */
-function buildCreatorNotesIframeDoc(content) {
-    const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; script-src 'none'; object-src 'none'; form-action 'none'; img-src * data: blob:; media-src * data: blob:; style-src 'self' 'unsafe-inline'; font-src * data:;">`;
+function buildCreatorNotesIframeDoc(content, localMedia = null, fullscreen = false) {
+    const origins = new Set([location.origin + '/user/images/']);
+    if (localMedia !== null) content = restrictLocalCardResources(content, localMedia, origins);
+    const mediaSources = localMedia === null ? 'http: https: data: blob:' : [...origins].join(' ');
+    const fontSources = localMedia === null ? 'http: https: data:' : "'none'";
+    const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; form-action 'none'; img-src ${mediaSources}; media-src ${mediaSources}; style-src 'unsafe-inline'; font-src ${fontSources};">`;
     const styles = getCreatorNotesBaseStyles();
-    
-    return `<!DOCTYPE html><html><head><meta charset="UTF-8">${csp}${styles}</head><body><div id="content-wrapper">${content}</div></body></html>`;
+    const bodyStyle = fullscreen ? ' style="overflow-y: auto; overflow-x: hidden; height: 100%; padding: 15px;"' : '';
+    return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="referrer" content="no-referrer">${csp}${styles}</head><body${bodyStyle}><div id="content-wrapper">${content}</div></body></html>`;
 }
 
 function estimateCreatorNotesHeight(html) {
@@ -28973,11 +29063,11 @@ function renderCreatorNotesSecure(content, charName, container) {
         return;
     }
 
-    renderCardHtmlSecure(content, charName, container);
+    renderCardHtmlSecure(content, charName, container, _localCardMediaAllowed);
 }
 
 /** Sandboxed-iframe render for any third-party card field; authored CSS applies inside the frame, never to the app. */
-function renderCardHtmlSecure(content, charName, container) {
+function renderCardHtmlSecure(content, charName, container, localMedia = null) {
     if (!content || !container) return;
 
     // Disconnect old observers but leave DOM in place; the prior render bridges the new iframe's
@@ -28995,7 +29085,7 @@ function renderCardHtmlSecure(content, charName, container) {
     const sanitizedCSS = sanitizeCreatorNotesCSS(sanitizedHTML);
     const hardened = hardenCreatorNotesMedia(sanitizedCSS);
 
-    const iframeDoc = buildCreatorNotesIframeDoc(hardened);
+    const iframeDoc = buildCreatorNotesIframeDoc(hardened, localMedia);
     const initialHeight = estimateCreatorNotesHeight(hardened);
 
     // Bridge only for the same character; identity changes and empty containers hold the slot
@@ -29097,10 +29187,7 @@ function openCreatorNotesFullscreen(content, charName, urlMap) {
     const sanitizedCSS = sanitizeCreatorNotesCSS(sanitizedHTML);
     const hardened = hardenCreatorNotesMedia(sanitizedCSS);
     
-    // Build simple iframe document - content fills width naturally
-    const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; script-src 'none'; object-src 'none'; form-action 'none'; img-src * data: blob:; media-src * data: blob:; style-src 'self' 'unsafe-inline'; font-src * data:;">`;
-    const styles = getCreatorNotesBaseStyles();
-    const iframeDoc = `<!DOCTYPE html><html><head><meta charset="UTF-8">${csp}${styles}</head><body style="overflow-y: auto; overflow-x: hidden; height: 100%; padding: 15px;"><div id="content-wrapper">${hardened}</div></body></html>`;
+    const iframeDoc = buildCreatorNotesIframeDoc(hardened, _localCardMediaAllowed, true);
     
     // Build simple fullscreen modal - size and zoom buttons
     const modalHtml = `
@@ -29295,7 +29382,7 @@ function openContentFullscreen(content, title, icon, charName, urlMap) {
     }
     
     // Format and sanitize content
-    const formatted = formatRichText(localizedContent, charName);
+    const formatted = formatLocalCardText(localizedContent, charName);
     const sanitized = safePurify(formatted, {
         ALLOWED_TAGS: ['p', 'br', 'strong', 'b', 'em', 'i', 'u', 's', 'strike', 'del', 
                        'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'code', 'pre',
@@ -29375,7 +29462,7 @@ function openContentFullscreen(content, title, icon, charName, urlMap) {
  * @param {string} charName - Character name for placeholder replacement
  * @param {Object} [urlMap] - Pre-built localization map (optional)
  */
-function openAltGreetingsFullscreen(greetings, charName, urlMap) {
+function openAltGreetingsFullscreen(greetings, charName, urlMap, localCard = false) {
     if (!greetings || greetings.length === 0) {
         showToast((globalThis.clTranslateUi?.("ui.no-alternate-greetings-to-display") ?? 'No alternate greetings to display'), 'warning');
         return;
@@ -29387,6 +29474,7 @@ function openAltGreetingsFullscreen(greetings, charName, urlMap) {
         if (urlMap && Object.keys(urlMap).length > 0) {
             content = replaceMediaUrlsInText(content, urlMap);
         }
+        if (localCard) return formatLocalCardText(content, charName);
         const formatted = formatRichText(content, charName);
         return safePurify(formatted, {
             ALLOWED_TAGS: ['p', 'br', 'strong', 'b', 'em', 'i', 'u', 's', 'strike', 'del', 
@@ -29560,7 +29648,7 @@ function initContentExpandHandlers() {
                 const folderName = getGalleryFolderName(activeChar);
                 urlMap = await buildMediaLocalizationMap(folderName, activeChar.avatar);
             }
-            openAltGreetingsFullscreen(greetings, charName, urlMap);
+            openAltGreetingsFullscreen(greetings, charName, urlMap, true);
         };
         altGreetingsExpandBtn.addEventListener('click', altGreetingsExpandBtn._expandHandler);
     }
