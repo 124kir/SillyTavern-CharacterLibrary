@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+root=$(git rev-parse --show-toplevel)
+while read -r local_ref local_sha remote_ref remote_sha; do
+  case "$local_sha" in *[!0]*) ;; *) continue ;; esac
+  node "$root/tools/check-public.cjs" "$local_sha" || exit 1
+  node "$root/tools/check-history.cjs" "$local_sha" || exit 1
+done

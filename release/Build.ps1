@@ -36,6 +36,9 @@ if ($Tree) {
     if ($LASTEXITCODE -ne 0 -or $treeType -cne 'tree') { throw 'Tree must identify an exact candidate Git tree' }
     $sourceObject = $Tree
 }
+& node (Join-Path $repository 'tools/check-public.cjs') $sourceObject
+if ($LASTEXITCODE -ne 0) { throw 'Public content check failed' }
+
 $treeEntries = @(& git -C $repository ls-tree -r $sourceObject -- @paths)
 if ($LASTEXITCODE -ne 0 -or !$treeEntries.Count) { throw 'Cannot read the requested commit tree' }
 foreach ($entry in $treeEntries) {

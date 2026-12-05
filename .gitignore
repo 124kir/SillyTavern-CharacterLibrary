@@ -22,3 +22,25 @@
 *.tmp
 *.zip
 *.zip.sha256
+
+# Internal development material belongs outside this repository.
+AGENTS.md
+**/AGENTS.md
+*ROADMAP*.md
+*AUDIT*.md
+*_REPORT*.md
+*_ACCEPTANCE*.md
+/ACCEPTANCE.md
+/PROJECT_STATUS.md
+/TEST_MATRIX.md
+/VISUAL_TEST_MATRIX.md
+/SECURITY_REVIEW.md
+/MANUAL_VALIDATION.md
+/AI_CHARACTER_FINDER_QUALITY.md
+/DUPLICATE_QUALITY_BENCHMARK.md
+/RECOMMENDATION_QUALITY.md
+/release/GITHUB_RELEASE_DRAFT.md
+!release/windows/PERSONAL_ACCEPTANCE.md
+*.swp
+*.sqlite
+*.sqlite3
