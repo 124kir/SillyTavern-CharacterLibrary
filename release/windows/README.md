@@ -1,4 +1,4 @@
-# Character Library 7.11.1
+# Character Library 7.11.2
 
 [English](#english) · [Русский](#русский) · [Personal acceptance](PERSONAL_ACCEPTANCE.md) · [Release notes](RELEASE_NOTES.md)
 
@@ -6,7 +6,7 @@
 
 Install and update both components using this package. The SillyTavern Git updater updates the extension checkout alone and follows its configured origin. Use this package to migrate an upstream checkout to the preview.
 
-This Windows package contains Character Library 7.11.1 and cl-helper 1.12.9. The exact source and build revisions appear in the Verify output. Use SillyTavern 1.19.1, Node.js 22.15.0 or newer and PowerShell 5.1 or 7. For a fresh host, initialize the selected profile in SillyTavern once and create its extensions directory before deploying. The selected component directories must be conventional copied directories on local NTFS or ReFS. A separate local data drive is supported. Custom junction and symbolic-link deployments require their own link-aware procedure.
+This Windows package contains Character Library 7.11.2 and cl-helper 1.12.10. The exact source and build revisions appear in the Verify output. Use SillyTavern 1.19.1, Node.js 22.15.0 or newer and PowerShell 5.1 or 7. For a fresh host, initialize the selected profile in SillyTavern once and create its extensions directory before deploying. The selected component directories must be conventional copied directories on local NTFS or ReFS. A separate local data drive is supported. Custom junction and symbolic-link deployments require their own link-aware procedure.
 
 1. Verify the ZIP SHA-256 against the release value before extracting into a new directory outside the SillyTavern root and the selected profile. Set the working directory to the extracted bundle. Run '.\Verify.ps1' to check all extracted files and see the exact archive commit.
 2. Make and verify a separate local backup of the SillyTavern data root, including custom locations and separately stored media. Stop the target SillyTavern process, close its browser tabs and identify the exact installed extension path and configured TCP port. The helper lives under the selected server's 'plugins\cl-helper' and is shared by its profiles. The scripts check the host and component identities, the Node version used for deployment, and the specified port before writes. They rely on the operator to supply the right port and keep the host stopped.

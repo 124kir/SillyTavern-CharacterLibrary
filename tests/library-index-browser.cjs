@@ -35,6 +35,34 @@ async function synchronize(page) {
         assert(seen.includes(catalog));
         assert(!seen.includes(hostList));
         assert(!seen.includes(hostRead));
+        // Hold one real catalog response from before the host import. An explicit refresh
+        // made afterwards must see the import even while that background request is pending.
+        let releaseResponse;
+        const held = new Promise(resolve => { releaseResponse = resolve; });
+        let captureResponse;
+        const captured = new Promise(resolve => { captureResponse = resolve; });
+        let intercept = true;
+        await page.route('**/api/plugins/cl-helper/library-index*', async route => {
+            if (!intercept) return route.continue();
+            intercept = false;
+            const response = await route.fetch();
+            captureResponse();
+            await held;
+            await route.fulfill({ response });
+        });
+        let lateAvatar;
+        try {
+            const request = page.waitForRequest(req => new URL(req.url()).pathname === catalog);
+            await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+            await request;
+            await captured;
+            lateAvatar = await seed(c, 'Synthetic committed during reconcile');
+            await page.evaluate(() => { window.syntheticExplicitRefresh = window.fetchCharacters(true); });
+            releaseResponse();
+            await page.evaluate(() => window.syntheticExplicitRefresh);
+            assert(await page.evaluate(avatar => window.getAllCharacters().some(char => char.avatar === avatar), lateAvatar),
+                'Explicit refresh ignored the host import completed during a background scan');
+        } finally { releaseResponse(); }
         const getCard = avatar => page.evaluate(file => window.getAllCharacters().find(char => char.avatar === file), avatar);
         assert.equal((await getCard(first)).data.extensions.chub.full_path, 'fixture/indexed-entry');
         await page.locator('#searchInput').fill('Synthetic Indexed Entry');
@@ -75,10 +103,34 @@ async function synchronize(page) {
             window.getAllCharacters().some(card => card.avatar === renamed) && !window.getAllCharacters().some(card => card.avatar === previous),
         { previous: first, renamed: newName });
 
-        const cache = path.join(data, 'cl-library-index-v1.json');
+        const playlistFile = path.join(data, 'user', 'files', '_cl_playlists.json');
+        fs.mkdirSync(path.dirname(playlistFile), { recursive: true });
+        fs.writeFileSync(playlistFile, JSON.stringify({
+            version: 1, order: ['test'],
+            playlists: { test: { uid: 'test', name: 'Synthetic retention', characters: [newName] } },
+        }));
+        const second = await open(c, headers['X-CSRF-Token']);
+        await second.page.waitForFunction(avatar => window.playlistsIsCharInAny?.(avatar), newName);
+        const renamedFile = path.join(data, 'characters', newName);
+        fs.writeFileSync(renamedFile, 'Synthetic partial PNG');
+        const damaged = await synchronize(second.page);
+        assert.equal(damaged.rejected, 1);
+        assert.deepEqual(damaged.removed, []);
+        await second.page.waitForFunction(avatar =>
+            window.getLibraryCatalogState?.() === 'stale' &&
+            !window.clLibraryReady &&
+            window.getAllCharacters().find(char => char.avatar === avatar)?.stale, newName);
+        assert.equal(await second.page.evaluate(avatar => window.playlistsIsCharInAny(avatar), newName), true);
+        fs.writeFileSync(renamedFile, afterWrite);
+        await synchronize(second.page);
+        await second.page.waitForFunction(() => window.clLibraryReady);
+        assert.deepEqual(JSON.parse(fs.readFileSync(playlistFile, 'utf8')).playlists.test.characters, [newName]);
+        await second.page.close();
+
+        const cache = path.join(data, 'cl-library-index-v2.json');
         fs.writeFileSync(cache, 'Synthetic broken cache');
         await synchronize(page);
-        assert.equal(JSON.parse(fs.readFileSync(cache, 'utf8')).version, 1);
+        assert.equal(JSON.parse(fs.readFileSync(cache, 'utf8')).version, 2);
         assert.deepEqual(fs.readFileSync(path.join(data, 'characters', newName)), afterWrite);
         assert(!seen.includes(hostList));
 

@@ -302,7 +302,6 @@ async function initModuleSystem() {
         window.playlistsGetForChar = playlistsModule.getPlaylistsForChar;
         window.playlistsIsCharInAny = playlistsModule.isCharInAnyPlaylist;
         window.playlistsOnCharDeleted = playlistsModule.onCharacterDeleted;
-        window.playlistsPruneDeleted = playlistsModule.pruneDeletedCharacters;
         window.openPlaylistPicker = playlistsModule.openPlaylistPicker;
         window.openPlaylistManager = playlistsModule.openPlaylistManager;
     } catch (err) {

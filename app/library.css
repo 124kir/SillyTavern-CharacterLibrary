@@ -5434,6 +5434,12 @@ html.cl-mobile .char-portrait-container.editing-unlocked .portrait-edit-overlay 
 }
 
 /* Gallery Tab Header */
+.library-catalog-status {
+    padding: 0.35rem 0.75rem;
+    color: var(--text-secondary);
+    font-size: 0.85rem;
+}
+
 .gallery-header {
     display: flex;
     justify-content: space-between;

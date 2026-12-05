@@ -486,6 +486,11 @@ function reshuffleRandomSort() {
     }
 }
 
+function updateLastChatKey(char) {
+    const value = char.date_last_chat;
+    char._dateLastChat = value == null ? null : value ? (parseDateValue(value)?.getTime() || 0) : 0;
+}
+
 function prepareCharacterKeys(chars) {
     for (let i = 0; i < chars.length; i++) {
         const c = chars[i];
@@ -503,8 +508,7 @@ function prepareCharacterKeys(chars) {
         // Pre-compute numeric timestamps for date sorting
         c._dateAdded = getCharacterDateAdded(c);
         c._createDate = getCharacterCreateDate(c);
-        const lastChat = c.date_last_chat;
-        c._dateLastChat = lastChat ? (parseDateValue(lastChat)?.getTime() || 0) : 0;
+        updateLastChatKey(c);
         // Shallow cards have no heavy text; undefined = "not known yet" (sorts last / filters out) until recovery fills it.
         if (c._libraryProjection) {
             _tokenEstimateCache.set(c.avatar, c._tokenEstimate);
@@ -8559,8 +8563,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         try { await applyFilterPreset(defaultPresetUid, { silent: true }); }
         catch (e) { console.warn('[DefaultFilterPreset] Failed to apply:', e); }
     }
-    window.clLibraryReady = true;
-    window.dispatchEvent(new Event('cl-library-ready'));
+    libraryBootFinished = true;
+    publishLibraryReady();
 });
 
 function resetFiltersAndSearch() {
@@ -9109,14 +9113,61 @@ async function loadCharInMain(charOrAvatar, newChat = false) {
 // forceRefresh: if true, fetch directly from API (authoritative) and refresh main window in background
 
 let libraryIndexRevision = null;
+let libraryIndexScope = null;
 let libraryIndexRequest = null;
 let libraryIndexSyncTimer;
 let libraryIndexSyncStarted = false;
+let libraryBootFinished = false;
+let libraryCatalogState = 'loading';
+let libraryChatDates;
+let libraryRescanRequested = false;
+
+function publishLibraryReady() {
+    const ready = libraryBootFinished && ['current', 'memory', 'legacy'].includes(libraryCatalogState);
+    if (window.clLibraryReady === ready) return;
+    window.clLibraryReady = ready;
+    if (ready) window.dispatchEvent(new Event('cl-library-ready'));
+}
+
+function setLibraryCatalogStatus(state) {
+    libraryCatalogState = state;
+    const element = document.getElementById('clCatalogStatus');
+    if (!element) return;
+    const messages = {
+        checking: ['ui.catalog-checking', 'Checking the library…'],
+        current: ['ui.catalog-current', 'Library up to date'],
+        partial: ['ui.catalog-partial', 'Some library entries are unavailable or could not be verified'],
+        stale: ['ui.catalog-stale', 'Showing previously verified data. Some entries are unavailable'],
+        memory: ['ui.catalog-memory', 'Library up to date. Cache is in memory only'],
+        recovering: ['ui.catalog-recovering', 'Library needs to be checked again'],
+    };
+    const message = messages[state];
+    element.hidden = !message;
+    element.textContent = message ? (globalThis.clTranslateUi?.(message[0]) ?? message[1]) : '';
+    if (state !== 'checking') publishLibraryReady();
+}
+window.getLibraryCatalogState = () => libraryCatalogState;
+
+function indexedChatDate(avatar) {
+    return libraryChatDates ? (Object.hasOwn(libraryChatDates, avatar) ? libraryChatDates[avatar] : 0) : null;
+}
+
+function refreshLibraryChatDates(next) {
+    const previous = libraryChatDates;
+    libraryChatDates = next;
+    if (!previous || !next) return previous !== next ? new Set(allCharacters.map(char => char.avatar)) : new Set();
+    const changed = new Set(Object.keys(previous).filter(avatar => previous[avatar] !== next[avatar]));
+    for (const avatar of Object.keys(next)) {
+        if (next[avatar] !== previous[avatar]) changed.add(avatar);
+    }
+    return changed;
+}
 
 function indexedCharacter(row) {
     // The catalog has the same grid fields as a slim host card; full details still come from ST.
     const { extensions, nickname, ...char } = row;
     char._libraryProjection = true;
+    char.date_last_chat = indexedChatDate(char.avatar);
     char.data = {
         name: char.name, nickname, creator: char.creator, tags: char.tags,
         extensions, creator_notes: char.creator_notes, character_version: char.character_version,
@@ -9128,7 +9179,14 @@ function indexedCharacter(row) {
 function loadCharacterIndex() {
     // Refresh, focus and host events share one scan. The server answers a delta when possible.
     if (!libraryIndexRequest) {
-        libraryIndexRequest = refreshCharacterIndex().finally(() => { libraryIndexRequest = null; });
+        setLibraryCatalogStatus('checking');
+        libraryIndexRequest = refreshCharacterIndex().finally(() => {
+            libraryIndexRequest = null;
+            if (libraryRescanRequested) {
+                libraryRescanRequested = false;
+                scheduleLibraryIndexSync();
+            }
+        });
     }
     return libraryIndexRequest;
 }
@@ -9138,18 +9196,37 @@ async function refreshCharacterIndex() {
         const requested = libraryIndexRevision;
         const query = requested ? '?since=' + encodeURIComponent(requested) : '';
         const response = await apiRequest('/plugins/cl-helper/library-index' + query, 'GET', null, {
-            cache: 'no-store', signal: AbortSignal.timeout?.(45_000),
+            cache: 'no-store', signal: AbortSignal.timeout?.(90_000),
         });
         if (response.status === 401 || response.status === 403) return 'forbidden';
-        if (!response.ok) return false;
+        if ([404, 405].includes(response.status)) return 'legacy';
+        if (!response.ok) throw new Error('Catalog unavailable');
         const result = await response.json();
-        if (result?.version !== 1 || !/^[a-f0-9]{64}$/.test(result.revision)) return false;
+        if (result?.version === 1) return 'legacy';
+        if (result?.version !== 2 || !/^[a-f0-9]{64}$/.test(result.revision)) throw new Error('Invalid catalog');
+        if (!/^[a-f0-9]{64}$/.test(result.scope)) throw new Error('Invalid catalog scope');
+        const sameProfile = libraryIndexScope === result.scope;
+        const updatedDates = refreshLibraryChatDates(result.chatDates ?? null);
+        const partial = result.recovering || result.rejected > 0;
+        const updateDates = char => {
+            if (updatedDates.has(char.avatar)) {
+                char.date_last_chat = indexedChatDate(char.avatar);
+                updateLastChatKey(char);
+            }
+            return char;
+        };
         if (Array.isArray(result.rows)) {
             _extensionsCache.clear();
             _tokenEstimateCache.clear();
-            processAndRender(result.rows.map(indexedCharacter), true);
-        } else if (requested && Array.isArray(result.upserts) && Array.isArray(result.removed)) {
-            const byAvatar = new Map(allCharacters.map(char => [char.avatar, char]));
+            const next = new Map(result.rows.map(row => [row.avatar, indexedCharacter(row)]));
+            if (partial && sameProfile) {
+                for (const previous of allCharacters) {
+                    if (!next.has(previous.avatar)) next.set(previous.avatar, { ...updateDates(previous), stale: true, catalogState: 'unavailable' });
+                }
+            }
+            processAndRender([...next.values()], true);
+        } else if (sameProfile && requested && Array.isArray(result.upserts) && Array.isArray(result.removed)) {
+            const byAvatar = new Map(allCharacters.map(char => [char.avatar, updateDates(char)]));
             for (const avatar of result.removed) {
                 byAvatar.delete(avatar);
                 _extensionsCache.delete(avatar);
@@ -9162,16 +9239,25 @@ async function refreshCharacterIndex() {
             // ST returns files in directory order; preserve tie order for equal names and dates.
             const characters = [...byAvatar.values()].sort((a, b) => a.avatar < b.avatar ? -1 : a.avatar > b.avatar ? 1 : 0);
             processAndRender(characters, true);
-        } else if (!(requested && result.unchanged && result.revision === requested)) {
-            return false;
+        } else if (!(sameProfile && requested && result.unchanged && result.revision === requested)) {
+            throw new Error('Unexpected catalog generation');
+        } else if (updatedDates.size) {
+            for (const char of allCharacters) updateDates(char);
+            if ((getCurrentView() || 'characters') === 'characters') performSearch();
         }
 
         libraryIndexRevision = result.revision;
+        libraryIndexScope = result.scope;
+        if (result.missing > 0 && result.revision !== requested) libraryRescanRequested = true;
+        const chatMetadataIncomplete = !libraryChatDates || Object.values(libraryChatDates).includes(null);
+        setLibraryCatalogStatus(result.recovering ? 'recovering' : result.stale > 0 ? 'stale'
+            : partial || chatMetadataIncomplete ? 'partial' : result.persistent ? 'current' : 'memory');
         _needsCharacterRefresh = false;
         if (!libraryIndexSyncStarted) {
             libraryIndexSyncStarted = true;
             const host = getSTContext();
-            for (const event of ['CHARACTER_EDITED', 'CHARACTER_RENAMED', 'CHARACTER_DUPLICATED', 'CHARACTER_DELETED']) {
+            for (const event of ['CHARACTER_EDITED', 'CHARACTER_RENAMED', 'CHARACTER_DUPLICATED', 'CHARACTER_DELETED',
+                'CHAT_CHANGED', 'CHAT_DELETED', 'CHAT_RENAMED', 'MESSAGE_SENT', 'MESSAGE_RECEIVED']) {
                 const name = host?.event_types?.[event];
                 if (name) host.eventSource?.on?.(name, scheduleLibraryIndexSync);
             }
@@ -9182,25 +9268,53 @@ async function refreshCharacterIndex() {
         return true;
     } catch (error) {
         debugLog('[Character Library] Catalog unavailable:', error.message);
-        return false;
+        setLibraryCatalogStatus('recovering');
+        return 'retry';
     }
 }
 
 function scheduleLibraryIndexSync() {
     if (!libraryIndexRevision || document.hidden) return;
+    if (libraryIndexRequest) {
+        libraryRescanRequested = true;
+        return;
+    }
     clearTimeout(libraryIndexSyncTimer);
     libraryIndexSyncTimer = setTimeout(() => {
-        if (!document.hidden && libraryIndexRevision) loadCharacterIndex();
+        if (!document.hidden) fetchCharacters(true);
     }, 350);
 }
 
 async function fetchCharacters(forceRefresh = false) {
     if (forceRefresh || libraryIndexRevision) {
+        // A joined background scan may predate the caller's completed host write.
+        // Concurrent explicit callers still share the trailing scan.
+        if (forceRefresh && libraryIndexRequest) await libraryIndexRequest;
         const indexed = await loadCharacterIndex();
         if (indexed === true) return;
         if (indexed === 'forbidden') {
             libraryIndexRevision = null;
+            libraryIndexScope = null;
+            libraryChatDates = undefined;
+            _extensionsCache.clear();
+            _tokenEstimateCache.clear();
+            processAndRender([], true);
+            setLibraryCatalogStatus('recovering');
             document.getElementById('loading').textContent = globalThis.clTranslateUi?.("ui.cl-helper-unavailable") ?? 'Character catalog unavailable';
+            return;
+        }
+        if (indexed === 'retry') {
+            document.getElementById('loading').style.display = 'none';
+            // A supported helper may be rebuilding a large catalog. Keep retrying it instead of
+            // starting an unbounded legacy list alongside the scan.
+            if (!libraryIndexSyncStarted) {
+                libraryIndexSyncStarted = true;
+                window.addEventListener('focus', scheduleLibraryIndexSync);
+                document.addEventListener('visibilitychange', scheduleLibraryIndexSync);
+                setInterval(() => {
+                    if (!document.hidden) fetchCharacters(true);
+                }, 30_000);
+            }
             return;
         }
     }
@@ -9229,6 +9343,7 @@ async function fetchCharacters(forceRefresh = false) {
                 if (openerChars && Array.isArray(openerChars)) {
                     debugLog(`Loaded ${openerChars.length} characters from host window.`);
                     processAndRender(openerChars);
+                    setLibraryCatalogStatus('legacy');
                     return;
                 }
             } catch (err) {
@@ -9261,6 +9376,7 @@ async function fetchCharacters(forceRefresh = false) {
         let data = await response.json();
         debugLog('Gallery Data: loaded', Array.isArray(data) ? data.length : 'object');
         processAndRender(data);
+        setLibraryCatalogStatus('legacy');
         data = null; // Release reference - processAndRender has consumed it into allCharacters
 
     } catch (error) {
@@ -9380,6 +9496,8 @@ function slimCharacter(char) {
         _tokenEstimate: char._tokenEstimate,
         _slim: true,
         _libraryProjection: char._libraryProjection,
+        catalogState: char.catalogState,
+        stale: char.stale,
     };
 
     if (char.data) {
@@ -9456,6 +9574,8 @@ async function hydrateCharacterFromHost(char) {
         for (const field of ['chat', 'date_last_chat', 'chat_size', 'data_size']) {
             if (full[field] !== undefined) char[field] = full[field];
         }
+
+        updateLastChatKey(char);
 
         // Refresh now the heavy text is present (a save may have changed it).
         char._tokenEstimate = computeTokenEstimate(char);
@@ -9692,11 +9812,6 @@ function processAndRender(data, prepared = false) {
     // ST lazy loading: skip gallery sync here - gallery_ids are stripped.
     // recoverShallowExtensions() re-runs sync+audit after patching extensions.
     if (isSTShallow) return;
-
-    // Prune stale playlist entries for characters that no longer exist
-    if (typeof window.playlistsPruneDeleted === 'function') {
-        window.playlistsPruneDeleted();
-    }
 
     // Audit only checks for missing gallery_ids; folder mapping is computed live by the Proxy in index.js.
     runGallerySyncAudit();
@@ -10181,11 +10296,8 @@ function renderGrid(chars) {
     activeCards.clear();
     lastRenderedStartIndex = -1;
     lastRenderedEndIndex = -1;
-    cachedCardHeight = 0;
-    cachedGridWidth = 0;
     cachedClientHeight = 0;
-    cachedGridCols = 0;
-    
+
     // Remove any existing sentinel (not needed with virtual scroll)
     const existingSentinel = document.getElementById('lazyLoadSentinel');
     if (existingSentinel) existingSentinel.remove();
@@ -10237,6 +10349,12 @@ function renderGrid(chars) {
  */
 function updateGridHeight(grid) {
     const gridWidth = grid.clientWidth || 800;
+    if (cachedGridWidth !== gridWidth) {
+        cachedGridWidth = gridWidth;
+        cachedCardWidth = 0;
+        cachedCardHeight = 0;
+        cachedGridCols = 0;
+    }
     const { cols, cardHeight, gap } = getGridMetrics(gridWidth);
     
     const totalRows = Math.ceil(currentCharsList.length / cols);
@@ -10265,7 +10383,7 @@ function getGridMetrics(gridWidth) {
     }
 
     // Measure card height from actual card if available
-    const firstCard = document.querySelector('.char-card');
+    const firstCard = grid?.querySelector('.char-card');
     if (firstCard) {
         cachedCardHeight = firstCard.offsetHeight;
         cachedCardWidth = firstCard.offsetWidth;
@@ -10292,15 +10410,17 @@ function updateVisibleCards(grid, scrollContainer, force = false) {
     // These are invalidated on resize and on force (scroll-end) updates.
     if (force || cachedClientHeight === 0) {
         cachedClientHeight = scrollContainer.clientHeight;
-        cachedGridWidth = grid.clientWidth || 800;
-        cachedGridCols = 0; // Re-read column count from CSS
+        const width = grid.clientWidth || 800;
+        if (width !== cachedGridWidth || force) {
+            cachedGridWidth = width;
+            cachedGridCols = 0;
+        }
     }
     const clientHeight = cachedClientHeight;
     const gridWidth = cachedGridWidth;
     
     const { cols, cardHeight, gap } = getGridMetrics(gridWidth);
     
-    const _isMobileMetrics = isMobileMode();
     const RENDER_BUFFER_PX = clientHeight * 2.5;
     const PRELOAD_BUFFER_PX = clientHeight * 6;
     
@@ -10331,41 +10451,18 @@ function updateVisibleCards(grid, scrollContainer, force = false) {
         }
     }
     
-    // Create missing cards and track which indices are new (already ascending order).
-    // Mobile: batch via innerHTML so 50+ cards in one fast-flick rAF fit in the frame budget (~10-20ms vs ~50-150ms with per-card createElement). Desktop keeps the existing per-card path.
     const newCardIndices = [];
-    if (_isMobileMetrics) {
-        const toCreate = [];
-        for (let i = startIndex; i < endIndex; i++) {
-            if (!activeCards.has(i)) {
-                const char = currentCharsList[i];
-                if (char) {
-                    toCreate.push({ char, index: i });
-                    newCardIndices.push(i);
-                    cardsChanged = true;
-                }
-            }
-        }
-        if (toCreate.length > 0) {
-            const cards = createCardsBatchHTML(toCreate);
-            for (let j = 0; j < toCreate.length; j++) {
-                activeCards.set(toCreate[j].index, cards[j]);
-            }
-        }
-    } else {
-        for (let i = startIndex; i < endIndex; i++) {
-            if (!activeCards.has(i)) {
-                const char = currentCharsList[i];
-                if (char) {
-                    const card = createCharacterCard(char);
-                    card.dataset.virtualIndex = i;
-                    activeCards.set(i, card);
-                    newCardIndices.push(i);
-                    cardsChanged = true;
-                }
-            }
+    const toCreate = [];
+    for (let i = startIndex; i < endIndex; i++) {
+        const char = currentCharsList[i];
+        if (!activeCards.has(i) && char) {
+            toCreate.push({ char, index: i });
+            newCardIndices.push(i);
         }
     }
+    const cards = createCardsBatchHTML(toCreate);
+    for (let i = 0; i < toCreate.length; i++) activeCards.set(toCreate[i].index, cards[i]);
+    cardsChanged ||= cards.length > 0;
     
     // Surgical DOM update: only touch changed cards instead of clearing + rebuilding.
     // Normal scrolling removes cards from one edge and adds at the other, so a simple
@@ -10572,6 +10669,7 @@ function setupCharacterGridDelegates() {
 
     grid.addEventListener('load', (e) => {
         if (e.target.classList.contains('card-image')) {
+            _seenAvatarUrls.add(e.target.getAttribute('src'));
             e.target.closest('.char-card')?.classList.add('loaded');
         }
     }, true);
@@ -10610,14 +10708,11 @@ window.addEventListener('resize', () => {
     });
 });
 
-// Mobile innerHTML batch path. 50 cards in one parse runs ~10-20ms vs ~50-150ms for per-card createElement, so a fast-flick rAF stays under frame budget. Tooltip omitted on mobile (no hover anyway, extractPlainText was the expensive part). Output DOM matches createCharacterCard.
-function buildCharacterCardHTML(char, virtualIndex) {
+// Batch construction keeps large viewport changes in a single DOM parse.
+function buildCharacterCardHTML(char, virtualIndex, useThumbs, desktop) {
     const isFav = isCharacterFavorite(char);
     const name = getCharacterName(char);
-    // buildCharacterCardHTML is only invoked from the mobile branch of updateVisibleCards, so the master toggle alone is enough here.
-    const imgPath = getSetting('useGridThumbnails') === true
-        ? getCharacterAvatarThumbUrl(char.avatar)
-        : getCharacterAvatarUrl(char.avatar);
+    const imgPath = useThumbs ? getCharacterAvatarThumbUrl(char.avatar) : getCharacterAvatarUrl(char.avatar);
     const tagsAll = getTags(char);
     const tags = tagsAll.length > 3 ? tagsAll.slice(0, 3) : tagsAll;
 
@@ -10630,7 +10725,16 @@ function buildCharacterCardHTML(char, virtualIndex) {
     if (initiallyLoaded) classes.push('loaded');
     if (isSelected) classes.push('selected');
 
-    const parts = ['<div class="', classes.join(' '), '" data-avatar="', escapeHtml(char.avatar), '" data-virtual-index="', virtualIndex, '" tabindex="0" role="button" aria-label="', escapeHtml(name), '">'];
+    const notes = desktop && (char.data?.creator_notes || char.creator_notes || '');
+    const key = 'plainText:' + char.avatar;
+    let tooltip = notes ? getCached(key) : '';
+    if (tooltip === undefined) {
+        tooltip = extractPlainText(notes, 200);
+        setCached(key, tooltip);
+    }
+    const parts = ['<div class="', classes.join(' '), '" data-avatar="', escapeHtml(char.avatar), '" data-virtual-index="', virtualIndex, '" tabindex="0" role="button" aria-label="', escapeHtml(name), '"'];
+    if (tooltip) parts.push(' title="', escapeHtml(tooltip), '"');
+    parts.push('>');
     if (isFav) parts.push('<div class="favorite-indicator"><i class="fa-solid fa-star"></i></div>');
     if (playlists.length > 0) {
         const firstIcon = playlists.length === 1 && playlists[0].icon ? playlists[0].icon : 'fa-solid fa-list';
@@ -10648,7 +10752,9 @@ function buildCharacterCardHTML(char, virtualIndex) {
 
 function createCardsBatchHTML(charsWithIndices) {
     if (charsWithIndices.length === 0) return [];
-    const html = charsWithIndices.map(({ char, index }) => buildCharacterCardHTML(char, index)).join('');
+    const useThumbs = gridUsesThumbnails();
+    const desktop = !isMobileMode();
+    const html = charsWithIndices.map(({ char, index }) => buildCharacterCardHTML(char, index, useThumbs, desktop)).join('');
     const tmp = document.createElement('div');
     tmp.innerHTML = html;
     const cards = Array.from(tmp.children);
@@ -10662,128 +10768,6 @@ function createCardsBatchHTML(charsWithIndices) {
         }
     }
     return cards;
-}
-
-/**
- * Create a single character card element
- */
-function createCharacterCard(char) {
-    const card = document.createElement('div');
-    card.className = 'char-card';
-    
-    const isFavorite = isCharacterFavorite(char);
-    if (isFavorite) {
-        card.classList.add('is-favorite');
-    }
-    
-    const name = getCharacterName(char);
-    card.tabIndex = 0;
-    card.setAttribute('role', 'button');
-    card.setAttribute('aria-label', name);
-    // createCharacterCard is desktop-only; thumbs require both master AND the explicit desktop opt-in.
-    const imgPath = (getSetting('useGridThumbnails') === true && getSetting('gridThumbnailsDesktop') === true)
-        ? getCharacterAvatarThumbUrl(char.avatar)
-        : getCharacterAvatarUrl(char.avatar);
-    const tags = getTags(char);
-    
-    // Use creator_notes as hover tooltip - extract plain text only
-    // For online imports, this contains the public character description (often with HTML/CSS)
-    const creatorNotes = char.data?.creator_notes || char.creator_notes || '';
-    const cacheKey = 'plainText:' + char.avatar;
-    let tooltipText = getCached(cacheKey);
-    if (tooltipText === undefined) {
-        tooltipText = extractPlainText(creatorNotes, 200);
-        setCached(cacheKey, tooltipText);
-    }
-    if (tooltipText) {
-        card.title = tooltipText;
-    }
-    
-    // Build card DOM directly instead of innerHTML - avoids HTML parser overhead
-    // and escapeHtml regex chains. textContent auto-escapes safely.
-    
-    // Favorite indicator
-    if (isFavorite) {
-        const favDiv = document.createElement('div');
-        favDiv.className = 'favorite-indicator';
-        const favIcon = document.createElement('i');
-        favIcon.className = 'fa-solid fa-star';
-        favDiv.appendChild(favIcon);
-        card.appendChild(favDiv);
-    }
-
-    // Playlist indicator
-    if (window.playlistsIsCharInAny?.(char.avatar)) {
-        const pls = window.playlistsGetForChar?.(char.avatar) || [];
-        const plDiv = document.createElement('div');
-        plDiv.className = 'playlist-indicator';
-        plDiv.title = pls.map(p => p.name).join(', ');
-        const plIcon = document.createElement('i');
-        const firstIcon = pls.length === 1 && pls[0].icon ? pls[0].icon : 'fa-solid fa-list';
-        plIcon.className = firstIcon;
-        plDiv.appendChild(plIcon);
-        card.appendChild(plDiv);
-    }
-
-    // always in dom, body.multi-select-mode reveals; real div not pseudo so themers can target it like .favorite-indicator
-    const checkbox = document.createElement('div');
-    checkbox.className = 'char-card-checkbox';
-    checkbox.setAttribute('aria-hidden', 'true');
-    const checkIcon = document.createElement('i');
-    checkIcon.className = 'fa-solid fa-check';
-    checkbox.appendChild(checkIcon);
-    card.appendChild(checkbox);
-    
-    // Avatar image
-    const img = document.createElement('img');
-    img.className = 'card-image';
-    img.decoding = 'async';
-    img.src = imgPath;
-    // Mobile sometimes reports img.complete=false right after src= even on cached avatars, so the Set lets rerenders skip the fade anyway
-    const looksCached = _seenAvatarUrls.has(imgPath) || (img.complete && img.naturalWidth > 0);
-    if (looksCached) {
-        _seenAvatarUrls.add(imgPath);
-        card.classList.add('loaded');
-    } else {
-        img.addEventListener('load', () => {
-            _seenAvatarUrls.add(imgPath);
-            card.classList.add('loaded');
-        }, { once: true });
-    }
-    card.appendChild(img);
-    
-    // Overlay
-    const overlay = document.createElement('div');
-    overlay.className = 'card-overlay';
-    
-    const nameDiv = document.createElement('div');
-    nameDiv.className = 'card-name';
-    nameDiv.textContent = name; // textContent auto-escapes
-    overlay.appendChild(nameDiv);
-    
-    const tagsDiv = document.createElement('div');
-    tagsDiv.className = 'card-tags';
-    const tagSlice = tags.length > 3 ? tags.slice(0, 3) : tags;
-    for (let i = 0; i < tagSlice.length; i++) {
-        const tagSpan = document.createElement('span');
-        tagSpan.className = 'card-tag';
-        tagSpan.textContent = tagSlice[i]; // auto-escaped
-        tagsDiv.appendChild(tagSpan);
-    }
-    overlay.appendChild(tagsDiv);
-    card.appendChild(overlay);
-    
-    // Store avatar for multi-select lookup
-    card.dataset.avatar = char.avatar;
-
-    if (window.MultiSelect?.isSelected?.(char.avatar)) {
-        card.classList.add('selected');
-    }
-    
-    // Context menu is handled via event delegation in module-loader.js
-    // No per-card attachment needed
-    
-    return card;
 }
 
 function refreshPlaylistBadges() {
@@ -12712,6 +12696,9 @@ function populateInfoTab(char) {
     const dateCreated = createDateRaw ? new Date(createDateRaw) : null;
     const dateModified = char.date_added ? new Date(Number(char.date_added)) : null;
     const dateLastChat = char.date_last_chat ? new Date(Number(char.date_last_chat)) : null;
+    const chatStatus = char.date_last_chat === 0
+        ? (globalThis.clTranslateMarkup?.('ui.catalog-chat-never', []) ?? 'Never')
+        : (globalThis.clTranslateMarkup?.('ui.catalog-chat-unknown', []) ?? 'Unknown');
     
     html += `<div class="info-section">
         <div data-cl-i18n-text="ui.dates-4780474a" class="info-section-title"><i class="fa-solid fa-calendar"></i> Dates</div>
@@ -12725,7 +12712,7 @@ function populateInfoTab(char) {
         </div>
         <div class="info-row">
             <span data-cl-i18n-text="ui.last-chat-e2ee6146" class="info-label">Last Chat</span>
-            <span class="info-value">${dateLastChat && !isNaN(dateLastChat.getTime()) ? formatDateTime(dateLastChat.getTime()) : (globalThis.clTranslateMarkup?.("ui.not-available-69f7ad20", []) ?? '(not available)')}</span>
+            <span class="info-value">${dateLastChat && !isNaN(dateLastChat.getTime()) ? formatDateTime(dateLastChat.getTime()) : chatStatus}</span>
         </div>
     </div>`;
     
@@ -13442,6 +13429,18 @@ function openRelatedCharacter(avatar) {
 
 // ==================== DELETE CHARACTER ====================
 
+async function verifyCatalogMutation(char, gallery = false) {
+    if (!char._libraryProjection) return true;
+    const indexed = await loadCharacterIndex();
+    const current = allCharacters.find(candidate => candidate.avatar === char.avatar);
+    if (indexed !== true || libraryCatalogState === 'recovering' || !current || current.stale) return false;
+    if (!gallery) return true;
+    return ['current', 'memory'].includes(libraryCatalogState)
+        && getGalleryFolderName(current) === getGalleryFolderName(char)
+        && !allCharacters.some(candidate => candidate.avatar !== char.avatar &&
+            getCharacterGalleryId(candidate) === getCharacterGalleryId(char));
+}
+
 async function showDeleteConfirmation(char) {
     const charName = getCharacterName(char);
     const avatar = char.avatar || '';
@@ -13590,6 +13589,14 @@ async function showDeleteConfirmation(char) {
         confirmBtn.disabled = true;
         confirmBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.deleting-ad423c27", []) ?? "Deleting...") + "");
         
+        // A catalog subset is insufficient evidence of exclusive ownership of media.
+        if (!await verifyCatalogMutation(char, canDeleteGallery && galleryAction === 'delete')) {
+            confirmBtn.disabled = false;
+            confirmBtn.textContent = globalThis.clTranslateUi?.('ui.delete') ?? 'Delete';
+            showToast(globalThis.clTranslateUi?.('ui.catalog-recovering') ?? 'Library needs to be checked again', 'error');
+            return;
+        }
+
         // Delete gallery files if requested (only possible for unique galleries)
         if (canDeleteGallery && galleryAction === 'delete') {
             confirmBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + (globalThis.clTranslateMarkup?.("ui.deleting-gallery-a29c16cb", []) ?? "Deleting gallery...") + "");
@@ -16914,7 +16921,8 @@ function evalDateOp(timestamp, op, rawVal) {
 }
 
 function evalLastChatOp(c, op, rawVal) {
-    if (op === 'never') return !c._dateLastChat;
+    if (c._dateLastChat == null) return false;
+    if (op === 'never') return c._dateLastChat === 0;
     if (!c._dateLastChat) return false;
     return evalDateOp(c._dateLastChat, op, rawVal);
 }
@@ -16971,6 +16979,7 @@ function evaluateChatAdvFilterRule(chat, rule) {
         }
         case 'isActive': {
             const chatName = (chat.file_name || '').replace('.jsonl', '');
+            if (chat.character?._libraryProjection && typeof chat.character.chat !== 'string') return false;
             const isActive = chat.character?.chat === chatName;
             return op === 'is_true' ? isActive : !isActive;
         }
@@ -17260,7 +17269,7 @@ function performSearch() {
         return matchesSearch;
     });
     
-    const sorted = [...filtered].sort(makeCharSortComparator());
+    const sorted = filtered.sort(makeCharSortComparator());
     
     // Keep currentCharacters in sync with sorted/filtered result
     // This ensures the sort change handler (and any other consumer) works with 
@@ -28242,6 +28251,14 @@ async function deleteDuplicateChar(avatar) {
         
         const imageAction = deleteModal.querySelector('input[name="imageAction"]:checked')?.value || 'keep';
         
+        const mediaChange = hasUniqueGallery && imageAction !== 'keep';
+        if (!await verifyCatalogMutation(char, mediaChange)) {
+            confirmBtn.disabled = false;
+            updateButtonText();
+            showToast(globalThis.clTranslateUi?.('ui.catalog-recovering') ?? 'Library needs to be checked again', 'error');
+            return;
+        }
+
         // Handle images based on selected action (only possible for unique galleries)
         if (hasUniqueGallery && imageAction === 'transfer') {
             // Transfer images to selected target

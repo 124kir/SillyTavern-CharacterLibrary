@@ -15,6 +15,7 @@ if ($StRoot) {
 [pscustomobject]@{
     BuildCommit = $package.BuildCommit
     SourceCommit = $package.Metadata.sourceCommit
+    SourceTree = if ($package.Metadata.PSObject.Properties['sourceTree']) { $package.Metadata.sourceTree }
     Extension = $package.ExtensionVersion
     Helper = $package.HelperVersion
     InstalledFilesVerified = [bool]$StRoot

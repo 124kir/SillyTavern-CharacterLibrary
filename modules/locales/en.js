@@ -1,4 +1,12 @@
 export default {
+    "ui.catalog-chat-never": "Never",
+    "ui.catalog-chat-unknown": "Unknown",
+    "ui.catalog-checking": "Checking the library…",
+    "ui.catalog-current": "Library up to date",
+    "ui.catalog-partial": "Some library entries are unavailable or could not be verified",
+    "ui.catalog-stale": "Showing previously verified data. Some entries are unavailable",
+    "ui.catalog-memory": "Library up to date. Cache is in memory only",
+    "ui.catalog-recovering": "Library needs to be checked again",
     "smart.content.title": "Checking card content",
     "smart.content.progress": "Checking local cards: {done} / {total}",
     "smart.content.unavailable": "The catalog has not provided enough card text to compare.",

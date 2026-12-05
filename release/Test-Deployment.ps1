@@ -44,6 +44,13 @@ Expand-Archive -LiteralPath $LocalizationZip -DestinationPath $localizationBundl
 $localizationPair = & (Join-Path $localizationBundle 'Verify.ps1')
 Assert-Test ($localizationPair.Extension -eq [version]'7.10.0' -and $localizationPair.Helper -eq [version]'1.12.8') 'Wrong 7.10.0 pair'
 
+$performanceZip = Join-Path $PSScriptRoot 'out/CharacterLibrary-7.11.1.zip'
+Assert-Test ((Get-FileHash -LiteralPath $performanceZip -Algorithm SHA256).Hash -ieq '43558afddede0f47642b041a8e24ff7bc039dc9a37ebb576801e177eed86c553') 'Unexpected 7.11.1 ZIP'
+$performanceBundle = Join-Path $evidence 'performance-package'
+Expand-Archive -LiteralPath $performanceZip -DestinationPath $performanceBundle
+$performancePair = & (Join-Path $performanceBundle 'Verify.ps1')
+Assert-Test ($performancePair.Extension -eq [version]'7.11.1' -and $performancePair.Helper -eq [version]'1.12.9') 'Wrong 7.11.1 pair'
+
 function New-Fixture([string]$Name, [string]$Baseline) {
     $root = Join-Path $evidence $Name
     $extension = Join-Path $root 'synthetic-data/test-user/extensions/CharacterLibrary'
@@ -69,6 +76,9 @@ function New-Fixture([string]$Name, [string]$Baseline) {
         if ($Baseline -eq '7.9.1-RC2') {
             Copy-Item -LiteralPath (Join-Path $previousBundle 'payload/extension') -Destination $extension -Recurse
             Copy-Item -LiteralPath (Join-Path $previousBundle 'payload/helper') -Destination $helper -Recurse
+        } elseif ($Baseline -eq '7.11.1') {
+            Copy-Item -LiteralPath (Join-Path $performanceBundle 'payload/extension') -Destination $extension -Recurse
+            Copy-Item -LiteralPath (Join-Path $performanceBundle 'payload/helper') -Destination $helper -Recurse
         } elseif ($Baseline -eq '7.10.0') {
             Copy-Item -LiteralPath (Join-Path $localizationBundle 'payload/extension') -Destination $extension -Recurse
             Copy-Item -LiteralPath (Join-Path $localizationBundle 'payload/helper') -Destination $helper -Recurse
@@ -108,7 +118,7 @@ $update = Join-Path $bundle 'Update.ps1'
 $rollback = Join-Path $bundle 'Rollback.ps1'
 $verify = Join-Path $bundle 'Verify.ps1'
 $pair = & $verify
-Assert-Test ($pair.Extension -eq [version]'7.11.1' -and $pair.Helper -eq [version]'1.12.9') 'Wrong pair'
+Assert-Test ($pair.Extension -eq [version]'7.11.2' -and $pair.Helper -eq [version]'1.12.10') 'Wrong pair'
 $clean = New-Fixture 'clean'
 $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
 $listener.Start()
@@ -130,7 +140,7 @@ Assert-Test (!(Test-Path -LiteralPath $clean.Extension) -and !(Test-Path -Litera
 Assert-Sentinels $clean
 Write-Output 'PASS clean install, stop check, port guard, lock, preview, installed SHA-256 and clean rollback'
 
-foreach ($baseline in @('0be748d','51d3a95','7.9.1-RC2','7.10.0')) {
+foreach ($baseline in @('0be748d','51d3a95','7.9.1-RC2','7.10.0','7.11.1')) {
     $fixture = New-Fixture "update-$baseline" $baseline
     $oldExtension = Get-TestTree $fixture.Extension
     $oldHelper = Get-TestTree $fixture.Helper

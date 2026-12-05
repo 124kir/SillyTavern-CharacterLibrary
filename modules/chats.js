@@ -552,6 +552,25 @@ function findChatByElement(el) {
 // LOADING & FETCHING
 // ========================================
 
+async function refreshCurrentChatNames(chats, signal) {
+    const chars = new Map(chats.filter(chat => chat.character?._libraryProjection)
+        .map(chat => [chat.charAvatar, chat.character]));
+    const avatars = [...chars.keys()];
+    for (let offset = 0; offset < avatars.length; offset += 100) {
+        const batch = avatars.slice(offset, offset + 100);
+        try {
+            const response = await CoreAPI.apiRequest('/plugins/cl-helper/library-active-chats', 'POST', { avatars: batch }, { signal });
+            if (!response.ok || signal?.aborted) return;
+            const names = await response.json();
+            if (signal?.aborted) return;
+            for (const avatar of batch) {
+                // In-memory only. saveChatCache has a separate allowlist for the existing Chats view.
+                chars.get(avatar).chat = Object.hasOwn(names, avatar) ? names[avatar] : undefined;
+            }
+        } catch { return; }
+    }
+}
+
 async function loadAllChats(forceRefresh = false) {
     const chatsGrid = document.getElementById('chatsGrid');
     const allCharacters = CoreAPI.getAllCharacters();
@@ -589,7 +608,8 @@ async function loadAllChats(forceRefresh = false) {
             };
         }).filter(Boolean);
 
-        // Render immediately from cache
+        // Render cached chat rows after resolving their current flags in one bounded request.
+        await refreshCurrentChatNames(allChats);
         renderChats();
 
         // If cache is old, do background refresh
@@ -764,6 +784,8 @@ async function fetchFreshChats(isBackground = false) {
             return;
         }
 
+        await refreshCurrentChatNames(newChats, signal);
+        if (signal.aborted) return;
         allChats = newChats;
         renderChats();
         saveChatCache(allChats);

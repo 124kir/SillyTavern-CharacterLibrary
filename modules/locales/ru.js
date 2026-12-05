@@ -1,4 +1,12 @@
 export default {
+    "ui.catalog-chat-never": "Никогда",
+    "ui.catalog-chat-unknown": "Неизвестно",
+    "ui.catalog-checking": "Сверка библиотеки…",
+    "ui.catalog-current": "Каталог актуален",
+    "ui.catalog-partial": "Некоторые записи недоступны или не подтверждены",
+    "ui.catalog-stale": "Показаны ранее подтверждённые данные. Некоторые записи недоступны",
+    "ui.catalog-memory": "Каталог актуален. Кэш работает только в памяти",
+    "ui.catalog-recovering": "Каталог требует повторной сверки",
     "smart.content.title": "Проверка содержимого карточек",
     "smart.content.progress": "Проверено локальных карточек: {done} / {total}",
     "smart.content.unavailable": "Каталог не предоставил достаточно текста карточки для сравнения.",

@@ -1,8 +1,8 @@
-# Character Library 7.11.1
+# Character Library 7.11.2 — Performance & Reliability Fix
 
 ## English
 
-The library opens from a compact profile-scoped catalog in cl-helper 1.12.9. The helper keeps a recoverable file cache and reprocesses changed PNGs. The character editor and full card reader use SillyTavern's existing paths. Opening a card loads its details on demand. The library uses the previous list when the catalog endpoint is unavailable.
+The compact profile catalog in cl-helper 1.12.10 retains verified entries when a file is temporarily unreadable. Chat activity is derived from profile-local metadata in memory. Catalog state is visible while checking or recovering. The helper keeps a recoverable file cache and reprocesses changed PNGs. The character editor and full card reader use SillyTavern's existing paths. Opening a card loads its details on demand. The library uses the previous list when the catalog endpoint is unavailable.
 
 Avatar and gallery requests share concurrent thumbnail work. Populate runs as a bounded profile-scoped job with cancellation.
 

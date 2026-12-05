@@ -7,7 +7,7 @@
     <meta name="referrer" content="no-referrer">
     <meta name="character-library" content="1"><!-- marker for the optional JanitorAI bridge userscript -->
     <title data-cl-i18n="app.title">SillyTavern Character Library</title>
-    <link rel="stylesheet" href="library.css?v=111">
+    <link rel="stylesheet" href="library.css?v=112">
     <link rel="stylesheet" href="library-mobile.css?v=38">
     <link rel="stylesheet" href="../modules/providers/smart-import.css">
     <!-- Noto Sans from SillyTavern's bundled webfonts -->
@@ -327,6 +327,7 @@
 
         <!-- Main Grid Area -->
         <main class="gallery-content">
+            <div id="clCatalogStatus" class="library-catalog-status" role="status" hidden></div>
             <div id="loading" class="loading-spinner">
                 <div class="loading-icon">
                     <i class="fa-solid fa-layer-group"></i>
@@ -3628,8 +3629,8 @@ https://jannyai.com/characters/uuid_slug
     <div id="toastContainer" class="toast-container"></div>
 
     <!-- Scripts -->
-    <script src="library.js?v=206"></script>
-    <script type="module" src="../modules/module-loader.js?v=56"></script>
+    <script src="library.js?v=207"></script>
+    <script type="module" src="../modules/module-loader.js?v=57"></script>
     <script src="library-mobile.js?v=28"></script>
 </body>
 </html>

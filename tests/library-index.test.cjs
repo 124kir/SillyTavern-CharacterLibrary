@@ -9,10 +9,31 @@ const { join, resolve } = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { createHash } = require('node:crypto');
 
+const { registerHooks } = require('node:module');
+const nativeOpen = require('node:fs/promises').open;
+let blockedOpen;
+globalThis.libraryTestOpen = (filename, ...args) => {
+    if (blockedOpen && filename.endsWith(blockedOpen.suffix)) {
+        const { code } = blockedOpen;
+        blockedOpen = null;
+        throw Object.assign(new Error('Synthetic transient read failure'), { code });
+    }
+    return nativeOpen(filename, ...args);
+};
+const wrappedFs = 'data:text/javascript,' + encodeURIComponent(
+    "export * from 'node:fs/promises'; export const open = (...args) => globalThis.libraryTestOpen(...args);"
+);
+registerHooks({ resolve(specifier, context, next) {
+    if (specifier === 'node:fs/promises' && context.parentURL?.endsWith('/extras/cl-helper/index.js')) {
+        return { url: wrappedFs, shortCircuit: true };
+    }
+    return next(specifier, context);
+} });
+
 const routes = new Map();
 const root = fs.mkdtempSync(join(tmpdir(), 'cl-index-acceptance-'));
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPQTFoLAAHwATlNFrC4AAAAAElFTkSuQmCC', 'base64');
-const cacheFile = 'cl-library-index-v1.json';
+const cacheFile = 'cl-library-index-v2.json';
 const current = 'get /library-index';
 let writePng;
 
@@ -20,9 +41,11 @@ function profile(name) {
     const home = join(root, name);
     const characters = join(home, 'characters');
     const userImages = join(home, 'user', 'images');
+    const chats = join(home, 'chats');
+    fs.mkdirSync(chats, { recursive: true });
     fs.mkdirSync(characters, { recursive: true });
     fs.mkdirSync(userImages, { recursive: true });
-    return { root: home, characters, userImages };
+    return { root: home, characters, userImages, chats };
 }
 
 before(async () => {
@@ -115,9 +138,12 @@ test('reuses unchanged PNGs and emits deltas for edit, rename, delete and import
     const options = { query: { since: first.body.revision } };
     const [left, right] = await Promise.all([request(current, p, options), request(current, p, options)]);
     assert.deepEqual(left.body, right.body);
-    assert.deepEqual(left.body.removed, ['b.png', 'c.png']);
+    assert.deepEqual(left.body.removed, []);
+    assert.equal(left.body.missing, 2);
     assert.deepEqual(left.body.upserts.map(row => [row.avatar, row.name]),
-        [['a.png', 'After!'], ['d.png', 'Rename'], ['e.png', 'Import']]);
+        [['a.png', 'After!'], ['d.png', 'Rename'], ['e.png', 'Import'], ['b.png', 'Rename'], ['c.png', 'Delete']]);
+    const confirmed = await request(current, p, { query: { since: left.body.revision } });
+    assert.deepEqual(confirmed.body.removed, ['b.png', 'c.png']);
     assert.equal(left.body.parsed, 3);
     assert.equal(left.headers['Cache-Control'], 'private, no-store');
     assert.deepEqual(fs.readFileSync(editedPath), edited);
@@ -143,7 +169,7 @@ test('rejects unauthorized and redirected paths and excludes broken cards', asyn
     const left = await request(current, a);
     const right = await request(current, b);
     assert.deepEqual(left.body.rows.map(row => row.name), ['From A']);
-    assert.equal(left.body.rejected, 1);
+    assert.equal(left.body.rejected, 2);
     assert.deepEqual(right.body.rows.map(row => row.name), ['From B']);
     assert.notEqual(left.body.revision, right.body.revision);
     assert.equal((await request(current, b, { query: { since: left.body.revision } })).body.rows[0].name, 'From B');
@@ -203,5 +229,72 @@ test('deduplicates concurrent avatar requests and keeps Populate progress within
         if (!body.running) { assert(body.processed < body.total); break; }
         if (Date.now() > deadline) assert.fail('Populate did not cancel');
         await new Promise(resolve => setTimeout(resolve, 20));
+    }
+});
+
+test('retains the verified row through a damaged replacement and restores it without removal', async () => {
+    const p = profile('retain-verified');
+    save(p, 'avatar.png', card('Verified'));
+    const first = await request(current, p);
+    const target = join(p.characters, 'avatar.png');
+    fs.writeFileSync(target, 'Incomplete synthetic PNG');
+    const damaged = await request(current, p, { query: { since: first.body.revision } });
+    assert.equal(damaged.body.rejected, 1);
+    assert.deepEqual(damaged.body.removed, []);
+    assert.deepEqual(damaged.body.upserts.map(row => [row.name, row.stale, row.catalogState]), [['Verified', true, 'damaged']]);
+    assert.deepEqual((await request(current, p)).body.rows, damaged.body.upserts);
+    const bytes = save(p, 'avatar.png', card('Restored'));
+    const restored = await request(current, p, { query: { since: damaged.body.revision } });
+    assert.equal(restored.body.upserts[0].name, 'Restored');
+    assert.equal(restored.body.rejected, 0);
+    assert.deepEqual(restored.body.removed, []);
+    assert.deepEqual(fs.readFileSync(target), bytes);
+});
+
+test('updates activity independently of PNG and never persists chat names or metadata', async () => {
+    const p = profile('chat-projection');
+    const chat = 'Synthetic chat identity';
+    const original = { ...card('Thread fixture'), chat };
+    const bytes = save(p, 'avatar.png', original);
+    const untouched = await request(current, p);
+    assert.equal(untouched.body.chatDates['avatar.png'], undefined);
+    const thread = join(p.chats, 'avatar');
+    fs.mkdirSync(thread);
+    const file = join(thread, chat + '.jsonl');
+    const changedAt = new Date('2025-01-02T03:04:05Z');
+    fs.writeFileSync(file, 'SYNTHETIC_CONTENT');
+    fs.utimesSync(file, changedAt, changedAt);
+    const update = await request(current, p, { query: { since: untouched.body.revision } });
+    assert.equal(update.body.unchanged, true);
+    assert.equal(update.body.chatDates['avatar.png'], changedAt.getTime());
+    const renamed = join(thread, 'Synthetic renamed.jsonl');
+    fs.renameSync(file, renamed);
+    assert.equal((await request(current, p)).body.chatDates['avatar.png'], changedAt.getTime());
+    const continuedAt = new Date('2025-01-03T03:04:05Z');
+    fs.utimesSync(renamed, continuedAt, continuedAt);
+    assert.equal((await request(current, p)).body.chatDates['avatar.png'], continuedAt.getTime());
+    fs.unlinkSync(renamed);
+    assert.equal((await request(current, p)).body.chatDates['avatar.png'], undefined);
+    const cache = fs.readFileSync(join(p.root, cacheFile), 'utf8');
+    assert(!cache.includes(chat) && !cache.includes('SYNTHETIC_CONTENT') && !cache.includes('chatDates'));
+    assert.deepEqual(fs.readFileSync(join(p.characters, 'avatar.png')), bytes);
+});
+
+test('temporary read errors neither remove an existing row nor silently drop a new row', async () => {
+    const p = profile('fault-read');
+    save(p, 'existing.png', card('Before'));
+    let result = await request(current, p);
+    for (const [avatar, code, stale] of [['existing.png', 'EBUSY', 1], ['new.png', 'EACCES', 0]]) {
+        const bytes = save(p, avatar, card(code));
+        blockedOpen = { suffix: join('fault-read', 'characters', avatar), code };
+        const failed = await request(current, p, { query: { since: result.body.revision } });
+        assert.equal(blockedOpen, null);
+        assert.equal(failed.body.unavailable, 1);
+        assert.equal(failed.body.stale, stale);
+        assert.deepEqual(failed.body.removed, []);
+        assert.deepEqual(fs.readFileSync(join(p.characters, avatar)), bytes);
+        result = await request(current, p, { query: { since: failed.body.revision } });
+        assert.equal(result.body.rejected, 0);
+        assert.equal(result.body.upserts[0].name, code);
     }
 });

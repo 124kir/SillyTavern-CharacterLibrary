@@ -121,10 +121,15 @@ function Read-ClPackage {
     $helperVersion = Get-ClVersion $helperSource 'Helper'
     $metadata = Read-ClJson (Join-Path $root 'release.json')
     $buildCommit = (Get-Content -LiteralPath (Join-Path $root 'BUILD-COMMIT') -Raw -Encoding ASCII).Trim()
-    if ($buildCommit -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid package Git commit' }
+    if ($buildCommit -cnotmatch '^[0-9a-f]{40}$' -or $metadata.sourceCommit -cne $buildCommit) {
+        throw 'Invalid or inconsistent package Git base commit'
+    }
+    if ($metadata.PSObject.Properties['sourceTree'] -and $metadata.sourceTree -cnotmatch '^[0-9a-f]{40}$') {
+        throw 'Invalid candidate source tree'
+    }
     if ($metadata.sourceCommit -cnotmatch '^[0-9a-f]{40}$' -or $metadata.hostVersion -cne '1.19.1' -or
         $extensionVersion -ne [version]$metadata.extensionVersion -or $helperVersion -ne [version]$metadata.helperVersion -or
-        $extensionVersion -ne [version]'7.11.1' -or $helperVersion -ne [version]'1.12.9' -or
+        $extensionVersion -ne [version]'7.11.2' -or $helperVersion -ne [version]'1.12.10' -or
         (Read-ClJson (Join-Path $helperSource 'package.json')).engines.node -cne ('>=' + $metadata.minimumNode)) {
         throw 'Unsupported or inconsistent component versions'
     }

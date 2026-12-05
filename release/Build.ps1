@@ -2,6 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{40}$')][string]$Commit,
+    [ValidatePattern('^[0-9a-f]{40}$')][string]$Tree,
     [Parameter(Mandatory)][string]$Destination
 )
 
@@ -29,9 +30,15 @@ $objectType = & git -C $repository cat-file -t $Commit
 if ($LASTEXITCODE -ne 0 -or $objectType -cne 'commit') {
     throw 'Build input must identify a Git commit'
 }
-$tree = @(& git -C $repository ls-tree -r $Commit -- @paths)
-if ($LASTEXITCODE -ne 0 -or !$tree.Count) { throw 'Cannot read the requested commit tree' }
-foreach ($entry in $tree) {
+$sourceObject = $Commit
+if ($Tree) {
+    $treeType = & git -C $repository cat-file -t $Tree
+    if ($LASTEXITCODE -ne 0 -or $treeType -cne 'tree') { throw 'Tree must identify an exact candidate Git tree' }
+    $sourceObject = $Tree
+}
+$treeEntries = @(& git -C $repository ls-tree -r $sourceObject -- @paths)
+if ($LASTEXITCODE -ne 0 -or !$treeEntries.Count) { throw 'Cannot read the requested commit tree' }
+foreach ($entry in $treeEntries) {
     if ($entry -cnotmatch '^(100644|100755) blob [0-9a-f]{40}\t([A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*)$') {
         throw 'The Git tree contains an unexpected entry in the package allowlist'
     }
@@ -47,11 +54,11 @@ try {
     foreach ($directory in @($snapshot, $extension, $helper)) { [void][IO.Directory]::CreateDirectory($directory) }
 
     $gitArchive = Join-Path $stage 'source.tar'
-    & git -C $repository -c core.autocrlf=false -c core.eol=lf archive --format=tar "--output=$gitArchive" $Commit -- @paths
+    & git -C $repository -c core.autocrlf=false -c core.eol=lf archive --format=tar "--output=$gitArchive" $sourceObject -- @paths
     if ($LASTEXITCODE -ne 0) { throw 'git archive failed' }
     & tar.exe -xf $gitArchive -C $snapshot
     if ($LASTEXITCODE -ne 0) { throw 'tar extraction failed' }
-    foreach ($entry in $tree) {
+    foreach ($entry in $treeEntries) {
         $info, $relative = $entry -split '\t', 2
         $expected = ($info -split ' ')[2]
         $actual = & git -C $repository hash-object --no-filters -- (Join-Path $snapshot $relative)
@@ -75,6 +82,7 @@ try {
     $metadataPath = Join-Path $bundle 'release.json'
     $metadata = Get-Content -LiteralPath $metadataPath -Raw -Encoding UTF8 | ConvertFrom-Json
     $metadata | Add-Member -NotePropertyName sourceCommit -NotePropertyValue $Commit
+    if ($Tree) { $metadata | Add-Member -NotePropertyName sourceTree -NotePropertyValue $Tree }
     [IO.File]::WriteAllText($metadataPath, ($metadata | ConvertTo-Json) + [char]10)
     [IO.File]::WriteAllText((Join-Path $bundle 'BUILD-COMMIT'), $Commit + [char]10, [Text.Encoding]::ASCII)
     $files = [string[]]@(Get-ChildItem -LiteralPath $bundle -Force -File -Recurse | ForEach-Object {
@@ -109,7 +117,7 @@ try {
         $line = [Text.Encoding]::UTF8.GetBytes($hash + '  ' + [IO.Path]::GetFileName($destinationPath) + [char]10)
         $checksum.Write($line, 0, $line.Length)
     } finally { $checksum.Dispose() }
-    [pscustomobject]@{ Zip = $destinationPath; SHA256 = $hash; Commit = $Commit; SourceCommit = $Commit }
+    [pscustomobject]@{ Zip = $destinationPath; SHA256 = $hash; Commit = $Commit; SourceCommit = $Commit; SourceTree = $Tree }
 } finally {
     $stageParent = [IO.Path]::GetFullPath([IO.Path]::GetDirectoryName($stage))
     if ($stageParent -eq $parent -and [IO.Path]::GetFileName($stage) -match '^\.cl-package-build-[0-9a-f]{32}$' -and

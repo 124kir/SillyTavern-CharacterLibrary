@@ -4353,15 +4353,75 @@ function cardPngData(bytes, codec) {
 
 
 // The catalog is a disposable projection. Full card reads and all writes stay on ST's API.
-const LIBRARY_INDEX_VERSION = 1;
-const LIBRARY_INDEX_FILE = 'cl-library-index-v1.json';
+const LIBRARY_INDEX_VERSION = 2;
+const LIBRARY_INDEX_FILE = 'cl-library-index-v2.json';
 const catalogAvatarSyntax = /^[^\\/\x00]+\.png$/i;
 const LIBRARY_CACHE_LIMIT = 96 * 1024 * 1024;
 const libraryIndexes = new Map();
 let readStCharacterPng;
+const catalogPngReader = () => readStCharacterPng ??= import(pathToFileURL(join(process.cwd(), 'src/character-card-parser.js')).href);
+
+async function catalogChatDates(directories, entries) {
+    const { profile } = directories;
+    const chats = join(profile, 'chats');
+    try {
+        if (!directories.chats || !_pathEq(await realpath(directories.chats), chats)) return null;
+        const root = await lstat(chats, { bigint: true });
+        if (!root.isDirectory() || !_pathEq(await realpath(chats), join(profile, 'chats'))) return null;
+        const folders = (await readdir(chats, { withFileTypes: true }))
+            .filter(folder => entries.has(folder.name + '.png'));
+        const dates = Object.create(null);
+        for (let offset = 0; offset < folders.length; offset += 8) {
+            await Promise.all(folders.slice(offset, offset + 8).map(async folder => {
+                const avatar = folder.name + '.png';
+                const dir = join(chats, folder.name);
+                try {
+                    const before = await lstat(dir, { bigint: true });
+                    if (!folder.isDirectory() || !before.isDirectory() || !_pathEq(await realpath(dir), dir)) throw new Error('Unsupported chat directory');
+                    let date = 0;
+                    const files = await readdir(dir, { withFileTypes: true });
+                    for (const file of files) {
+                        if (!file.name.endsWith('.jsonl')) continue;
+                        const info = await lstat(join(dir, file.name), { bigint: true });
+                        if (!regularFile(info)) throw new Error('Unsupported chat file');
+                        date = Math.max(date, Number(info.mtimeNs) / 1e6);
+                    }
+                    if (fileStamp(before) !== fileStamp(await lstat(dir, { bigint: true }))) throw new Error('Chat directory changed');
+                    if (date) dates[avatar] = date;
+                } catch { dates[avatar] = null; }
+            }));
+        }
+        return fileStamp(root) === fileStamp(await lstat(chats, { bigint: true })) ? dates : null;
+    } catch { return null; }
+}
+
+async function libraryActiveChats(req, res) {
+    res.set('Cache-Control', 'private, no-store');
+    const directories = await getCharacterProfile(req);
+    if (!directories) return res.sendStatus(403);
+    const avatars = req.body?.avatars;
+    if (!Array.isArray(avatars) || avatars.length > 100 ||
+        !avatars.every(avatar => typeof avatar === 'string' && reviewAvatarSyntax.test(avatar))) {
+        return res.sendStatus(400);
+    }
+    const reader = await catalogPngReader();
+    const result = Object.create(null);
+    const unique = [...new Set(avatars)];
+    for (let offset = 0; offset < unique.length; offset += 8) {
+        await Promise.all(unique.slice(offset, offset + 8).map(async avatar => {
+            try {
+                const filename = join(directories.dir, avatar);
+                const bytes = await readProfileFile(filename, await lstat(filename, { bigint: true }), CARD_LIMIT);
+                const card = JSON.parse(reader.read(bytes));
+                result[avatar] = typeof card.chat === 'string' ? card.chat : '';
+            } catch { /* Missing or changing cards have no confirmed current chat. */ }
+        }));
+    }
+    return res.json(result);
+}
 
 async function getCharacterProfile(req) {
-    const { root, characters } = req.user?.directories || {};
+    const { root, characters, chats } = req.user?.directories || {};
     if (!root || !characters) return null;
     try {
         const [profile, dir, rootInfo, charInfo] = await Promise.all([
@@ -4369,7 +4429,7 @@ async function getCharacterProfile(req) {
         ]);
         if (!rootInfo.isDirectory() || !charInfo.isDirectory() ||
             !_pathEq(dir, join(profile, 'characters'))) return null;
-        return { profile, dir };
+        return { profile, dir, chats: chats || null };
     } catch { return null; }
 }
 
@@ -4463,67 +4523,114 @@ async function libraryEntriesFromDisk(filename, owner) {
             !/^[a-f0-9]{64}$/.test(saved.revision)) return null;
         const entries = JSON.parse(saved.entries);
         if (!Array.isArray(entries) || !entries.every(item => typeof item?.avatar === 'string' && catalogAvatarSyntax.test(item.avatar)
-            && typeof item.stamp === 'string' && (item.row === null || item.row?.avatar === item.avatar))) return null;
+            && typeof item.stamp === 'string' && ['current', 'unavailable', 'damaged', 'missing'].includes(item.status)
+            && (item.row === null || item.row?.avatar === item.avatar))) return null;
         const byName = new Map(entries.map(item => [item.avatar, item]));
         return byName.size === entries.length ? { entries: byName, revision: saved.revision, stamp: fileStamp(info) } : null;
     } catch { return null; }
 }
 
-async function reconcileLibraryIndex(profile, dir, state) {
+// A failed file read preserves the last verified projection and never authorizes removal.
+function catalogEntry(avatar, status, old, stamp = '') {
+    if (old?.status === status && old.stamp === stamp) return old;
+    return { avatar, status, stamp, row: old?.row ?? null };
+}
+
+async function writeLibrarySnapshot(profile, filename, snapshot) {
+    const temp = join(profile, '.' + randomUUID() + '.tmp');
+    const handle = await open(temp, 'wx', 0o600);
+    try {
+        try {
+            await handle.writeFile(snapshot);
+            await handle.sync();
+        } finally { await handle.close(); }
+        if (!_pathEq(await realpath(profile), profile)) throw new Error('Profile changed');
+        await rename(temp, filename);
+    } finally { await unlink(temp).catch(() => {}); }
+}
+
+async function reconcileLibraryIndex(directories, state) {
+    const { profile, dir } = directories;
     const filename = join(profile, LIBRARY_INDEX_FILE);
     const owner = createHash('sha256').update(profile).digest('hex');
     const saved = state.entries ? state : await libraryEntriesFromDisk(filename, owner);
     const previous = saved?.entries ?? new Map();
     const entries = new Map();
-    const reader = await (readStCharacterPng ??= import(pathToFileURL(join(process.cwd(), 'src/character-card-parser.js')).href));
-    const files = (await readdir(dir, { withFileTypes: true }))
-        .filter(file => file.isFile() && catalogAvatarSyntax.test(file.name))
-        .map(file => file.name).sort();
-    const upserts = [];
+    const before = await lstat(dir, { bigint: true });
+    const files = (await readdir(dir)).filter(avatar => catalogAvatarSyntax.test(avatar)).sort();
+    const reader = await catalogPngReader();
     let parsed = 0;
 
     for (let start = 0; start < files.length; start += 16) {
-        const rows = await Promise.all(files.slice(start, start + 16).map(async avatar => {
+        const batch = await Promise.all(files.slice(start, start + 16).map(async avatar => {
             const target = join(dir, avatar);
-            let info;
-            try { info = await lstat(target, { bigint: true }); }
-            catch (error) { if (error.code === 'ENOENT') return null; throw error; }
-            if (!regularFile(info)) return null;
-            const stamp = fileStamp(info);
             const old = previous.get(avatar);
-            if (old?.stamp === stamp) return old;
-            // Directly invoke ST's read-only parser so V3 preference and PNG validation stay aligned.
-            // A valid but very large PNG keeps the existing ST list path rather than disappearing.
-            if (info.size > BigInt(CARD_LIMIT)) throw new Error('Card exceeds catalog read budget');
-            let row = null;
-            let reusable = stamp;
             try {
+                const info = await lstat(target, { bigint: true });
+                if (!regularFile(info) || info.size > BigInt(CARD_LIMIT)) return catalogEntry(avatar, 'unavailable', old);
+                const stamp = fileStamp(info);
+                if (old?.stamp === stamp) return old;
                 const bytes = await readProfileFile(target, info, CARD_LIMIT);
                 parsed++;
-                try { row = projectLibraryCard(JSON.parse(reader.read(bytes)), avatar, info); } catch { /* malformed card */ }
-            } catch {
-                // A concurrent replacement or transient read failure must be retried on the next scan.
-                reusable = '';
-            }
-            return { avatar, stamp: reusable, row };
+                try {
+                    const row = projectLibraryCard(JSON.parse(reader.read(bytes)), avatar, info);
+                    if (row) return { avatar, status: 'current', stamp, row };
+                } catch { /* A verified but unreadable PNG is damaged, not deleted. */ }
+                return catalogEntry(avatar, 'damaged', old, stamp);
+            } catch { return catalogEntry(avatar, 'unavailable', old); }
         }));
-        for (const entry of rows) {
-            if (!entry) continue;
-            entries.set(entry.avatar, entry);
-            if (entry.row && entry !== previous.get(entry.avatar)) upserts.push(entry.row);
-        }
+        for (const entry of batch) entries.set(entry.avatar, entry);
     }
 
-    const removed = Array.from(previous.values()).filter(item => item.row && !entries.get(item.avatar)?.row).map(item => item.avatar);
-    const changed = !saved || upserts.length || removed.length || entries.size !== previous.size
-        || Array.from(entries.values()).some(entry => entry !== previous.get(entry.avatar));
-    const rev = changed ? createHash('sha256').update(randomUUID()).digest('hex') : saved.revision;
-    const delta = changed ? { from: saved?.revision, upserts, removed } : state.delta;
-    const rows = Array.from(entries.values(), item => item.row).filter(Boolean);
+    const removed = [];
+    for (const old of previous.values()) {
+        if (entries.has(old.avatar)) continue;
+        // An absence first affects presentation only after the next stable inventory.
+        // Confirm the name is still missing, rather than inaccessible or recreated.
+        if (old.status === 'missing') {
+            try {
+                const actual = await realpath(join(dir, old.avatar));
+                const actualAvatar = actual.slice(dir.length + 1);
+                if (process.platform === 'win32' && actualAvatar !== old.avatar &&
+                    actualAvatar.toLowerCase() === old.avatar.toLowerCase() &&
+                    entries.has(actualAvatar) && _pathEq(actual, join(dir, actualAvatar))) {
+                    if (old.row) removed.push(old.avatar);
+                    continue;
+                }
+            }
+            catch (error) {
+                if (error.code === 'ENOENT') {
+                    if (old.row) removed.push(old.avatar);
+                    continue;
+                }
+                entries.set(old.avatar, catalogEntry(old.avatar, 'unavailable', old));
+                continue;
+            }
+        }
+        entries.set(old.avatar, catalogEntry(old.avatar, 'missing', old));
+    }
+    if (fileStamp(before) !== fileStamp(await lstat(dir, { bigint: true })) ||
+        !_pathEq(await realpath(dir), dir)) throw new Error('Character directory changed');
+
+    const changed = !saved || entries.size !== previous.size ||
+        Array.from(entries.values()).some(entry => entry !== previous.get(entry.avatar));
+    const revision = changed ? createHash('sha256').update(randomUUID()).digest('hex') : saved.revision;
+    const present = entry => entry.status === 'current' ? entry.row
+        : entry.row && { ...entry.row, catalogState: entry.status, stale: true };
+    const delta = changed ? { from: saved?.revision,
+        upserts: Array.from(entries.values()).filter(entry => entry.row && entry !== previous.get(entry.avatar)).map(present),
+        removed } : state.delta;
+    const rows = changed || !state.rows ? Array.from(entries.values(), present).filter(Boolean) : state.rows;
+    const unavailable = { unavailable: 0, damaged: 0, missing: 0, stale: 0 };
+    for (const entry of entries.values()) {
+        if (entry.status === 'current') continue;
+        unavailable[entry.status]++;
+        if (entry.row) unavailable.stale++;
+    }
+    const rejected = unavailable.unavailable + unavailable.damaged + unavailable.missing;
     let stamp = saved?.stamp;
 
-    // Conserve disk writes on warm opens. A removed/corrupt snapshot is regenerated from PNGs.
-    // Writes replace our cache only after checking the profile path and destination type.
+    // Persistence is optional. Asynchronous writes keep other requests responsive during fsync.
     try {
         const cacheInfo = await lstat(filename, { bigint: true }).catch(error => {
             if (error.code !== 'ENOENT') throw error;
@@ -4533,22 +4640,21 @@ async function reconcileLibraryIndex(profile, dir, state) {
         if (changed || !cacheInfo || stamp !== fileStamp(cacheInfo)) {
             const contents = JSON.stringify(Array.from(entries.values()));
             const checksum = createHash('sha256').update(contents).digest('hex');
-            const snapshot = JSON.stringify({ version: LIBRARY_INDEX_VERSION, owner, revision: rev, checksum, entries: contents });
-            if (Buffer.byteLength(snapshot) > LIBRARY_CACHE_LIMIT || !_pathEq(await realpath(profile), profile)) {
-                throw new Error('Cache unavailable');
-            }
-            replaceProfileFile(profile, LIBRARY_INDEX_FILE, snapshot, 0o600);
+            const snapshot = JSON.stringify({ version: LIBRARY_INDEX_VERSION, owner, revision, checksum, entries: contents });
+            if (Buffer.byteLength(snapshot) > LIBRARY_CACHE_LIMIT) throw new Error('Snapshot exceeds budget');
+            await writeLibrarySnapshot(profile, filename, snapshot);
             stamp = fileStamp(await lstat(filename, { bigint: true }));
         }
     } catch { stamp = undefined; }
-    return { entries, revision: rev, delta, rows, stamp, parsed, rejected: entries.size - rows.length };
+    return { entries, revision, delta, rows, stamp, parsed, rejected, ...unavailable };
 }
 
 async function libraryIndexRoute(req, res) {
     res.set('Cache-Control', 'private, no-store');
     const directories = await getCharacterProfile(req);
     if (!directories) return res.status(403).json({ error: 'Profile unavailable' });
-    const { profile, dir } = directories;
+    const { profile } = directories;
+    const scope = createHash('sha256').update(profile).digest('hex');
     const since = req.query?.since;
     if (since !== undefined && (typeof since !== 'string' || !/^[a-f0-9]{64}$/.test(since))) {
         return res.status(400).json({ error: 'Invalid catalog revision' });
@@ -4566,17 +4672,31 @@ async function libraryIndexRoute(req, res) {
         if (value !== state && !value.scan) libraryIndexes.delete(key);
     }
     try {
-        state.scan ??= reconcileLibraryIndex(profile, dir, state)
+        state.scan ??= reconcileLibraryIndex(directories, state)
+            .then(async snapshot => ({ ...snapshot, chatDates: await catalogChatDates(directories, snapshot.entries) }))
             .then(snapshot => Object.assign(state, snapshot)).finally(() => { state.scan = null; });
         await state.scan;
-        const meta = { version: LIBRARY_INDEX_VERSION, revision: state.revision, parsed: state.parsed, rejected: state.rejected,
-            persistent: Boolean(state.stamp) };
+        const meta = { version: LIBRARY_INDEX_VERSION, scope, revision: state.revision, parsed: state.parsed, rejected: state.rejected,
+            persistent: Boolean(state.stamp), stale: state.stale, damaged: state.damaged,
+            unavailable: state.unavailable, missing: state.missing, chatDates: state.chatDates };
         if (since === state.revision) return res.json({ ...meta, unchanged: true });
         if (since && since === state.delta?.from) {
             return res.json({ ...meta, upserts: state.delta.upserts, removed: state.delta.removed });
         }
         return res.json({ ...meta, rows: state.rows });
     } catch {
+        if (state.rows) {
+            const meta = { version: LIBRARY_INDEX_VERSION, scope, revision: state.revision, recovering: true,
+                persistent: Boolean(state.stamp), chatDates: null };
+            return res.json(since === state.revision ? { ...meta, unchanged: true } : { ...meta, rows: state.rows });
+        }
+        const saved = await libraryEntriesFromDisk(join(profile, LIBRARY_INDEX_FILE), scope);
+        if (saved) {
+            const rows = [...saved.entries.values()].filter(entry => entry.row)
+                .map(entry => ({ ...entry.row, catalogState: 'unavailable', stale: true }));
+            return res.json({ version: LIBRARY_INDEX_VERSION, scope, revision: saved.revision, rows,
+                recovering: true, persistent: true, chatDates: null });
+        }
         return res.status(503).json({ error: 'Catalog projection unavailable' });
     }
 }
@@ -4786,6 +4906,7 @@ async function countCharacterTokens(req, res) {
 
 export async function init(router) {
     router.get('/library-index', libraryIndexRoute);
+    router.post('/library-active-chats', libraryActiveChats);
     router.post('/library-storage-cas', (req, res) => writeLibraryStorage(req, res));
     router.post('/duplicate-review-cas', writeDuplicateReview);
     router.post('/character-link', characterLinkRoute);
