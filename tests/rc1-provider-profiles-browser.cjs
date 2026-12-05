@@ -48,7 +48,7 @@ const fixture = createServer(async (req, res) => {
             if (gates.has('dc-init')) await gates.get('dc-init');
             return json(res, 200, { success:true, sessionToken:credentials.dcB });
         }
-        if (pathname.startsWith('/api/characters/')) return json(res, token ? 200 : 401, { totalCount:1, items:[] });
+        if (pathname.startsWith('/api/characters/')) return json(res, token ? 200 : 401, { totalCount:1, characters:[{ id:'fixture-public', name:'Synthetic catalog card' }] });
     }
     if (host === 'civitai.com' || host === 'civitai.red') {
         if (url.searchParams.has('fixture-large')) {
@@ -309,13 +309,13 @@ const last = (site, pathname) => received.findLast(row => row.host === site && r
             window.apiRequest('/plugins/cl-helper/pixiv-proxy/ajax/illust/101'),
         ]);
         return {
-            dcCount:catalog.totalCount,
+            dcCount:catalog.totalCount, dcPartial:catalog.partial,
             saucepanCards:search.characters.length,
             gallery:(await gallery.text()).includes('Synthetic Civitai'),
             pixiv:!!(await pixiv.json()).body.urls.original,
         };
     });
-    assert.deepEqual(browserContracts, {dcCount:1, saucepanCards:0, gallery:true, pixiv:true});
+    assert.deepEqual(browserContracts, {dcCount:1, dcPartial:false, saucepanCards:0, gallery:true, pixiv:true});
     console.log('PASS browser DataCat and Saucepan connector calls, Civitai HTML and Pixiv JSON contracts');
 
     const waitQuery = 'civitai-proxy/civitai.com/api/v1/images?fixture-slow=1';
