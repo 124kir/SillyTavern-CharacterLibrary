@@ -1,37 +1,89 @@
-# Character Library 7.11.0 for SillyTavern
+# Character Library for SillyTavern
 
-[English](#english) · [Русский](#русский) · [Release notes](RELEASE_NOTES.md) · [Changelog](CHANGELOG.md)
+[English](#why-this-fork) · [Русский](#зачем-выбирать-этот-форк) · [Installation](UPDATE_AND_ROLLBACK.md) · [Perchance Bridge](https://github.com/124kir/perchance-bridge)
 
-## English
+Character Library makes large collections of SillyTavern character cards easier to browse, organize, and maintain. This independently maintained fork builds on Sillyanonymous’s virtualized gallery, editor, playlists, and provider integrations. [Original Character Library](https://github.com/Sillyanonymous/SillyTavern-CharacterLibrary)
 
-This independently maintained fork extends [Sillyanonymous’s Character Library](https://github.com/Sillyanonymous/SillyTavern-CharacterLibrary) with local card diagnostics, dynamic collections, bookmarks, assisted import and batch duplicate review. Version 7.11.0 improves narrow-screen layouts, focus and keyboard navigation. Choose Auto, English or Русский under **More Options → Settings → General → Interface language**.
+## Why This Fork?
 
-- **My Library** organizes playlists, dynamic collections and saved filters. **Saved for Later** keeps public bookmarks in the active SillyTavern profile.
-- **Library Quality & Insights** scans local PNG metadata. **Duplicate Manager** groups exact matches and offers optional similarity suggestions for manual review. Quarantine is a virtual playlist.
-- **Smart Import** compares public fields with a local card. You choose whether to link, update selected fields or import a separate copy.
-- **Universal Discovery** searches selected catalogs on request. **AI Character Finder** and Card Recommender show the data and destination before asking you to approve an AI request.
+- **Open a large library without loading every definition.** A compact per-profile catalog sends the gallery what it needs. Incremental reconciliation reads changed PNGs, HTTP deltas update open views, and card details load on demand.
+- **Clean up a collection with review and undo.** Smart Deduplication reuses persistent fingerprints and puts similar cards into manual review. Library Quality & Insights explain issues in local metadata. Bulk tag actions preview the target PNGs, check revisions, and support compensating undo for confirmed writes.
+- **Find cards and keep their sources.** My Library searches names, authors, PNG tags, and Smart Collections together. Universal Discovery searches selected public catalogs on request. AI Finder shows the payload and destination for approval. Smart Import compares permitted public fields and gives you control over linking, updating selected fields, or importing a separate copy.
+- **Recover interrupted operations.** Source Tracking verifies links against the local card. Discovery and the covered provider imports check the existing PNG after a lost response. Gallery downloads publish complete files after writing them. Credentials and operational state belong to the authenticated profile. Local previews ask for permission before loading external media.
 
-Use the paired Windows ZIP for **Character Library 7.11.0 + cl-helper 1.12.8**. Installation, update and rollback were checked on a synthetic SillyTavern 1.19.1 fixture. The helper requires Node.js 22.15.0 or newer. SillyTavern’s **Update** button follows the current Git branch and origin and updates the client alone. Use the paired package for this preview. [Installation and update](UPDATE_AND_ROLLBACK.md)
+### Compared with upstream
 
-Catalog availability depends on provider terms, account access and API changes. Botbooru’s anonymous search is SFW. SpicyChat is experimental and off by default. Live JanitorAI, JannyAI, DataCat, Wyvern, CharacterTavern and other restricted integrations have limited or unverified coverage. Catalog access requires provider authorization where applicable. [Catalog compatibility](CATALOG_COMPATIBILITY_MATRIX.md) Performance and reliability results use synthetic fixtures; real accounts, other SillyTavern versions and sustained mixed workloads were not covered by that acceptance.
+Source review compared upstream **7.2.4** from November 20, 2026 (`51fbd08`, cl-helper 1.12.2) with the fork’s development revision `e96079e` from December 5, 2026. This development branch starts from **7.13.1 with cl-helper 1.12.16**. Keep the two components at the same reviewed revision. [Upstream source and feature documentation](https://github.com/Sillyanonymous/SillyTavern-CharacterLibrary/tree/51fbd085fd78367e62ee2196f2c3c5439d5577d5)
 
-[Library Quality & Insights on desktop](docs/screenshots/quality-desktop-en.png) · [Duplicate Manager on mobile](docs/screenshots/duplicates-mobile-ru.png). Both screenshots use synthetic cards.
+| Workflow | Upstream 7.2.4 | Fork development revision |
+|---|---|---|
+| Browse and edit | Virtualized gallery, editor, search and filters | Inherited interface with a compact helper catalog, lazy details, and HTTP deltas |
+| Organize and review | Playlists, tag tools, duplicate checks, and related-card suggestions | Rule-based Smart Collections, unified local search, persistent fingerprints, Quality & Insights |
+| Find and import | Dedicated provider catalogs, card import, and media tools | Universal Discovery, reviewed AI Finder, Smart Import, verified source links, and recovery for covered imports |
 
-## Русский
+### Performance Benchmarks
 
-Независимый форк [Character Library от Sillyanonymous](https://github.com/Sillyanonymous/SillyTavern-CharacterLibrary) добавляет диагностику карточек, динамические коллекции, закладки, сравнение при импорте и пакетную проверку дубликатов. В 7.11.0 улучшены узкие экраны, управление фокусом и клавиатурная навигация. Язык Auto, English или Русский выбирается в **Дополнительные действия → Настройки → Общие → Язык интерфейса**.
+Windows, SillyTavern 1.19.1, Node 25.6.1 and Edge 158 over loopback. Both editions used the same 4,000 synthetic PNGs. The cold result is one observation. The repeat result is the median of six opens with a warm server. Catalog bytes are decoded response sizes. [Benchmark harness](tests/library-http-performance.cjs)
 
-- **Моя библиотека** объединяет плейлисты, динамические коллекции и сохранённые фильтры. **Отложенное** хранит публичные закладки в активном профиле SillyTavern.
-- **Качество и аналитика** проверяет метаданные локальных PNG. **Менеджер дубликатов** группирует точные совпадения и предлагает отдельную проверку похожих карточек. Карантин представлен виртуальным плейлистом.
-- **Умный импорт** сравнивает публичные поля с локальной карточкой. Можно привязать карточку, обновить выбранные поля или импортировать копию.
-- **Универсальный поиск** обращается к выбранным каталогам по запросу. ИИ-поиск и рекомендации показывают данные и получателя перед подтверждением отправки.
+Run the harness with 4000 as the card count. Set CL_PERF_EXTENSION to the checked-out baseline and CL_PERF_FIRST_ONLY=1 for the upstream first-grid comparison.
 
-Для Windows используйте комплект **Character Library 7.11.0 + cl-helper 1.12.8**. Установка, обновление и откат проверены на синтетическом стенде SillyTavern 1.19.1. Для helper нужен Node.js от 22.15.0. Кнопка **Обновить** в SillyTavern использует ветку и origin текущего Git-клона и обновляет только клиент. Для предварительного выпуска используйте парный ZIP. [Установка и обновление](UPDATE_AND_ROLLBACK.md)
+| Direct comparison, 4,000 cards | Upstream 7.2.4 | Fork `e96079e` |
+|---|---:|---:|
+| First visible grid, cold | 10.22 s | 3.23 s |
+| First visible grid, repeat | 3.50 s | 0.90 s |
+| Decoded catalog payload | 79.94 MB | 3.79 MB |
 
-Доступность каталогов зависит от правил провайдера, аккаунта и изменений API. Анонимный поиск Botbooru ограничен SFW. Экспериментальный SpicyChat выключен по умолчанию. Покрытие живых сценариев JanitorAI, JannyAI, DataCat, Wyvern, CharacterTavern и других источников с ограничениями частичное или не подтверждено. Соблюдайте требования провайдера к доступу. [Совместимость каталогов](CATALOG_COMPATIBILITY_MATRIX.md) Проверки производительности и надёжности выполнены на синтетических данных; реальные аккаунты, другие версии SillyTavern и длительная смешанная нагрузка в них не проверялись.
+Within the fork, median repeat time to a ready gallery was **0.88 s in 7.11.5**, **0.88 s in 7.13.1**, and **0.90 s in the development revision**. The mixed workload with two profiles exceeded the 20% initial latency budget. Release acceptance remains open.
 
-[Качество и аналитика на ПК](docs/screenshots/quality-desktop-en.png) · [Менеджер дубликатов на телефоне](docs/screenshots/duplicates-mobile-ru.png). На обоих скриншотах использованы синтетические карточки.
+### Setup and provider availability
+
+The checked Windows configuration uses **SillyTavern 1.19.1, Node.js 22.15.0 or newer and PowerShell 5.1 or 7**. Use the paired client and cl-helper from a reviewed commit. The SillyTavern Git updater follows the installed checkout and updates the client only. The paired procedure covers backup, dry run, file verification and rollback. [Install, update and roll back](UPDATE_AND_ROLLBACK.md)
+
+Dedicated catalogs include Botbooru, Character Tavern, Chub, DataCat, JanitorAI, JannyAI, Pygmalion, Saucepan, Wyvern and experimental SpicyChat. Universal Discovery’s adapters are Botbooru, Character Tavern, and opt-in SpicyChat. Availability depends on provider permissions, session requirements, and API changes. Botbooru anonymous browsing is SFW. Direct arbitrary PNG and local-file imports use the original upload flow. [Catalog compatibility](CATALOG_COMPATIBILITY_MATRIX.md) · [SpicyChat limits](SPICYCHAT_EXPERIMENTAL.md)
+
+[Quality & Insights on desktop](docs/screenshots/quality-desktop-en.png) · [Duplicate review on mobile](docs/screenshots/duplicates-mobile-ru.png). Both screenshots use synthetic cards.
+
+**Related project.** Perchance Bridge generates illustrations in SillyTavern from a chat or a custom prompt, with the option of using the character card’s avatar as a reference. [Perchance Bridge](https://github.com/124kir/perchance-bridge)
+
+## Зачем выбирать этот форк?
+
+- **Быстрее открыть большую библиотеку.** Галерея получает компактный каталог своего профиля. При сверке читаются изменённые PNG, HTTP-дельты обновляют открытые представления, а детали подгружаются при открытии карточки.
+- **Разобрать дубли и проблемы с данными.** Smart Deduplication использует постоянные отпечатки и предлагает похожие карточки для ручной проверки. «Качество и аналитика» объясняет замечания к локальным метаданным. Массовые правки тегов показывают затронутые PNG, проверяют ревизии и предлагают отменить подтверждённые записи.
+- **Найти карточку и установить её происхождение.** «Моя библиотека» ищет по имени, автору и PNG-тегам вместе с умными коллекциями. Universal Discovery по запросу обращается к выбранным каталогам. ИИ-поиск показывает данные и получателя перед отправкой. «Умный импорт» сравнивает доступные поля и предлагает привязать существующую карточку, обновить выбранные поля или загрузить копию.
+- **Восстановить прерванную операцию.** Отслеживание источников проверяет привязки по локальным карточкам. Discovery и покрытые импорты провайдеров сверяют PNG после потери ответа. Загруженное медиа появляется под конечным именем после полной записи. Учётные данные и журналы привязаны к профилю. Перед загрузкой внешних ресурсов локальной карточки интерфейс запрашивает согласие.
+
+### Сравнение с оригиналом
+
+Проверены исходники оригинальной версии **7.2.4** от 20 ноября 2026 года (`51fbd08`, cl-helper 1.12.2) и ревизии разработки форка `e96079e` от 5 декабря 2026 года. Ветка разработки основана на **7.13.1 с cl-helper 1.12.16**. Используйте компоненты из одного проверенного коммита. [Код и документация оригинала](https://github.com/Sillyanonymous/SillyTavern-CharacterLibrary/tree/51fbd085fd78367e62ee2196f2c3c5439d5577d5)
+
+| Сценарий | Оригинал 7.2.4 | Ревизия разработки форка |
+|---|---|---|
+| Просмотр и редактирование | Виртуальная галерея, редактор, поиск и фильтры | Та же основа с компактным серверным каталогом, загрузкой деталей по запросу и HTTP-дельтами |
+| Организация и проверка | Плейлисты, инструменты тегов, проверка дублей и похожие карточки | Умные коллекции, общий локальный поиск, постоянные отпечатки, диагностика и аналитика |
+| Поиск и импорт | Отдельные каталоги, импорт карточек и медиа | Universal Discovery, ИИ-поиск с подтверждением, «Умный импорт», проверенные источники и восстановление покрытых импортов |
+
+### Производительность
+
+Windows, SillyTavern 1.19.1, Node 25.6.1 и Edge 158 через loopback. Для обеих версий использованы одни и те же 4 000 синтетических PNG. Холодное открытие измерено один раз. Для повторного открытия указана медиана шести запусков с тёплым сервером. Объём каталога измерен после распаковки HTTP-ответов. [Стенд измерений](tests/library-http-performance.cjs)
+
+| Прямое сравнение, 4 000 карточек | Оригинал 7.2.4 | Форк `e96079e` |
+|---|---:|---:|
+| Первый кадр галереи, холодное открытие | 10,22 с | 3,23 с |
+| Первый кадр галереи, повторное открытие | 3,50 с | 0,90 с |
+| Объём каталога после распаковки | 79,94 МБ | 3,79 МБ |
+
+Внутри форка медиана повторного открытия готовой галереи составила **0,88 с в 7.11.5**, **0,88 с в 7.13.1** и **0,90 с в ревизии разработки**. Под смешанной нагрузкой двух профилей превышен ориентир роста задержки в 20%. Приёмка релиза продолжается.
+
+### Установка и доступность каталогов
+
+Проверенная среда Windows использует **SillyTavern 1.19.1, Node.js от 22.15.0 и PowerShell 5.1 или 7**. Устанавливайте клиент и cl-helper из одного проверенного коммита. Штатный Git-обновитель SillyTavern обновляет клиент отдельно. Парная процедура включает резервное копирование, пробный запуск, сверку файлов и откат. [Установка, обновление и откат](UPDATE_AND_ROLLBACK.md)
+
+Отдельные вкладки есть у Botbooru, Character Tavern, Chub, DataCat, JanitorAI, JannyAI, Pygmalion, Saucepan, Wyvern и экспериментального SpicyChat. В Universal Discovery доступны Botbooru, Character Tavern и SpicyChat после включения. Возможности зависят от разрешений провайдера, сессии и изменений API. Анонимный Botbooru работает в режиме SFW. Произвольные прямые PNG и локальные файлы используют прежний маршрут загрузки. [Совместимость каталогов](CATALOG_COMPATIBILITY_MATRIX.md) · [Ограничения SpicyChat](SPICYCHAT_EXPERIMENTAL.md)
+
+[Качество и аналитика на ПК](docs/screenshots/quality-desktop-en.png) · [Проверка дубликатов на телефоне](docs/screenshots/duplicates-mobile-ru.png). На скриншотах синтетические карточки.
+
+**Связанный проект.** Perchance Bridge генерирует изображения в SillyTavern по контексту диалога или отдельному промпту, в том числе с аватаром карточки персонажа как визуальным референсом. [Perchance Bridge](https://github.com/124kir/perchance-bridge)
 
 ## License / Лицензия
 
-Original project by Sillyanonymous. This fork preserves the original notices and distributes its source under GNU AGPL v3. Third-party components retain their own licenses. [License](LICENSE) · [Third-party notices](NOTICE.md)
+Original project by Sillyanonymous. The fork follows GNU AGPL v3 and preserves third-party license notices. Исходный проект разработан Sillyanonymous. Форк распространяется на условиях GNU AGPL v3. Сторонние компоненты сохраняют свои лицензии. [License](LICENSE) · [Third-party notices](NOTICE.md)
