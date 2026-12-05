@@ -21,6 +21,7 @@ const runtime = path.join(root, 'st');
 const samples = Number(process.env.CL_PERF_SAMPLES || 5);
 const restarts = Number(process.env.CL_PERF_RESTARTS ?? Math.min(samples, 5));
 const measureShallow = process.env.CL_PERF_SHALLOW === '1';
+const firstOnly = process.env.CL_PERF_FIRST_ONLY === '1';
 const runs = process.argv.slice(2).map(Number);
 const timeout = 120000;
 const extensionFiles = ['app', 'modules', 'extras', 'index.js', 'manifest.json'];
@@ -94,7 +95,7 @@ async function start(install, port) {
     }));
     const logname = path.join(install, 'server.log');
     const log = fs.openSync(logname, 'a');
-    const child = spawn(process.execPath, ['--require', path.join(root, 'offline.cjs'), 'server.js',
+    const child = spawn(process.execPath, ['--preserve-symlinks', '--require', path.join(root, 'offline.cjs'), 'server.js',
         '--configPath', cfg, '--dataRoot', install, '--port', String(port), '--autorun', 'false'],
     { cwd: runtime, windowsHide: true, stdio: ['ignore', log, log], env: { ...process.env, NODE_ENV: 'production' } });
     fs.closeSync(log);
@@ -236,12 +237,13 @@ async function sample(context, base, n, kind) {
     try {
         await page.goto(base + '/scripts/extensions/third-party/CharacterLibrary/app/library.html?csrf=' + encodeURIComponent(csrf.token),
             { waitUntil: 'domcontentloaded', timeout });
-        await page.waitForFunction(count =>
-            window.perfFirstGrid && (window.perfReady || window.clLibraryReady) && window.getAllCharacters?.().length === count,
-        n, { polling: 'raf', timeout });
+        await page.waitForFunction(({ count, firstOnly }) =>
+            window.perfFirstGrid && (firstOnly || window.perfReady || window.clLibraryReady) && window.getAllCharacters?.().length === count,
+        { count:n, firstOnly }, { polling: 'raf', timeout });
         const initial = log.read();
         const readyPerf = await log.metrics();
         const paint = await page.evaluate(() => ({ grid: window.perfFirstGrid, ready: window.perfReady ?? performance.now() }));
+        if (firstOnly) return { kind, paint, initial, readyPerf };
         await page.waitForFunction(() => !window.extensionsRecoveryInProgress, null, { polling: 50, timeout });
         await page.waitForTimeout(300);
         const finished = log.read();
@@ -278,7 +280,7 @@ async function run(browser, count) {
             results.push(restart);
             console.log(JSON.stringify({ n: count, digest, ...restart }));
         }
-        fs.writeFileSync(path.join(root, count + '.json'), JSON.stringify({ count, digest, measureShallow, results }, null, 2));
+        fs.writeFileSync(path.join(root, count + '.json'), JSON.stringify({ count, digest, measureShallow, firstOnly, results }, null, 2));
     } finally {
         await server.stop();
         await context.close();
