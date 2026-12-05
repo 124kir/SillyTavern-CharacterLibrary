@@ -8,6 +8,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { homedir, tmpdir } from 'node:os';
 import { createServer } from 'node:net';
+import { lookup as dnsLookup } from 'node:dns/promises';
+import { Agent as HttpAgent } from 'node:http';
+import { Agent as HttpsAgent } from 'node:https';
 import { join, resolve, sep, dirname } from 'node:path';
 import { constants as fsConstants, existsSync, mkdirSync, readdirSync, rmSync, readFileSync, lstatSync, realpathSync, openSync, writeFileSync, fsyncSync, closeSync, renameSync, unlinkSync } from 'node:fs';
 import { lstat, realpath, readFile, writeFile, rename, unlink, readdir, mkdir, open, rm } from 'node:fs/promises';
@@ -687,6 +690,102 @@ function providerProxy(handler) {
     };
 }
 
+const mediaNetworkSlots = createLibraryResourceQueue();
+const CL_MEDIA_LIMIT = 50 * 1024 * 1024;
+const mediaRedirectStatuses = new Set([301, 302, 303, 307, 308]);
+let mediaTransport;
+
+function mediaTarget(input, base) {
+    if (typeof input !== 'string' || Buffer.byteLength(input) > 8192) throw thumbError(400, 'Invalid media URL');
+    let target;
+    try { target = new URL(input, base); } catch { throw thumbError(400, 'Invalid media URL'); }
+    if (!['http:', 'https:'].includes(target.protocol) || target.port || target.username || target.password) {
+        throw thumbError(403, 'Media destination is not allowed');
+    }
+    target.hash = '';
+    return target;
+}
+
+async function fetchPublicMedia(input, signal, transport) {
+    let target = mediaTarget(input);
+    for (let hop = 0; hop <= 3; hop++) {
+        signal.throwIfAborted();
+        const host = target.hostname.replace(/^\[|\]$/g, '');
+        const literal = transport.ipaddr.isValid(host);
+        const addresses = literal
+            ? [{ address: host, family: transport.ipaddr.parse(host).kind() === 'ipv6' ? 6 : 4 }]
+            : await transport.lookup(host, { all: true });
+        if (!addresses.length || addresses.some(entry => transport.ipaddr.process(entry.address).range() !== 'unicast')) {
+            throw thumbError(403, 'Media destination is not public');
+        }
+        signal.throwIfAborted();
+        const pinned = addresses[0];
+        const agent = new (target.protocol === 'https:' ? HttpsAgent : HttpAgent)({
+            keepAlive: false,
+            lookup: (hostname, options, callback) => {
+                if (hostname !== host) return callback(new Error('Media host changed during connection'));
+                if (options.all) return callback(null, [pinned]);
+                callback(null, pinned.address, pinned.family);
+            },
+        });
+        // Only our own media headers leave SillyTavern. Credentials from the incoming
+        // request have no place in this transport, including across redirect hops.
+        const response = await transport.fetch(target, {
+            redirect: 'manual', signal, agent, size: CL_MEDIA_LIMIT,
+            headers: { Accept: 'image/*, audio/*, video/*, application/octet-stream' },
+        });
+        if (!mediaRedirectStatuses.has(response.status)) return response;
+        response.body?.destroy();
+        const location = response.headers.get('location');
+        if (!location || hop === 3) throw thumbError(502, 'Media redirect unavailable');
+        const next = mediaTarget(location, target);
+        if (target.protocol === 'https:' && next.protocol !== 'https:') throw thumbError(403, 'Media redirect is not secure');
+        target = next;
+    }
+}
+
+async function mediaFetchRoute(req, res, profile) {
+    const controller = new AbortController();
+    const close = () => controller.abort();
+    res.once('close', close);
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(70_000)]);
+    try {
+        const { type, bytes } = await mediaNetworkSlots(profile, async () => {
+            mediaTransport ??= (async () => {
+                const require = createRequire(join(process.cwd(), 'package.json'));
+                return {
+                    lookup: dnsLookup,
+                    ipaddr: require('ipaddr.js'),
+                    fetch: (await import(pathToFileURL(require.resolve('node-fetch')).href)).default,
+                };
+            })();
+            const response = await fetchPublicMedia(req.body?.url, signal, await mediaTransport);
+            if (!response.ok) {
+                response.body?.destroy();
+                throw thumbError(response.status >= 400 && response.status <= 599 ? response.status : 502, 'Media request failed');
+            }
+            if (Number(response.headers.get('content-length')) > CL_MEDIA_LIMIT) {
+                response.body?.destroy();
+                throw thumbError(413, 'Media response is too large');
+            }
+            const reportedType = response.headers.get('content-type')?.split(';')[0].trim();
+            const type = /^(?:image\/(?:png|jpeg|gif|webp|avif|bmp|tiff)|audio\/[a-z0-9.+-]+|video\/[a-z0-9.+-]+)$/i.test(reportedType)
+                ? reportedType : 'application/octet-stream';
+            const bytes = Buffer.from(await response.arrayBuffer());
+            return { type, bytes };
+        }, { signal });
+        res.set('X-Content-Type-Options', 'nosniff');
+        res.set('Content-Disposition', 'attachment');
+        return res.type(type).send(bytes);
+    } catch (error) {
+        if (controller.signal.aborted) return;
+        const status = signal.aborted ? 504 : error.status || (error.type === 'max-size' ? 413 : 502);
+        return res.status(status).json({ error: 'Media download unavailable' });
+    } finally {
+        res.off('close', close);
+    }
+}
+
 function withProviderProfile(handler) {
     return (req, res) => {
         const profile = req.user?.profile?.handle;
@@ -752,7 +851,7 @@ async function handleBotbooruProxy(req, res) {
         return await sendCatalogResponse(res, response, images ? 'image' : 'json');
     } catch (err) {
         if (controller.signal.aborted) return;
-        console.error('[cl-helper] Botbooru proxy error:', err.message);
+        console.error('[cl-helper] Botbooru proxy request failed');
         res.status(502).json({ error: 'Failed to reach Botbooru' });
     } finally {
         res.removeListener('close', abort);
@@ -1033,7 +1132,7 @@ function registerCharacterTavernRoutes(router) {
             return await sendCatalogResponse(res, response, 'json', CATALOG_JSON_LIMIT, isCurrent);
         } catch (err) {
             if (!controller.signal.aborted) {
-                console.error('[cl-helper] CT proxy error:', err.message);
+                console.error('[cl-helper] Character Tavern proxy request failed');
                 res.status(502).json({ error: 'Failed to reach CharacterTavern' });
             }
         } finally {
@@ -5261,6 +5360,7 @@ async function countCharacterTokens(req, res) {
 }
 
 export async function init(router) {
+    router.post('/media-fetch', withProviderProfile(mediaFetchRoute));
     router.get('/library-index', libraryIndexRoute);
     router.get('/library-index-status', libraryIndexStatus);
     router.post('/library-active-chats', libraryActiveChats);

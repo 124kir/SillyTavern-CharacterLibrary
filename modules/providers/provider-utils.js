@@ -187,18 +187,17 @@ export function classifyErrorPage(text, status) {
     return null;
 }
 
-// The status/bodySnippet fields feed the copy-diagnostics report on browse error banners
-function classifiedError(message, status, text) {
+// Retain the HTTP status for retry and reporting.
+function classifiedError(message, status) {
     const err = new Error(message);
     err.classified = true;
     err.status = status;
-    err.bodySnippet = (text || '').slice(0, 300);
     return err;
 }
 
 function httpFailureError(status, text) {
     const pageMsg = classifyErrorPage(text, status);
-    const err = classifiedError(pageMsg || `HTTP ${status}${errorSnippetFromText(text)}`, status, text);
+    const err = classifiedError(pageMsg || `HTTP ${status}${errorSnippetFromText(text)}`, status);
     // Real auth statuses only, never a classified block page: Cloudflare challenges commonly
     // arrive as 403 and must not masquerade as an expired token; 5xx stays untagged likewise.
     if (!pageMsg && (status === 401 || status === 403)) err.authFailed = true;
@@ -251,14 +250,14 @@ export async function fetchWithProxy(url, opts = {}) {
         opts.signal?.throwIfAborted();
         if (e?.name === 'AbortError') throw e;
         // Same-origin reject means ST itself is unreachable, not a provider problem
-        throw classifiedError('Could not reach your SillyTavern server (connection dropped or ST is not running)', null, '');
+        throw classifiedError('Could not reach your SillyTavern server (connection dropped or ST is not running)', null);
     }
     if (!r.ok) {
         const t = await r.text().catch(() => '');
         // ST's corsProxy middleware answers a bare sendStatus(500) when its own server-side
         // fetch failed (no route, DNS, VPN down); upstream 500s carry real bodies.
         if (r.status === 500 && t.trim() === 'Internal Server Error') {
-            throw classifiedError(`Your SillyTavern server could not reach ${origin} (network, DNS, or VPN problem)`, 500, t);
+            throw classifiedError(`Your SillyTavern server could not reach ${origin} (network, DNS, or VPN problem)`, 500);
         }
         // A Cloudflare-blocked proxy leg is unrecoverable server-side; evict the origin so
         // the next call retries the browser-direct leg, which can pass where ST cannot.
@@ -312,14 +311,15 @@ const onOff = (v) => (v === null || v === undefined ? 'unknown' : (v ? 'on' : 'o
 async function buildBrowseErrorReport(c) {
     const env = await gatherEnvInfo();
     const err = c.error || {};
-    const flags = Object.entries(c.flags || {}).map(([k, v]) => `${k}=${v}`).join(' | ');
+    const flags = Object.entries(c.flags || {}).filter(([, value]) => typeof value === 'boolean')
+        .map(([key, value]) => `${key}=${value}`).join(' | ');
+    const category = err.name === 'AbortError' ? 'cancelled' : err.classified ? 'provider request' : 'local request';
     const lines = [
         `Character Library v${env.cl} browse error report (${c.time})`,
         `provider: ${c.provider} | view: ${c.view}`,
-        `error: ${err.message || String(err)}`,
+        `error category: ${category}`,
     ];
-    if (err.status != null) lines.push(`http: ${err.status}`);
-    if (err.bodySnippet) lines.push(`body: ${err.bodySnippet}`);
+    if (Number.isInteger(err.status)) lines.push(`http: ${err.status}`);
     if (flags) lines.push(`settings: ${flags}`);
     lines.push(`cl-helper: ${env.helper} | ST: ${env.st}`);
     lines.push(`env: corsProxy=${onOff(env.corsProxy)} | basicAuth=${onOff(env.basicAuth)} | lazyLoad=${onOff(CoreAPI.isStShallowMode())} | mode=${isMobileMode() ? 'mobile' : 'desktop'} | online=${onOff(navigator.onLine)}`);
@@ -358,7 +358,7 @@ export function providerErrorText(error) {
  * @param {HTMLElement} grid
  * @param {Object} opts
  * @param {string} opts.provider - provider id for the report
- * @param {Error|Object} opts.error - ideally a readJsonClassified error (status/bodySnippet ride into the report)
+ * @param {Error|Object} opts.error - provider error with an optional HTTP status
  * @param {string} [opts.message] - display line, defaults to error.message
  * @param {string} [opts.title] - optional heading line
  * @param {string} [opts.view] - browse | timeline | favorites | creator, may carry a sort suffix
@@ -465,7 +465,7 @@ export async function readJsonClassified(resp) {
         throw error;
     }
     throw classifiedError(classifyErrorPage(text, resp.status)
-        || `The provider returned an error page instead of data (HTTP ${resp.status})`, resp.status, text);
+        || `The provider returned an error page instead of data (HTTP ${resp.status})`, resp.status);
 }
 
 // ========================================

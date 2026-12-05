@@ -1,6 +1,6 @@
 'use strict';
 
-const { start, base, app, context, launch, seed, png, assert } = require('./stand74.cjs');
+const { start, base, app, context, launch, seed, png, assert, st, fs, path } = require('./stand74.cjs');
 
 const mediaHost = 'https://card-media.invalid';
 const cssHost = 'https://card-css.invalid';
@@ -73,7 +73,54 @@ const legacyKey = 'SillyTavernCharacterGallery';
         await open(second);
         assert.equal(await page.locator('#modalDescription img[src]').count(), 0);
         assert(!requests.some(request => request.path === '/another-card.png'));
-        console.log('Local resources, per-card media consent and browser settings isolation passed');
+        const defaults = JSON.parse(fs.readFileSync(path.join(st, 'default', 'content', 'settings.json'), 'utf8'));
+        defaults.firstRun = false;
+        const seeded = await client.request.post(base + '/api/settings/save', {
+            headers: { 'X-CSRF-Token': token }, data: defaults,
+        });
+        assert(seeded.ok(), 'Could not initialize the synthetic host settings');
+        const host = await client.newPage();
+        await host.goto(base);
+        await host.waitForFunction(() => typeof window.SillyTavern?.getContext === 'function');
+        await host.evaluate(async url => {
+            if (!window.clSettingsProfile) await import(new URL('../index.js', url));
+        }, app);
+        await host.evaluate(async () => {
+            const hostModule = await import('/script.js');
+            window.syntheticSettingsReady = () => hostModule.settingsReady;
+        });
+        await host.waitForFunction(() => window.clSettingsProfile && window.syntheticSettingsReady());
+        await host.bringToFront();
+        const iframe = await host.evaluateHandle(url => {
+            const frame = document.createElement('iframe');
+            frame.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:1000000';
+            frame.src = url;
+            document.body.append(frame);
+            return frame;
+        }, app + '?csrf=' + encodeURIComponent(token) + '&embedded=1');
+        const connected = await iframe.asElement().contentFrame();
+        await connected.waitForFunction(() => window.clLibraryReady);
+        assert.equal(await connected.evaluate(() => typeof profileSettingsContext()?.saveSettingsDebounced), 'function');
+        await connected.locator('#gallerySettingsBtn').evaluate(button => button.click());
+        let approvedProfile;
+        host.once('dialog', async dialog => {
+            approvedProfile = dialog.message();
+            await dialog.accept();
+        });
+        const settingsWrite = host.waitForResponse(response => new URL(response.url()).pathname === '/api/settings/save'
+            && response.request().method() === 'POST');
+        await connected.locator('#restoreLegacySettingsBtn').click();
+        assert((await settingsWrite).ok(), 'Host did not acknowledge the settings write');
+        assert.match(approvedProfile, /default-user/);
+        await connected.waitForFunction(key => localStorage.getItem(key) === null, legacyKey);
+        const saved = await client.request.post(base + '/api/settings/get', {
+            headers: { 'X-CSRF-Token': token }, data: {},
+        });
+        assert(saved.ok());
+        const response = await saved.json();
+        const settings = typeof response.settings === 'string' ? JSON.parse(response.settings) : response.settings;
+        assert.equal(settings.extension_settings[legacyKey].chubToken, 'SYNTHETIC_UNOWNED_BACKUP');
+        console.log('Local media, per-card consent, isolated settings and verified browser backup restoration passed');
     } finally {
         await browser?.close();
         await stop();

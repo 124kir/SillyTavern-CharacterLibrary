@@ -1,7 +1,8 @@
 export default {
     "ui.load-local-card-media": "Load external media for this card",
+    "ui.settings-current-window-only": "Settings apply to this window. Open Character Library from SillyTavern to save them.",
     "ui.restore-legacy-settings": "Restore browser backup",
-    "ui.restore-legacy-settings-confirm": "Restore the browser backup, including any saved provider credentials, into profile {0}?",
+    "ui.restore-legacy-settings-confirm": "Restore the browser backup, including any saved provider credentials, into profile {p0}?",
     "ui.restore-legacy-settings-pending": "Browser backup kept. Open Character Library from SillyTavern and verify the profile before restoring.",
     "ui.catalog-chat-never": "Never",
     "ui.catalog-chat-unknown": "Unknown",

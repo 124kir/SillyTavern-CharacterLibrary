@@ -130,7 +130,6 @@ function classifiedHampterError(fallback, res) {
     const classified = classifyErrorPage(res.body, res.status);
     const err = hampterError(classified || fallback, 'HAMPTER_BLOCKED', res.status);
     err.classified = !!classified;
-    err.bodySnippet = (res.body || '').slice(0, 300);
     err.browserError = res.browserError || '';
     if (classified && /waiting room/i.test(classified)) err.queueWaitMinutes = parseQueueWait(res.body);
     return err;

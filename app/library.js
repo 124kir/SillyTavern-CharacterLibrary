@@ -1276,7 +1276,7 @@ async function restoreLegacySettingsBackup() {
     const profile = await fetchSettingsProfile();
     if (settingsProfileId(profile) !== settingsProfileKey) return false;
 
-    const prompt = globalThis.clTranslateMarkup?.("ui.restore-legacy-settings-confirm", [profile.handle])
+    const prompt = globalThis.clTranslateUi?.("ui.restore-legacy-settings-confirm", { p0: profile.handle })
         ?? 'Restore the browser backup, including any saved provider credentials, into profile ' + profile.handle + '?';
     if (!window.confirm(prompt)) return false;
     setSettings(legacy.settings);
@@ -3790,7 +3790,12 @@ function setupSettingsModal() {
         if (searchTagline && searchTaglineCheckbox) searchTagline.checked = searchTaglineCheckbox.checked;
         if (sortSelect) sortSelect.value = defaultSortSelect.value;
         
-        showToast((globalThis.clTranslateUi?.("ui.settings-saved") ?? 'Settings saved'), 'success');
+        if (typeof profileSettingsContext()?.saveSettingsDebounced === 'function') {
+            showToast((globalThis.clTranslateUi?.("ui.settings-saved") ?? 'Settings saved'), 'success');
+        } else {
+            showToast((globalThis.clTranslateUi?.("ui.settings-current-window-only")
+                ?? 'Settings apply to this window. Open Character Library from SillyTavern to save them.'), 'warning');
+        }
         closeModal();
         
         performSearch();
@@ -24087,12 +24092,6 @@ async function readBodyWithCap(response, maxBytes) {
     return merged.buffer;
 }
 
-// encodeURIComponent leaves !'()* literal; strict reverse proxies/WAFs 403 literal
-// parens (postimg "(1)" filenames are the common trigger), so escape them for /proxy/
-function proxyEncode(url) {
-    return encodeURIComponent(url).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
-}
-
 async function downloadMediaToMemory(url, timeoutMs = 30000, abortSignal = null) {
     try {
         const safety = isUrlSafeForDownload(url);
@@ -24132,19 +24131,13 @@ async function downloadMediaToMemory(url, timeoutMs = 30000, abortSignal = null)
                 });
             } catch (directError) {
                 if (directError.name === 'AbortError') throw directError;
-                // fetch() rejected (CORS/network) — try proxy
                 usedProxy = true;
-                const proxyUrl = `/proxy/${proxyEncode(url)}`;
-                response = await fetch(proxyUrl, { signal: controller.signal });
+                response = await apiRequest('/plugins/cl-helper/media-fetch', 'POST', { url }, {
+                    signal: controller.signal, redirect: 'error', referrerPolicy: 'no-referrer',
+                });
             }
 
             if (!response.ok) {
-                if (response.status === 404) {
-                    const text = await response.text();
-                    if (text.includes('CORS proxy is disabled')) {
-                        throw new Error('CORS blocked and proxy is disabled');
-                    }
-                }
                 const httpErr = new Error(`${usedProxy ? 'Proxy ' : ''}HTTP ${response.status}`);
                 httpErr.httpStatus = response.status;
                 throw httpErr;
