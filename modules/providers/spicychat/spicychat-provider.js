@@ -733,6 +733,7 @@ class SpicyChatProvider extends ProviderBase {
             }
             options.signal?.throwIfAborted();
             return await importFromPng({
+                provider: this, signal: options.signal,
                 characterCard: card, imageBuffer,
                 fileName: 'spicy_' + String(id).replace(/[^\w-]/g, '') + '.png',
                 characterName: detail.name,

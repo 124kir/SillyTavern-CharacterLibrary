@@ -5,6 +5,8 @@ import { t as clLocaleText, markupText as clLocaleMarkup } from '../i18n.js';
 // and the import pipeline shared by all provider implementations.
 
 import CoreAPI from '../core-api.js';
+import { prepareProviderImport } from './import-journal.js';
+import { sourceKey } from './library-source-index.js';
 
 // ========================================
 // CONSTANTS
@@ -793,7 +795,7 @@ export async function importFromPng({
     providerCharId = null,
     fullPath = null,
     avatarUrl = null,
-    api, beforeWrite, onWriteStart, onCardWritten, operationId, writeTimeout, publicFields
+    api, provider, signal, beforeWrite, onWriteStart, onCardWritten, operationId, writeTimeout, publicFields
 }) {
     if (characterCard?.data?.name && characterCard.data.name.length > 128) {
         characterCard.data.name = characterCard.data.name.substring(0, 128).trimEnd();
@@ -804,11 +806,6 @@ export async function importFromPng({
         characterCard.data.tags = CoreAPI.applyTagAliases(characterCard.data.tags);
     }
 
-    if (operationId) {
-        characterCard.data.extensions ??= {};
-        characterCard.data.extensions.character_library_import_id = operationId;
-    }
-
     const safeName = fileName.replace(/[^a-zA-Z0-9_.-]/g, '_');
 
     let pngBuffer = await ensurePng(imageBuffer, api);
@@ -816,6 +813,29 @@ export async function importFromPng({
 
     if (!pngBuffer) {
         pngBuffer = await generatePlaceholder();
+    }
+
+    const scope = globalThis.getLibraryAnalysisContext?.()?.scope;
+    let journal;
+    if (!operationId && provider && scope) {
+        const link = provider.getLinkInfo(characterCard);
+        const id = sourceKey(provider.id, link);
+        if (!id) throw new Error(clLocaleText('discovery.journal.source-conflict'));
+        journal = await prepareProviderImport(api, scope, { provider:provider.id, id }, async () => {
+            await api.refreshCharacters(true);
+            const probe = globalThis.ProviderRegistry?.probeLibrarySource(provider.id, link);
+            if (probe?.matches.length === 1 && !probe.conflicts.length && probe.state === 'confirmed') {
+                return probe.matches[0].avatar;
+            }
+        });
+        if (journal.alreadySaved) throw new Error(clLocaleText('ui.already-in-your-library-1fcd2dcf'));
+        if (journal.uncertain) throw new Error(clLocaleText('discovery.journal.unconfirmed'));
+    }
+
+    operationId ??= journal?.id;
+    if (operationId) {
+        characterCard.data.extensions ??= {};
+        characterCard.data.extensions.character_library_import_id = operationId;
     }
 
     let embeddedPng = api.embedCharacterDataInPng(pngBuffer, characterCard);
@@ -831,12 +851,14 @@ export async function importFromPng({
 
     if (beforeWrite) await beforeWrite(characterCard.data, { publicFields, avatarUrl });
     const csrfToken = api.getCSRFToken?.();
+    signal?.throwIfAborted();
     await onWriteStart?.();
+    await journal?.start();
     const importResponse = await fetch('/api/characters/import', {
         method: 'POST',
         headers: { 'X-CSRF-Token': csrfToken },
         body: formData,
-        signal: writeTimeout ? AbortSignal.timeout(writeTimeout) : undefined
+        signal: writeTimeout || journal ? AbortSignal.timeout(writeTimeout || 30000) : undefined
     });
     formData = null;
 
@@ -847,7 +869,11 @@ export async function importFromPng({
     try { result = JSON.parse(responseText); }
     catch { throw new Error(`Invalid JSON response: ${responseText}`); }
     if (result.error) throw new Error('Import failed: Server returned error');
-    if (result.file_name) await onCardWritten?.(ensurePngExt(result.file_name));
+    const writtenAvatar = result.file_name && ensurePngExt(result.file_name);
+    if (writtenAvatar) {
+        await onCardWritten?.(writtenAvatar);
+        await journal?.written(writtenAvatar);
+    }
 
     // ST's V2 import path runs data.name through sanitize-filename, replacing
     // path-illegal chars like '|' (creators use them as separators) with '_'.
@@ -881,6 +907,8 @@ export async function importFromPng({
             api.showToast?.(clLocaleText("ui.imported-but-couldn-t-restore-special-aa9806df", { p0: (characterName) }), 'warning', 6000);
         }
     }
+
+    if (journal && !(await journal.confirm(writtenAvatar))) throw new Error(clLocaleText('discovery.journal.unconfirmed'));
 
     const mediaUrls = api.findCharacterMediaUrls?.(characterCard) || [];
     await CoreAPI.ensureExtractorsLoaded();
@@ -936,9 +964,9 @@ export function resolveGalleryMediaName(imageInfo, api) {
  * @param {Object} api - CoreAPI reference
  * @returns {Promise<{success: boolean, localPath?: string, filename?: string, error?: string}>}
  */
-export async function saveGalleryImage(downloadResult, imageInfo, folderName, contentHash, filePrefix, api) {
+export async function saveGalleryImage(downloadResult, imageInfo, folderName, contentHash, filePrefix, api, scope) {
     try {
-        const { arrayBuffer, contentType } = downloadResult;
+        const { contentType } = downloadResult;
         let extension = 'webp';
         if (contentType) {
             const mimeMap = {
@@ -958,33 +986,7 @@ export async function saveGalleryImage(downloadResult, imageInfo, folderName, co
         const shortHash = (contentHash?.length >= 8) ? contentHash.substring(0, 8) : 'nohash00';
         const filenameBase = `${filePrefix}_${shortHash}_${sanitizedName}`;
 
-        let base64Data = api.arrayBufferToBase64?.(arrayBuffer);
-        downloadResult.arrayBuffer = null;
-
-        const bodyStr = JSON.stringify({
-            image: base64Data,
-            filename: filenameBase,
-            format: extension,
-            ch_name: folderName
-        });
-        base64Data = null;
-
-        const csrfToken = api.getCSRFToken?.();
-        const resp = await fetch(`/api${api.getEndpoints?.()?.IMAGES_UPLOAD || '/images/upload'}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
-            body: bodyStr
-        });
-
-        if (!resp.ok) {
-            const errText = await resp.text();
-            throw new Error(`Upload failed: ${errText}`);
-        }
-
-        const saveResult = await resp.json();
-        if (!saveResult?.path) throw new Error('No path returned from upload');
-
-        return { success: true, localPath: saveResult.path, filename: `${filenameBase}.${extension}` };
+        return await api.saveDownloadedGalleryMedia(downloadResult, filenameBase, extension, folderName, scope);
     } catch (e) {
         return { success: false, error: e.message || String(e) };
     }

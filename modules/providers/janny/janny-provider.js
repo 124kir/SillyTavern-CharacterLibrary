@@ -813,6 +813,7 @@ class JannyProvider extends ProviderBase {
             }
 
             return await importFromPng({
+                provider: this, signal: options.signal,
                 characterCard, imageBuffer,
                 fileName: `janny_${slugify(characterName)}.png`,
                 characterName, hasGallery: false,

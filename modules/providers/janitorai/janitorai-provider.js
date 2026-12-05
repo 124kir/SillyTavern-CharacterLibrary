@@ -424,6 +424,7 @@ class JanitoraiProvider extends ProviderBase {
             }
 
             return await importFromPng({
+                provider: this, signal: options.signal,
                 characterCard,
                 imageBuffer,
                 fileName: `janitorai_${slugify(characterName)}.png`,

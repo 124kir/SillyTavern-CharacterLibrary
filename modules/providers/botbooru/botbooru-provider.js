@@ -736,6 +736,7 @@ class BotbooruProvider extends ProviderBase {
             const hasGallery = (post?.mini_gallery?.images || []).some(i => i.status === 'approved');
 
             const result = await importFromPng({
+                provider: this, signal: options.signal,
                 characterCard, imageBuffer,
                 fileName: `botbooru_${slugify(characterName)}.png`,
                 characterName,

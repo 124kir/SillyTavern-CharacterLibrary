@@ -448,6 +448,7 @@ class SaucepanProvider extends ProviderBase {
                 : (hit.portrait_count || 0) > 0;
 
             return await importFromPng({
+                provider: this, signal: options.signal,
                 characterCard, imageBuffer,
                 fileName: `saucepan_${slugify(characterName)}.png`,
                 characterName,

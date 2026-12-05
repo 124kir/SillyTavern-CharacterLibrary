@@ -2,6 +2,7 @@ import { t as clLocaleText } from './i18n.js';
 import { markupText as clLocaleMarkup } from './i18n.js';
 import CoreAPI from './core-api.js';
 import { createLibraryJob, withLibraryMediaJob } from './library-job.js';
+import { createSafeProfileFile } from './profile-cas-store.js';
 
 // ========================================
 // MEDIA DOWNLOAD QUEUE
@@ -19,10 +20,6 @@ const currentMediaOwner = () => globalThis.getLibraryAnalysisContext?.()?.scope 
 let jobs = [];              // rich in-memory jobs, FIFO by enqueue order
 let working = false;
 let abortController = null;
-let loaded = false;
-let saving = false;
-let saveQueued = false;
-let _loadingPromise = null;
 
 const listeners = new Set();
 let _lastNotify = 0;
@@ -42,82 +39,46 @@ function canonicalAvatar(avatar) {
 // FILE I/O
 // ========================================
 
-async function fileUpload(name, data) {
-    const base64 = CoreAPI.utf8ToBase64(JSON.stringify(data));
-    const resp = await CoreAPI.apiRequest('/files/upload', 'POST', { name, data: base64 });
-    if (!resp.ok) {
-        const err = await resp.text().catch(() => resp.statusText);
-        throw new Error(`Queue file upload failed (${resp.status}): ${err}`);
-    }
-    return resp.json();
+function queueStore(owner) {
+    return createSafeProfileFile(CoreAPI, {
+        name:QUEUE_FILE, label:'media queue', scope:owner,
+        empty:() => ({ version:STORAGE_VERSION, jobs:[] }),
+        validate(data) {
+            if (data?.version !== STORAGE_VERSION || !Array.isArray(data.jobs)) throw new Error('Invalid media queue');
+            return data;
+        },
+    });
 }
 
-async function fileRead(name) {
-    try {
-        const resp = await fetch(`/user/files/${name}`, { cache: 'no-store' });
-        if (!resp.ok) return null;
-        const text = await resp.text();
-        if (!text || !text.trim()) return null;
-        return JSON.parse(text);
-    } catch {
-        return null;
-    }
-}
-
-// ========================================
-// PERSISTENCE
-// Only pending/active survive a reload; done/failed are session-visible only.
-// Active resumes as pending (hash dedupe makes the re-run skip finished files).
-// ========================================
-
-function serializeQueue() {
-    return {
-        version: STORAGE_VERSION,
-        jobs: jobs
-            .filter(j => (!j.owner || j.owner === currentMediaOwner()) && (j.state === 'pending' || j.state === 'active'))
-            .map(j => ({ id:j.id, owner:j.owner, avatar: j.avatar, name: j.name, folderName: j.folderName, phases: j.phases })),
-    };
-}
-
-async function saveQueueFile() {
-    // First write may land before the boot read finished; complete the read
-    // first so we never clobber a file we havent seen
-    if (!loaded) await loadQueueFile();
-    const owner = currentMediaOwner();
-    if (jobs.some(job => job.owner && job.owner !== owner)) return;
-    if (saving) {
-        saveQueued = true;
-        return;
-    }
-    saving = true;
-    try {
-        const data = serializeQueue();
-        await fileUpload(QUEUE_FILE, data);
-        CoreAPI.debugLog(`[MediaDLQueue] Saved queue file (${data.jobs.length} entries)`);
-    } catch (e) {
-        console.error('[MediaDLQueue] Save failed:', e.message);
-    } finally {
-        saving = false;
-        if (saveQueued) {
-            saveQueued = false;
-            saveQueueFile();
+async function persistJob(job, remove = false) {
+    if (!job.owner || job.owner !== currentMediaOwner()) throw new Error('Media profile changed');
+    await queueStore(job.owner).change(data => {
+        const keep = entry => canonicalAvatar(entry?.avatar) !== job.avatar;
+        data.jobs = data.jobs.filter(keep);
+        if (!remove) {
+            const { id, owner, avatar, name, folderName, phases } = job;
+            data.jobs.push({ id, owner, avatar, name, folderName, phases });
         }
-    }
+    });
 }
 
-let _persistedEntries = null;
+function queuePersistence(job) {
+    // Surface write failure before starting I/O and avoid an unhandled rejection while queued.
+    job.persisted = persistJob(job).then(() => null, error => error);
+}
+
+function forgetJob(job) {
+    return Promise.resolve(job.persisted).then(() => persistJob(job, true)).catch(error => {
+        CoreAPI.debugLog('[MediaDLQueue] Could not acknowledge media queue change:', error.message);
+    });
+}
 
 async function loadQueueFile() {
-    if (loaded) return _persistedEntries || [];
-    if (_loadingPromise) return _loadingPromise;
-    _loadingPromise = (async () => {
-        const data = await fileRead(QUEUE_FILE);
-        loaded = true;
-        _loadingPromise = null;
-        _persistedEntries = (data && data.version === STORAGE_VERSION && Array.isArray(data.jobs)) ? data.jobs : [];
-        return _persistedEntries;
-    })();
-    return _loadingPromise;
+    const owner = currentMediaOwner();
+    if (!owner) throw new Error('Media profile unavailable');
+    const document = await queueStore(owner).read();
+    if (owner !== currentMediaOwner()) throw new Error('Media profile changed');
+    return document.jobs.filter(entry => entry && (!entry.owner || entry.owner === owner));
 }
 
 // ========================================
@@ -163,7 +124,7 @@ export function enqueueJob(payload) {
     const existing = jobs.findIndex(j => j.avatar === avatar && j.state !== 'active' && j.state !== 'done');
     if (existing !== -1) jobs.splice(existing, 1);
     const pseudoChar = payload.pseudoChar ? { ...payload.pseudoChar, avatar } : undefined;
-    jobs.push({
+    const job = {
         ...createLibraryJob({ id:'media:' + avatar, owner:currentMediaOwner(), type:'media', state:'pending' }),
         avatar,
         name: payload.name || avatar,
@@ -179,8 +140,9 @@ export function enqueueJob(payload) {
         totals: null,
         error: '',
         enqueuedAt: Date.now(),
-    });
-    saveQueueFile();
+    };
+    jobs.push(job);
+    queuePersistence(job);
     notify(true);
     runNext();
     return true;
@@ -191,6 +153,7 @@ export function retryJob(avatar) {
     if (!job) return false;
     // Retry runs in self-scan mode: the original URL lists may be stale and
     // the card is in the library by now, so a fresh scan is the safer source
+    job.verifyExisting = true;
     job.embeddedUrls = undefined;
     job.lorebookUrls = undefined;
     job.galleryPageUrls = undefined;
@@ -199,7 +162,7 @@ export function retryJob(avatar) {
     job.state = 'pending';
     job.error = '';
     job.progress = { phase: '', done: 0, total: 0 };
-    saveQueueFile();
+    queuePersistence(job);
     notify(true);
     runNext();
     return true;
@@ -213,7 +176,7 @@ export function removeJob(avatar) {
         return true; // worker finalizes it as aborted; caller can remove after
     }
     jobs = jobs.filter(j => j !== job);
-    saveQueueFile();
+    void forgetJob(job);
     notify(true);
     return true;
 }
@@ -223,6 +186,9 @@ export function abortCurrentJob() {
 }
 
 export function clearFinishedJobs() {
+    for (const job of jobs) {
+        if (job.state === 'failed' || job.state === 'aborted') void forgetJob(job);
+    }
     jobs = jobs.filter(j => j.state === 'pending' || j.state === 'active');
     notify(true);
 }
@@ -232,7 +198,7 @@ export function onCharacterDeleted(avatar) {
     if (!job) return;
     if (job.state === 'active') abortController?.abort();
     jobs = jobs.filter(j => j !== job);
-    saveQueueFile();
+    void forgetJob(job);
     notify(true);
 }
 
@@ -265,14 +231,21 @@ async function runNext() {
         if (!char) throw new Error('Character not found in library');
 
         const signal = abortController.signal;
-        const result = await withLibraryMediaJob(job.owner, { signal }, () => {
-            if (job.owner && job.owner !== currentMediaOwner()) throw new Error('Media profile changed');
-            return CoreAPI.downloadCharacterMedia(char, job.folderName, {
+        const failure = await job.persisted;
+        if (failure) throw failure;
+        const result = await withLibraryMediaJob(job.owner, { signal }, async () => {
+            if (job.owner !== currentMediaOwner()) throw new Error('Media profile changed');
+            const pending = await loadQueueFile();
+            if (!pending.some(entry => canonicalAvatar(entry.avatar) === job.avatar)) return null;
+            signal.throwIfAborted();
+            const result = await CoreAPI.downloadCharacterMedia(char, job.folderName, {
                 embeddedUrls: job.embeddedUrls,
                 lorebookUrls: job.lorebookUrls,
                 galleryPageUrls: job.galleryPageUrls,
                 providerOverride: job.providerOverride,
                 phases: job.phases,
+                verifyExisting: job.verifyExisting,
+                scope: job.owner || undefined,
                 signal,
                 onPhaseStart: (phase, ctx) => {
                     job.progress.phase = phase;
@@ -287,10 +260,12 @@ async function runNext() {
                     notify();
                 },
             });
+            if (result?.aborted || (result && !result.incomplete && !result.totals?.errors)) await persistJob(job, true);
+            return result;
         });
 
         job.totals = job.result = result?.totals || null;
-        if (result?.aborted) {
+        if (signal.aborted || result?.aborted) {
             job.state = 'aborted';
             job.error = 'Cancelled';
         } else if (result?.incomplete || (result?.totals?.errors || 0) > 0) {
@@ -299,7 +274,7 @@ async function runNext() {
         } else {
             job.state = 'done';
             job.resumable = false;
-            CoreAPI.markMediaLocalizationComplete(job.avatar);
+            if (result && job.owner === currentMediaOwner()) CoreAPI.markMediaLocalizationComplete(job.avatar);
         }
     } catch (e) {
         job.state = abortController?.signal.aborted ? 'aborted' : 'failed';
@@ -308,7 +283,7 @@ async function runNext() {
     } finally {
         working = false;
         abortController = null;
-        saveQueueFile();
+        if (job.state === 'aborted') void forgetJob(job);
         notify(true);
         runNext();
     }
@@ -319,10 +294,15 @@ async function runNext() {
 // ========================================
 
 async function resumePersistedJobs() {
-    const persisted = await loadQueueFile();
+    let persisted;
+    try {
+        persisted = await loadQueueFile();
+    } catch (error) {
+        CoreAPI.debugLog('[MediaDLQueue] Could not restore queue:', error.message);
+        return;
+    }
     CoreAPI.debugLog(`[MediaDLQueue] Resume check: ${persisted.length} persisted entr${persisted.length === 1 ? 'y' : 'ies'}`);
     if (!persisted.length) return;
-    const completed = CoreAPI.getCompletedMediaLocalizations() || new Set();
     const all = CoreAPI.getAllCharacters();
     let resumed = 0;
     for (const entry of persisted) {
@@ -332,10 +312,6 @@ async function resumePersistedJobs() {
             continue;
         }
         const avatar = canonicalAvatar(entry.avatar);
-        if (completed.has?.(avatar)) {
-            CoreAPI.debugLog('[MediaDLQueue] Resume skip (already completed):', avatar);
-            continue;
-        }
         if (!all.some(c => c.avatar === avatar)) {
             CoreAPI.debugLog('[MediaDLQueue] Resume skip (character not found):', avatar);
             continue;
@@ -347,6 +323,7 @@ async function resumePersistedJobs() {
             name: entry.name || avatar,
             folderName: entry.folderName,
             phases: entry.phases || undefined,
+            verifyExisting: true,
             state: 'pending',
             progress: { phase: '', done: 0, total: 0 },
             totals: null,
@@ -359,9 +336,6 @@ async function resumePersistedJobs() {
         CoreAPI.debugLog(`[MediaDLQueue] Resumed ${resumed} persisted job(s)`);
         notify(true);
         runNext();
-    } else {
-        // Stale file (everything finished or got deleted); rewrite it empty
-        saveQueueFile();
     }
 }
 
@@ -495,7 +469,7 @@ function init() {
 
     // Read the persisted file immediately so saves are never gated on the
     // resume timing below (an import can land before characters finish loading)
-    loadQueueFile();
+
 
     // Resume needs data.extensions intact (provider gallery discovery reads the
     // link), so under ST lazy loading wait for recovery, not just the char list

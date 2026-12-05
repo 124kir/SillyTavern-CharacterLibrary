@@ -291,6 +291,10 @@ export function replaceMediaUrlsInText(text, urlMap) {
  * @param {string} name - Folder name to sanitize
  * @returns {string} Sanitized folder name
  */
+export function saveDownloadedGalleryMedia(downloadResult, filename, format, folder, scope) {
+    return window.saveDownloadedGalleryMedia(downloadResult, filename, format, folder, scope);
+}
+
 export function sanitizeFolderName(name) {
     return window.sanitizeFolderName?.(name) ?? '';
 }
@@ -1544,6 +1548,7 @@ export default {
     getGalleryThumbUrl,
     createThumbLoader,
     sanitizeFolderName,
+    saveDownloadedGalleryMedia,
     getCharacterGalleryInfo,
     getCharacterGalleryId,
     extensionsReady,

@@ -36,3 +36,43 @@ test('resuming a pre-write job fences the first tab and a write intent cannot be
     assert.equal(importJobState((await first.read(scope)).jobs[0].phase), 'imported');
     await assert.rejects(first.read('b'.repeat(64)), /profile changed/);
 });
+
+test('provider imports fence competing writers and verify a lost upload response before retry', async () => {
+    const { prepareProviderImport } = await fixture().load('modules/providers/import-journal.js');
+    const scope = 'a'.repeat(64);
+    const revision = 'b'.repeat(64);
+    let version = 0, jobs = [], saved;
+    const api = { async apiRequest(path, method, data) {
+        if (path.endsWith('-proof')) {
+            assert.equal(data.scope, scope);
+            return Response.json({ matches: saved?.avatar === data.avatar && saved.id === data.operation, revision });
+        }
+        if (method === 'GET') return Response.json({ scope, version, jobs });
+        if (data.version !== version) return Response.json({}, { status:409 });
+        jobs = structuredClone(data.jobs);
+        return Response.json({ scope, version:++version, jobs });
+    } };
+    const prepare = (id = 'Author/Card') => prepareProviderImport(api, scope, { provider:'chub', id },
+        async () => saved?.avatar, randomUUID);
+    const first = await prepare();
+    const competing = await prepare('author/card');
+    assert.equal(first.id, competing.id);
+    await assert.rejects(first.start(), /another tab/);
+    await competing.start();
+    assert.equal((await prepare()).uncertain, true);
+    assert.equal(jobs.length, 1);
+    saved = { id:competing.id, avatar:'Synthetic.png' };
+    assert.equal((await prepare()).alreadySaved, true);
+    assert.equal(jobs[0].phase, 'completed');
+    assert.equal(jobs[0].revision, revision);
+    const confirmedVersion = version;
+    assert.equal((await prepare()).alreadySaved, true);
+    assert.equal(version, confirmedVersion);
+
+    const other = await prepare('author/second-card');
+    await other.start();
+    saved = { id:other.id, avatar:'Second.png' };
+    await other.written(saved.avatar);
+    assert.equal(await other.confirm(saved.avatar), true);
+    assert.equal(jobs[1].phase, 'completed');
+});

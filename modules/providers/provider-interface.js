@@ -597,7 +597,7 @@ export class ProviderBase {
                 }
             };
         })();
-        const { useFastSkip, validateHeaders, ensureHashMap } = dedup;
+        const { useFastSkip, validateHeaders, ensureHashMap, scope } = dedup;
         let { fileNameIndex } = dedup;
 
         if (useFastSkip && !fileNameIndex) {
@@ -662,7 +662,7 @@ export class ProviderBase {
             }
 
             if (onLogUpdate && imgLog) onLogUpdate(imgLog, `Saving ${displayUrl}...`, 'pending');
-            const saveResult = await saveGalleryImage(dl, image, folderName, contentHash, this.galleryFilePrefix, api);
+            const saveResult = await saveGalleryImage(dl, image, folderName, contentHash, this.galleryFilePrefix, api, scope);
             dl = null;
 
             if (saveResult.success) {

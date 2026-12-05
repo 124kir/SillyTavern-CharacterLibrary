@@ -415,6 +415,7 @@ class WyvernProvider extends ProviderBase {
             wyvernMetadataCache.delete(charId);
 
             return await importFromPng({
+                provider: this, signal: options.signal,
                 characterCard,
                 imageBuffer,
                 fileName: `wyvern_${slugify(characterName)}.png`,

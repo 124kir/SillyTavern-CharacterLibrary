@@ -567,6 +567,7 @@ class PygmalionProvider extends ProviderBase {
             const galleryImages = getGalleryImages(char);
 
             return await importFromPng({
+                provider: this, signal: options.signal,
                 characterCard, imageBuffer,
                 fileName: `pyg_${slugify(characterName)}.png`,
                 characterName,

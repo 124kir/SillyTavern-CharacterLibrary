@@ -743,6 +743,7 @@ class ChubProvider extends ProviderBase {
             chubMetadataCache.delete(fullPath);
 
             return await importFromPng({
+                provider: this, signal: options.signal,
                 characterCard, imageBuffer,
                 fileName: `chub_${slugify(characterName)}.png`,
                 characterName, hasGallery,

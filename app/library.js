@@ -23282,8 +23282,8 @@ async function validateFileByHead(localPath) {
  * @param {string} folderName
  * @returns {Promise<{fileNameIndex: Map|null, hashMap: Map|null, ensureHashMap: function, useFastSkip: boolean, validateHeaders: boolean}>}
  */
-async function buildDedupState(folderName) {
-    const useFastSkip = getSetting('fastFilenameSkip') || false;
+async function buildDedupState(folderName, { verifyExisting = false, scope = libraryIndexScope } = {}) {
+    const useFastSkip = !verifyExisting && getSetting('fastFilenameSkip') || false;
     const validateHeaders = useFastSkip && (getSetting('fastSkipValidateHeaders') || false);
 
     let fileNameIndex = null;
@@ -23293,13 +23293,13 @@ async function buildDedupState(folderName) {
         fileNameIndex = await getExistingFileIndex(folderName);
         debugLog(`[DedupState] Fast skip: ${fileNameIndex.size} indexed files for ${folderName}`);
     } else {
-        hashMap = await getExistingFileHashes(folderName);
+        hashMap = await getExistingFileHashes(folderName, { verifyExisting });
         debugLog(`[DedupState] Hash map: ${hashMap.size} entries for ${folderName}`);
     }
 
     async function ensureHashMap() {
         if (!hashMap) {
-            hashMap = await getExistingFileHashes(folderName);
+            hashMap = await getExistingFileHashes(folderName, { verifyExisting });
             debugLog(`[DedupState] Lazy hash map built: ${hashMap.size} entries for ${folderName}`);
         }
         return hashMap;
@@ -23316,7 +23316,7 @@ async function buildDedupState(folderName) {
         return fileNameIndex;
     }
 
-    return { fileNameIndex, hashMap, ensureHashMap, ensureNameIndex, useFastSkip, validateHeaders };
+    return { fileNameIndex, hashMap, ensureHashMap, ensureNameIndex, useFastSkip, validateHeaders, verifyExisting, scope };
 }
 
 /**
@@ -23344,7 +23344,7 @@ async function downloadEmbeddedMediaForCharacter(folderName, mediaUrls, options 
     
     // Use shared dedup state if provided, otherwise build our own
     const dedup = externalDedup || await buildDedupState(folderName);
-    const { useFastSkip, validateHeaders, ensureHashMap, ensureNameIndex } = dedup;
+    const { useFastSkip, validateHeaders, ensureHashMap, ensureNameIndex, scope } = dedup;
     let { fileNameIndex } = dedup;
     
     let startIndex = Date.now(); // Use timestamp as start index for unique filenames
@@ -23482,11 +23482,12 @@ async function downloadEmbeddedMediaForCharacter(folderName, mediaUrls, options 
                 // because the rebuilt hash map points at whichever copy is newest.
                 if (!fileNameIndex) fileNameIndex = await ensureNameIndex();
                 const underMyName = fileNameIndex.get(effName(url).toLowerCase());
-                if (underMyName && underMyName.fileName.startsWith(prefix + '_')) needsRename = false;
+                if (underMyName && underMyName.fileName.startsWith(prefix + '_')
+                    && (!dedup.verifyExisting || await galleryFileMatches(underMyName, contentHash))) needsRename = false;
             }
 
             if (needsRename) {
-                const renameResult = await renameToLocalizedFormat(existingFile, url, folderName, fileIndex, downloadResult, prefix, effName(url));
+                const renameResult = await renameToLocalizedFormat(existingFile, url, folderName, fileIndex, downloadResult, prefix, effName(url), scope);
                 downloadResult = null;
                 if (renameResult.success) {
                     renamedCount++;
@@ -23497,8 +23498,8 @@ async function downloadEmbeddedMediaForCharacter(folderName, mediaUrls, options 
                     const action = isProviderGalleryFile ? 'Converted' : (!hasCorrectPrefix && isAlreadyLocalized) ? 'Reclassified' : (hasWrongExtension ? 'Fixed extension' : 'Renamed');
                     if (onLogUpdate && logEntry) onLogUpdate(logEntry, `${action}: ${existingFile.fileName} → ${renameResult.newName}`, 'success');
                 } else {
-                    skippedCount++;
-                    if (onLogUpdate && logEntry) onLogUpdate(logEntry, `Skipped (rename failed): ${displayUrl}`, 'success');
+                    errorCount++;
+                    if (onLogUpdate && logEntry) onLogUpdate(logEntry, `Failed to rename: ${displayUrl}`, 'error');
                 }
             } else {
                 // Check if existing file was saved under a different URL's name.
@@ -23513,10 +23514,11 @@ async function downloadEmbeddedMediaForCharacter(folderName, mediaUrls, options 
                     // Alias guard: a prior run may already have saved this alias, and the hash map
                     // cant show it (one file per content hash), so consult the name index first.
                     if (!fileNameIndex) fileNameIndex = await ensureNameIndex();
-                    aliasWanted = !fileNameIndex.get(currentSanitized.toLowerCase());
+                    const alias = fileNameIndex.get(currentSanitized.toLowerCase());
+                    aliasWanted = !alias || (dedup.verifyExisting && !await galleryFileMatches(alias, contentHash));
                 }
                 if (aliasWanted) {
-                    const aliasResult = await saveMediaFromMemory({ arrayBuffer: downloadResult.arrayBuffer, contentType: downloadResult.contentType }, url, folderName, fileIndex, prefix, currentSanitized);
+                    const aliasResult = await saveMediaFromMemory({ arrayBuffer: downloadResult.arrayBuffer, contentType: downloadResult.contentType }, url, folderName, fileIndex, prefix, currentSanitized, scope);
                     downloadResult = null;
                     if (aliasResult.success) {
                         successCount++;
@@ -23524,8 +23526,8 @@ async function downloadEmbeddedMediaForCharacter(folderName, mediaUrls, options 
                         fileNameIndex?.set(currentSanitized.toLowerCase(), { fileName: aliasResult.filename, localPath: aliasResult.localPath });
                         if (onLogUpdate && logEntry) onLogUpdate(logEntry, `Saved alias: ${aliasResult.filename} (same content as ${existingFile.fileName})`, 'success');
                     } else {
-                        skippedCount++;
-                        if (onLogUpdate && logEntry) onLogUpdate(logEntry, `Skipped (already localized): ${displayUrl}`, 'success');
+                        errorCount++;
+                        if (onLogUpdate && logEntry) onLogUpdate(logEntry, `Failed to save alias: ${displayUrl}`, 'error');
                     }
                 } else {
                     skippedCount++;
@@ -23540,7 +23542,7 @@ async function downloadEmbeddedMediaForCharacter(folderName, mediaUrls, options 
         
         // Not a duplicate, save the file
         if (onLogUpdate && logEntry) onLogUpdate(logEntry, `Saving ${displayUrl}...`, 'pending');
-        const result = await saveMediaFromMemory(downloadResult, url, folderName, fileIndex, prefix, effName(url));
+        const result = await saveMediaFromMemory(downloadResult, url, folderName, fileIndex, prefix, effName(url), scope);
         downloadResult = null; // Release after save
         
         if (result.success) {
@@ -23577,11 +23579,11 @@ async function downloadEmbeddedMediaForCharacter(folderName, mediaUrls, options 
  * @param {Object} downloadResult - Result from downloadMediaToMemory
  * @param {string} [prefix='localized_media'] - Filename prefix
  */
-async function renameToLocalizedFormat(existingFile, originalUrl, folderName, index, downloadResult, prefix = 'localized_media', effectiveName = null) {
+async function renameToLocalizedFormat(existingFile, originalUrl, folderName, index, downloadResult, prefix = 'localized_media', effectiveName = null, scope) {
     try {
         // Save with new name using saveMediaFromMemory which determines correct extension
         // from the detected content type (via magic bytes), not the old filename
-        const saveResult = await saveMediaFromMemory(downloadResult, originalUrl, folderName, index, prefix, effectiveName);
+        const saveResult = await saveMediaFromMemory(downloadResult, originalUrl, folderName, index, prefix, effectiveName, scope);
         
         if (!saveResult.success) {
             return { success: false, error: saveResult.error };
@@ -23590,6 +23592,7 @@ async function renameToLocalizedFormat(existingFile, originalUrl, folderName, in
         // Delete the old file - API expects full relative path like "/user/images/CharName/file.png"
         const safeFolderName = sanitizeFolderName(folderName);
         const deletePath = `/user/images/${safeFolderName}/${existingFile.fileName}`;
+        if (scope !== libraryIndexScope) return { success: false, error: 'Gallery profile changed' };
         const deleteResponse = await apiRequest(ENDPOINTS.IMAGES_DELETE, 'POST', {
             path: deletePath
         });
@@ -23755,7 +23758,7 @@ function findCharacterMediaUrls(character, { split = false } = {}) {
  * Get hashes of all existing files in a character's gallery
  * @returns {Promise<Map<string, {fileName: string, localPath: string}>>} Map of hash -> file info
  */
-async function getExistingFileHashes(characterName) {
+async function getExistingFileHashes(characterName, { verifyExisting = false } = {}) {
     const hashMap = new Map();
     
     try {
@@ -23787,9 +23790,9 @@ async function getExistingFileHashes(characterName) {
             const localPath = `/user/images/${encodeURIComponent(safeFolderName)}/${encodeURIComponent(fileName)}`;
             
             try {
-                const fileResponse = await fetch(localPath);
+                const fileResponse = await fetch(localPath, { cache: verifyExisting ? 'no-store' : 'default' });
                 if (fileResponse.ok) {
-                    let buffer = await fileResponse.arrayBuffer();
+                    let buffer = await readBodyWithCap(fileResponse, MAX_MEDIA_BYTES);
                     const hash = await calculateHash(buffer);
                     buffer = null; // Release immediately — critical for mobile memory
                     hashMap.set(hash, { fileName, localPath });
@@ -24221,6 +24224,26 @@ async function downloadMediaToMemory(url, timeoutMs = 30000, abortSignal = null)
     }
 }
 
+async function galleryFileMatches(entry, expectedHash) {
+    try {
+        const response = await fetch(entry.localPath, { cache: 'no-store' });
+        return response.ok && await calculateHash(await readBodyWithCap(response, MAX_MEDIA_BYTES)) === expectedHash;
+    } catch {
+        return false;
+    }
+}
+
+async function saveDownloadedGalleryMedia(downloadResult, filename, format, folder, scope = libraryIndexScope) {
+    if (!scope) throw new Error('Gallery profile unavailable');
+    const image = arrayBufferToBase64(downloadResult.arrayBuffer);
+    downloadResult.arrayBuffer = null;
+    const response = await apiRequest('/plugins/cl-helper/library-media-save', 'POST', { scope, folder, filename, format, image });
+    if (!response.ok) throw new Error('Gallery upload failed (HTTP ' + response.status + ')');
+    const result = await response.json();
+    if (!result?.path || !result.filename) throw new Error('Gallery upload could not be confirmed');
+    return { success: true, localPath: result.path, filename: result.filename };
+}
+
 /**
  * Save a media file from memory (already downloaded ArrayBuffer) to character's gallery
  * @param {Object} downloadResult - Result from downloadMediaToMemory
@@ -24229,9 +24252,9 @@ async function downloadMediaToMemory(url, timeoutMs = 30000, abortSignal = null)
  * @param {number} index - File index for naming
  * @param {string} [prefix='localized_media'] - Filename prefix
  */
-async function saveMediaFromMemory(downloadResult, url, folderName, index, prefix = 'localized_media', effectiveName = null) {
+async function saveMediaFromMemory(downloadResult, url, folderName, index, prefix = 'localized_media', effectiveName = null, scope) {
     try {
-        const { arrayBuffer, contentType } = downloadResult;
+        const { contentType } = downloadResult;
         
         // Determine file extension from content type (detected via magic bytes)
         let extension = 'png'; // Default for images
@@ -24290,50 +24313,7 @@ async function saveMediaFromMemory(downloadResult, url, folderName, index, prefi
         // Generate local filename
         const filenameBase = `${prefix}_${index}_${sanitizedName}`;
         
-        // Convert arrayBuffer to base64 then release the buffer immediately.
-        // This prevents holding both the raw buffer (5MB) and the base64 string (6.7MB)
-        // simultaneously during the upload await — critical for mobile memory.
-        let base64Data = arrayBufferToBase64(arrayBuffer);
-        // Break the reference so the ArrayBuffer can be GC'd during upload
-        downloadResult.arrayBuffer = null;
-        
-        // Build JSON body, then release the base64 string — the JSON body contains it.
-        const bodyStr = JSON.stringify({
-            image: base64Data,
-            filename: filenameBase,
-            format: extension,
-            ch_name: folderName
-        });
-        base64Data = null; // Release — serialized into bodyStr
-        
-        // Use fetch directly (instead of apiRequest) so we control the body lifecycle
-        const csrfToken = getCSRFToken();
-        const saveResponse = await fetch(`${API_BASE}${ENDPOINTS.IMAGES_UPLOAD}`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'X-CSRF-Token': csrfToken
-            },
-            body: bodyStr
-        });
-        
-        if (!saveResponse.ok) {
-            const errorText = await saveResponse.text();
-            throw new Error(`Upload failed: ${errorText}`);
-        }
-        
-        const saveResult = await saveResponse.json();
-        
-        if (!saveResult || !saveResult.path) {
-            throw new Error('No path returned from upload');
-        }
-        
-        return {
-            success: true,
-            localPath: saveResult.path,
-            filename: `${filenameBase}.${extension}`
-        };
-        
+        return await saveDownloadedGalleryMedia(downloadResult, filenameBase, extension, folderName, scope);
     } catch (error) {
         return {
             success: false,
@@ -24458,7 +24438,7 @@ async function downloadCharacterMedia(character, folderName, options = {}) {
         lorebookUrls: overrideLorebook,
         galleryPageUrls: overrideGalleryPages,
         providerOverride,
-        phases: restrictPhases
+        phases: restrictPhases, verifyExisting = false, scope = libraryIndexScope,
     } = options;
 
     const emptyPhase = () => ({ success: 0, skipped: 0, errors: 0, renamed: 0, filenameSkipped: 0 });
@@ -24543,7 +24523,7 @@ async function downloadCharacterMedia(character, folderName, options = {}) {
     }
 
     // Build shared dedup state once
-    const dedupState = await buildDedupState(folderName);
+    const dedupState = await buildDedupState(folderName, { verifyExisting, scope });
 
     // Collision scope spans both phases: a filename reused between a card field and the lorebook
     // must qualify the same way a within-field reuse does.
@@ -30376,6 +30356,7 @@ window.collectCardTextChunks = collectCardTextChunks;
 
 // Generic import pipeline utilities - used by provider importCharacter() implementations
 window.downloadMediaToMemory = downloadMediaToMemory;
+window.saveDownloadedGalleryMedia = saveDownloadedGalleryMedia;
 window.isUrlSafeForDownload = isUrlSafeForDownload;
 window.calculateHash = calculateHash;
 window.getExistingFileHashes = getExistingFileHashes;

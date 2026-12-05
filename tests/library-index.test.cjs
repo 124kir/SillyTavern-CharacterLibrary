@@ -12,7 +12,18 @@ const { createHash } = require('node:crypto');
 const { registerHooks } = require('node:module');
 const nativeOpen = require('node:fs/promises').open;
 let blockedOpen;
-globalThis.libraryTestOpen = (filename, ...args) => {
+let partialWrite;
+globalThis.libraryTestOpen = async (filename, ...args) => {
+    if (partialWrite && args[0] === 'wx' && /[\\/]\.cl-media-/.test(filename)) {
+        const handle = await nativeOpen(filename, ...args);
+        return {
+            async writeFile(data) {
+                await handle.writeFile(data.subarray(0, 12));
+                throw Object.assign(new Error('Synthetic partial disk write'), { code:'ENOSPC' });
+            },
+            close: () => handle.close(),
+        };
+    }
     if (blockedOpen && filename.endsWith(blockedOpen.suffix)) {
         const { code } = blockedOpen;
         blockedOpen = null;
@@ -635,6 +646,45 @@ if (process.env.CL_TAG_BENCH) {
         });
     }
 }
+
+
+test('library media publishes complete uploads and reconciles a lost response without replacement', async () => {
+    const p = profile('media-write');
+    const other = profile('media-other');
+    const scope = (await request(current, p)).body.scope;
+    const target = join(p.userImages, 'Gallery', 'fixture.png');
+    const body = { scope, folder:'Gallery', filename:'fixture', format:'png', image:png.toString('base64') };
+    const upload = (values = {}, directories = p) => request('post /library-media-save', directories, { body:{ ...body, ...values } });
+    assert.equal((await upload({}, other)).statusCode, 409);
+    assert.deepEqual(fs.readdirSync(other.userImages), []);
+
+    partialWrite = true;
+    try {
+        assert.equal((await upload()).statusCode, 503);
+        assert.equal(fs.existsSync(target), false);
+        assert.deepEqual(fs.readdirSync(join(p.userImages, 'Gallery')), []);
+    } finally { partialWrite = false; }
+
+    const response = await upload();
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.body.path, '/user/images/Gallery/fixture.png');
+    assert.deepEqual(fs.readFileSync(target), png);
+    const original = fs.statSync(target, { bigint:true });
+    assert.equal((await upload()).statusCode, 200);
+    assert.equal(fs.statSync(target, { bigint:true }).ino, original.ino);
+
+    // Reproduce interruption between publication and removal of the staging link.
+    const realTarget = join(await fs.promises.realpath(p.root), 'user', 'images', 'Gallery', 'fixture.png');
+    const nameHash = createHash('sha256').update(realTarget).digest('hex');
+    const orphan = join(p.userImages, 'Gallery', '.cl-media-' + nameHash + '-00000000-0000-0000-0000-000000000001.tmp');
+    fs.linkSync(target, orphan);
+    assert.equal((await upload()).statusCode, 200);
+    assert.equal(fs.existsSync(orphan), false);
+    assert.equal(fs.statSync(target).nlink, 1);
+
+    assert.equal((await upload({ image:Buffer.alloc(png.length, 7).toString('base64') })).statusCode, 409);
+    assert.deepEqual(fs.readFileSync(target), png);
+});
 
 test('preset CAS carries the same profile identity as the tag journal', async () => {
     const p = tagProfile('preset-cas'), second = tagProfile('preset-cas-other');

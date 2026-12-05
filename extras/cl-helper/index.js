@@ -14,7 +14,7 @@ import { Agent as HttpAgent } from 'node:http';
 import { Agent as HttpsAgent } from 'node:https';
 import { join, resolve, sep, dirname } from 'node:path';
 import { constants as fsConstants, existsSync, mkdirSync, readdirSync, rmSync, readFileSync, lstatSync, realpathSync, openSync, writeFileSync, fsyncSync, closeSync, renameSync, unlinkSync, fstatSync } from 'node:fs';
-import { lstat, realpath, readFile, writeFile, rename, unlink, readdir, mkdir, open, rm } from 'node:fs/promises';
+import { lstat, realpath, readFile, writeFile, rename, unlink, readdir, mkdir, open, rm, link } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as zlib from 'node:zlib';
 import { promisify } from 'node:util';
@@ -241,6 +241,74 @@ async function thumbnailProfile(req, gallery = false) {
     if (!dir || !req.user?.directories?.userImages) return null;
     const configured = await realpath(req.user.directories.userImages);
     return _pathEq(configured, dir) ? { profile: user, dir, owner: profile.profile } : null;
+}
+
+let mediaStoragePolicy;
+
+async function confirmStoredMedia(target, data) {
+    let info = await lstat(target, { bigint: true });
+    if (!info.isFile() || info.size !== BigInt(data.length)) return false;
+    if (info.nlink === 2n) {
+        // A stopped process can leave its staging link behind after publication.
+        const directory = dirname(target);
+        const prefix = '.cl-media-' + sha256(target) + '-';
+        for (const name of await readdir(directory)) {
+            if (!name.startsWith(prefix) || !importUuid.test(name.slice(prefix.length, -4)) || !name.endsWith('.tmp')) continue;
+            const candidate = join(directory, name);
+            const staged = await lstat(candidate, { bigint: true }).catch(error => {
+                if (error.code !== 'ENOENT') throw error;
+            });
+            if (staged?.isFile() && staged.dev === info.dev && staged.ino === info.ino) {
+                await unlink(candidate).catch(error => { if (error.code !== 'ENOENT') throw error; });
+                break;
+            }
+        }
+        info = await lstat(target, { bigint: true });
+    }
+    return regularFile(info) && data.equals(await readProfileFile(target, info, CL_MEDIA_LIMIT));
+}
+
+async function saveLibraryMedia(req, res) {
+    const { scope, folder, filename, format, image } = req.body || {};
+    const maxEncodedSize = Math.ceil(CL_MEDIA_LIMIT / 3) * 4;
+    if (typeof folder !== 'string' || folder.length > 255 || typeof filename !== 'string' || filename.length > 255
+        || typeof image !== 'string' || !image.length) return res.sendStatus(400);
+    if (image.length > maxEncodedSize) return res.sendStatus(413);
+    if (image.length % 4 !== 0 || !/^[a-z0-9+/]+={0,2}$/i.test(image)) return res.sendStatus(400);
+    try {
+        const profile = await thumbnailProfile(req, true);
+        if (!profile || scope !== sha256(profile.owner)) return res.sendStatus(409);
+        mediaStoragePolicy ??= import(pathToFileURL(join(process.cwd(), 'src/constants.js')).href).then(({ MEDIA_EXTENSIONS }) => ({
+            formats: new Set(MEDIA_EXTENSIONS),
+            sanitize: createRequire(join(process.cwd(), 'package.json'))('sanitize-filename'),
+        }));
+        const { formats, sanitize } = await mediaStoragePolicy;
+        if (!formats.has(format)) return res.sendStatus(400);
+        const folderName = sanitize(folder);
+        const mediaName = sanitize(filename.replace(/\.[^.]+$/, '') + '.' + format);
+        if (!validPictureName(folderName) || !validPictureName(mediaName) || !mediaName.endsWith('.' + format)) {
+            return res.sendStatus(400);
+        }
+        const data = Buffer.from(image, 'base64');
+        if (data.length > CL_MEDIA_LIMIT) return res.sendStatus(413);
+        const saved = await withLibraryResource(profile.owner, async () => {
+            const directory = await childDirectory(profile.dir, folderName, true);
+            if (!directory) return false;
+            const target = join(directory, mediaName);
+            try {
+                await writeAtomicProfileCache(directory, target, data, { exclusive: true });
+                return true;
+            } catch (error) {
+                if (error.code !== 'EEXIST') throw error;
+                return confirmStoredMedia(target, data);
+            }
+        }, { background: true });
+        if (!saved) return res.sendStatus(409);
+        res.set('Cache-Control', 'no-store');
+        return res.json({ filename: mediaName, path: '/user/images/' + folderName + '/' + mediaName });
+    } catch {
+        return res.sendStatus(503);
+    }
 }
 
 function thumbDimensions(buffer) {
@@ -4494,11 +4562,15 @@ const importPhases = new Set([
 const importFinished = new Set(['completed', 'media-completed', 'skipped', 'cancelled', 'updated', 'linked']);
 const importUuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
+const importPathProviders = new Set(['chartavern', 'chub']);
+const importIdProviders = new Set(['spicychat', 'jannyai', 'janitorai', 'pygmalion', 'wyvern', 'saucepan']);
+
 function validImportSource(provider, source) {
     return typeof source === 'string' && (
         provider === 'botbooru' && /^\d{1,20}$/.test(source)
-        || provider === 'spicychat' && /^[a-z0-9_-]{4,128}$/i.test(source)
-        || provider === 'chartavern' && /^[\p{L}\p{N}_~-][\p{L}\p{N}._~-]{0,199}\/[\p{L}\p{N}_~-][\p{L}\p{N}._~-]{0,199}$/u.test(source)
+        || importIdProviders.has(provider) && /^[a-z0-9_-]{1,128}$/i.test(source)
+        || provider === 'datacat' && /^(?:janitor|saucepan):[a-z0-9_-]{1,128}$/i.test(source)
+        || importPathProviders.has(provider) && /^[\p{L}\p{N}_~-][\p{L}\p{N}._%~-]{0,199}\/[\p{L}\p{N}_~-][\p{L}\p{N}._%~-]{0,199}$/u.test(source)
     );
 }
 
@@ -4555,7 +4627,8 @@ async function importJournalRoute(req, res) {
         if (req.body.version !== version) return res.sendStatus(409);
         if (!Array.isArray(next) || next.length > IMPORT_JOURNAL_CAPACITY || !next.every(validImportJob)
             || new Set(next.map(job => job.id)).size !== next.length
-            || new Set(next.map(job => job.provider + ':' + job.source)).size !== next.length) return res.sendStatus(400);
+            || new Set(next.map(({ provider, source }) => provider + ':' +
+                (importPathProviders.has(provider) ? source.toLowerCase() : source))).size !== next.length) return res.sendStatus(400);
         const data = JSON.stringify({ version:1, jobs:next });
         const hash = sha256(data);
         const raw = JSON.stringify({ data, hash });
@@ -4585,8 +4658,11 @@ async function importProofRoute(req, res) {
             const { card } = cardPngData(bytes, codec);
             const extensions = card.data.extensions ?? card.extensions;
             const sourceData = extensions?.[provider];
-            const linked = provider === 'chartavern' ? sourceData?.path?.toLowerCase() === source.toLowerCase()
-                : String(sourceData?.id ?? '') === source;
+            let actual = String(sourceData?.id ?? '');
+            if (provider === 'datacat') actual = (sourceData?.sourceKind === 'saucepan' ? 'saucepan:' : 'janitor:') + actual;
+            if (provider === 'chub') actual = String(sourceData?.fullPath || sourceData?.full_path || '');
+            if (provider === 'chartavern') actual = String(sourceData?.path ?? '');
+            const linked = importPathProviders.has(provider) ? actual.toLowerCase() === source.toLowerCase() : actual === source;
             return {
                 linked, matches:linked && extensions?.character_library_import_id === operation,
                 revision:sha256(bytes),
@@ -4829,6 +4905,7 @@ const LIBRARY_STORAGE_KEYS = new Map([
     ['_cl_smart_collections.json', 'collections'],
     ['_cl_saved_for_later.json', 'bookmarks'],
     ['_cl_filterpresets.json', 'char'],
+    ['_cl_media_dl_queue.json', 'jobs'],
 ]);
 const LIBRARY_STORAGE_LIMIT = 2_000_000;
 const DUPLICATE_REVIEW_LIMIT = 8_000_000;
@@ -5296,8 +5373,9 @@ function presentLibraryEntry(entry) {
         : entry.row && { ...entry.row, catalogState: entry.status, stale: true };
 }
 
-async function writeAtomicProfileCache(profile, filename, snapshot) {
-    const temp = join(profile, '.' + randomUUID() + '.tmp');
+async function writeAtomicProfileCache(profile, filename, snapshot, { exclusive = false } = {}) {
+    const prefix = exclusive ? '.cl-media-' + sha256(filename) + '-' : '.';
+    const temp = join(profile, prefix + randomUUID() + '.tmp');
     const handle = await open(temp, 'wx', 0o600);
     try {
         try {
@@ -5305,7 +5383,9 @@ async function writeAtomicProfileCache(profile, filename, snapshot) {
             await handle.sync();
         } finally { await handle.close(); }
         if (!_pathEq(await realpath(profile), profile)) throw new Error('Profile changed');
-        await rename(temp, filename);
+        // A gallery file becomes visible only after the full payload has reached the temporary file.
+        if (exclusive) await link(temp, filename);
+        else await rename(temp, filename);
     } finally { await unlink(temp).catch(() => {}); }
 }
 
@@ -5992,6 +6072,7 @@ async function countCharacterTokens(req, res) {
 
 export async function init(router) {
     router.post('/media-fetch', withProviderProfile(mediaFetchRoute));
+    router.post('/library-media-save', saveLibraryMedia);
     router.get('/library-index', libraryIndexRoute);
     router.get('/library-index-status', libraryIndexStatus);
     router.post('/library-fingerprints', libraryFingerprintRoute);

@@ -653,6 +653,7 @@ class ChartavernProvider extends ProviderBase {
 
             options.signal?.throwIfAborted();
             return await importFromPng({
+                provider: this, signal: options.signal,
                 characterCard, imageBuffer,
                 fileName: `ct_${slugify(characterName)}.png`,
                 characterName, hasGallery: false,

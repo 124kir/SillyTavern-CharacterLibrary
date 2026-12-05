@@ -4,7 +4,7 @@ import { createDiscoveryAdapters, discoveryAvatar } from './discovery-adapters.j
 import { DiscoverySearch, DISCOVERY_LIMIT, withDiscoveryDeadline } from './discovery-search.js';
 import { DiscoveryImportQueue } from './discovery-import-queue.js';
 import { withLibraryMediaJob } from '../library-job.js';
-import { createImportJournal, importJobState } from './import-journal.js';
+import { createImportJournal, importJobState, verifyJournaledImport } from './import-journal.js';
 import { FinderView } from './finder-view.js';
 import { loadBookmarks, toggleBookmark, getCachedBookmarks } from '../saved-for-later.js';
 import { generateSideBySideDiff } from '../card-updates.js';
@@ -468,14 +468,8 @@ export class DiscoveryView {
     async verifyImport(item, entry, owner) {
         const source = this.sourceProbe(item);
         if (!source || source.conflicts.length || source.matches.length !== 1) return null;
-        const avatar = source.matches[0].avatar;
-        if (entry.avatar && avatar !== entry.avatar) return null;
-        const response = await this.api.apiRequest('/plugins/cl-helper/library-import-proof', 'POST',
-            { scope:owner, operation:entry.id, avatar, provider:item.provider, source:item.id });
-        if (!response?.ok) return null;
-        const proof = await response.json();
-        if (!proof.matches && !(entry.phase === 'reviewing' && proof.linked)) return null;
-        return { avatar, revision:proof.revision };
+        return verifyJournaledImport(this.api, owner, { ...entry, provider:item.provider, source:item.id },
+            source.matches[0].avatar);
     }
 
     async reconcileImport(job) {
@@ -527,7 +521,7 @@ export class DiscoveryView {
                 job.message = t('discovery.journal.media-running');
                 this.paintQueue();
                 const result = await this.api.downloadCharacterMedia(char, this.api.getGalleryFolderName(char), {
-                    phases:['embedded','providerGallery','extGallery'], lorebookUrls:[],
+                    phases:['embedded','providerGallery','extGallery'], lorebookUrls:[], verifyExisting:true, scope:job.owner,
                     signal:controller.signal,
                 });
                 const done = result && !result.aborted && !result.incomplete && !result.totals?.errors;
