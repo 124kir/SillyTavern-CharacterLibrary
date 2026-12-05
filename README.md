@@ -1,101 +1,129 @@
-# SillyTavern Character Library
+# Character Library for SillyTavern
 
-<!-- 124kir-fork-overview-v1 -->
+**A powerful character collection manager for SillyTavern, independently maintained and extended.**
+
+[English](#english) · [Русский](#русский) · [Releases](https://github.com/124kir/SillyTavern-CharacterLibrary/releases) · [Latest development source](https://github.com/124kir/SillyTavern-CharacterLibrary/tree/codex/character-library-performance) · [Perchance Bridge](https://github.com/124kir/perchance-bridge)
+
 > [!IMPORTANT]
-> **Unofficial community fork.** This version is maintained independently from the original extension. See [the upstream project](https://github.com/Sillyanonymous/SillyTavern-CharacterLibrary).
->
-> **Неофициальный форк.** Ниже описание на русском; исходная документация автора сохранена в конце страницы.
+> This is an unofficial fork of [Sillyanonymous's Character Library](https://github.com/Sillyanonymous/SillyTavern-CharacterLibrary). The default branch is an older edition. Newer features are available in the development source and, depending on the edition, published preview packages. Choose your version deliberately.
 
-## English — What's different in this fork?
+## English
 
-This is an **unofficial fork** of [Sillyanonymous/SillyTavern-CharacterLibrary](https://github.com/Sillyanonymous/SillyTavern-CharacterLibrary). It preserves the original extension and adds compatibility fixes for online character catalogs and a **SpicyChat** provider. The original author's complete documentation is preserved below.
+Manage character cards, chats, galleries, lorebooks, tags, favorites and playlists in a rich, integrated SillyTavern interface. This fork continues to improve local library management, card discovery, data quality and performance.
 
-| Provider | Changes in this fork |
+### What's new in the fork
+
+The **current development source (7.11.5)** includes:
+
+| Feature | Description |
 | --- | --- |
-| **CharacterTavern** | SvelteKit search compatibility and full-character PNG metadata import. **Known limitation:** Trending currently maps to Best. |
-| **Botbooru** | `cl-helper` routing workaround. NSFL visibility still depends on account flags and server-side settings. |
-| **SpicyChat** | Character discovery, four sorts (Trending / Top Rated / Popular / Newest), include/exclude tag filters, NSFW, Hide hidden definitions, infinite scrolling, in-library preview and conditional import. Import requires an author-public definition and sufficient character fields. |
+| Fast library browsing | Compact profile catalog, incremental PNG indexing, recoverable file cache and on-demand card details. |
+| Library Quality & Insights | Local card diagnostics and read-only review of metadata issues. |
+| Duplicate Manager | Exact matches, optional similarity suggestions, batch review and virtual quarantine. |
+| My Library | Dynamic collections, playlists, saved filters and bookmarks. |
+| Smart Import & Linking | Compare cards, select fields to update, link an existing card or import a separate copy. |
+| Discovery and AI tools | Multi-catalog discovery, AI Character Finder and personalized recommendations, subject to provider access and user approval of AI requests. |
+| Media and interface | Shared thumbnail generation, bounded cancellable cache population, improved mobile layouts, keyboard navigation and English/Russian localization. |
 
-### Installation
+[Desktop: Library Quality & Insights](https://github.com/124kir/SillyTavern-CharacterLibrary/blob/codex/character-library-performance/docs/screenshots/quality-desktop-en.png) · [Mobile: Duplicate Manager](https://github.com/124kir/SillyTavern-CharacterLibrary/blob/codex/character-library-performance/docs/screenshots/duplicates-mobile-ru.png)
 
-1. Install [SillyTavern](https://github.com/SillyTavern/SillyTavern) and stop it before modifying extensions.
-2. Clone this fork into the extensions directory (adjust the path to your SillyTavern installation):
+Screenshots use synthetic cards.
+
+### Choose your version
+
+| Channel | Version | Notes |
+| --- | --- | --- |
+| [Default branch (main)](https://github.com/124kir/SillyTavern-CharacterLibrary/tree/main) | 7.2.2 | Earlier CharacterTavern and Botbooru compatibility changes and experimental SpicyChat integration. Does not include the full newer feature set. |
+| [Public preview](https://github.com/124kir/SillyTavern-CharacterLibrary/tree/preview) | 7.11.1 | Local library improvements; live catalog search is unavailable in this edition. |
+| [Development source](https://github.com/124kir/SillyTavern-CharacterLibrary/tree/codex/character-library-performance) | 7.11.5 | Latest source inspected for this README; paired with cl-helper 1.12.13. Not a new public release announcement. |
+
+For downloadable packages and their version information, visit [GitHub Releases](https://github.com/124kir/SillyTavern-CharacterLibrary/releases).
+
+### Installation and updating
+
+For newer editions, follow the instructions for the chosen package or branch. See [development documentation and Windows installation instructions](https://github.com/124kir/SillyTavern-CharacterLibrary/blob/codex/character-library-performance/release/windows/README.md).
+
+The documented Windows environment for the development edition is SillyTavern 1.19.1, Node.js 22.15.0 or later and PowerShell 5.1 or 7.
+
+Back up your data and stop SillyTavern before replacing components. The normal SillyTavern Git updater follows the installed checkout's origin and branch and does not update the separate server plugin at `SillyTavern/plugins/cl-helper`. Keep both components compatible.
+
+To install **only the older main edition**, clone into the active profile's extensions directory (adjust the path to your installation):
 
 ```bash
 git clone https://github.com/124kir/SillyTavern-CharacterLibrary.git SillyTavern/data/default-user/extensions/SillyTavern-CharacterLibrary
 ```
 
-3. Start SillyTavern, refresh the page and launch Character Library. Manage provider visibility in **Character Library → Settings → Online**.
+Do not clone over an existing directory. Restart SillyTavern and refresh the browser. The original documentation below covers the legacy interface and helper setup.
 
-**Already have Character Library installed?** Do not clone on top of an existing directory. Back up the current installation and preserve any local patches before replacing it. For a checkout already pointing to this fork, use the update command instead.
+### Online catalogs and validation
 
-### Updating
+Catalog availability varies by edition, provider authorization, account access and API changes. Respect access restrictions and use only permitted card exports. The public preview does not provide live catalog search. The development source retains experimental catalog integrations, including SpicyChat, with limited live validation. See [catalog compatibility](https://github.com/124kir/SillyTavern-CharacterLibrary/blob/codex/character-library-performance/CATALOG_COMPATIBILITY_MATRIX.md).
 
-Stop SillyTavern and run from your extensions directory:
+Performance and reliability improvements were measured using synthetic collections; real accounts, every SillyTavern version and prolonged mixed workloads are not fully validated.
 
-```bash
-git pull --ff-only
-```
+### Related project: Perchance Bridge
 
-Then restart SillyTavern and refresh Character Library (`Ctrl+F5` if needed).
+[**Perchance Bridge — Free AI Image Generation for SillyTavern**](https://github.com/124kir/perchance-bridge) is another independent extension from the same maintainer. Turn character chats into illustrated stories: generate from the conversation or a custom prompt, optionally using the character card's avatar as a visual reference.
 
-- **`main`**: owner-tested working version (default).
-- **`dev`**: future development and testing.
-- Older feature/fix branches may remain as historical references.
-
-### Notes and limitations
-
-- This is **not** an official release from the original Character Library author, nor an official SpicyChat, CharacterTavern or Botbooru integration.
-- Some functionality requires the separate **`cl-helper` server plugin**. Updating Character Library does **not** update the installed copy at `SillyTavern/plugins/cl-helper`. See the [original cl-helper setup guide](#cl-helper-plugin-not-detected).
-- SpicyChat browsing uses publicly accessible catalog and character information. Creator-hidden character definitions are not retrieved or imported.
-- Never post personal chat data, API tokens, passwords, cookies or account configurations in issues.
-- Technical history: [CharacterTavern/Botbooru compatibility notes](COMPATIBILITY_FIXES_2026-11.md) and [SpicyChat development notes](SPICYCHAT_EXPERIMENTAL.md). Those documents contain earlier experiments; this README describes the current feature set.
+The current browser-based Perchance workflow has no per-image charge and does not require a local image model or dedicated GPU. Provider availability and costs can change; avatar reference mode is experimental and does not guarantee identity consistency. Install either extension independently.
 
 ---
 
-## 🇷🇺 Что изменено в этом форке
+## Русский
 
-Этот форк сохраняет возможности оригинального **SillyTavern Character Library** и добавляет исправления совместимости с онлайн-каталогами и источник **SpicyChat**. Разработка оригинального расширения поставлена на паузу автором; ниже сохранена его исходная документация.
+Character Library — удобная библиотека персонажей для SillyTavern. Управляйте карточками, чатами, галереями, лорбуками, тегами, избранным и плейлистами. Независимый форк развивает управление локальной коллекцией, диагностику, импорт и производительность.
 
-| Источник | Изменения в нашей версии |
+### Возможности актуальной разработки (7.11.5)
+
+| Возможность | Описание |
 | --- | --- |
-| **CharacterTavern** | Адаптация поиска к SvelteKit и импорт полной карточки из PNG с метаданными. **Известное ограничение:** Trending пока совпадает с Best. |
-| **Botbooru** | Исправление маршрутизации запросов через `cl-helper`. NSFL дополнительно зависит от флагов аккаунта и настроек сервера. |
-| **SpicyChat** | Поиск, четыре сортировки (Trending / Top Rated / Popular / Newest), фильтры тегов с включением и исключением, NSFW, Hide hidden definitions, автоматическая загрузка следующих страниц, предпросмотр внутри библиотеки. **Импорт** доступен лишь для карточек с открытым определением и необходимыми полями. |
+| Быстрая библиотека | Компактный каталог профиля, индексирование измененных PNG, файловый кеш, загрузка деталей по запросу. |
+| Качество и аналитика | Диагностика локальных карточек и просмотр замечаний без изменения исходных PNG. |
+| Менеджер дубликатов | Точные совпадения, возможные совпадения для ручной проверки, пакетные решения и виртуальный карантин. |
+| Моя библиотека | Динамические коллекции, плейлисты, сохраненные фильтры и закладки. |
+| Умный импорт | Сравнение карточек, выборочное обновление полей, привязка или импорт отдельной копии. |
+| Поиск и ИИ | Универсальный поиск, ИИ-поиск персонажей и персонализированные рекомендации с учетом доступности провайдеров и подтверждения запросов. |
+| Медиа и интерфейс | Совместная генерация миниатюр, ограниченная фоновая нагрузка кеша с отменой, улучшенная мобильная версия, клавиатурная навигация и русская локализация. |
 
-### Установка
+### Какую версию выбрать
 
-Установи [SillyTavern](https://github.com/SillyTavern/SillyTavern), затем закрой его и выполни из PowerShell (подставь свой путь к папке SillyTavern):
+| Ветка | Версия | Особенности |
+| --- | --- | --- |
+| [main](https://github.com/124kir/SillyTavern-CharacterLibrary/tree/main) | 7.2.2 | Ранняя версия форка: исправления CharacterTavern, Botbooru и экспериментальный SpicyChat. |
+| [preview](https://github.com/124kir/SillyTavern-CharacterLibrary/tree/preview) | 7.11.1 | Улучшенное управление локальной библиотекой; сетевой поиск по каталогам недоступен. |
+| [Актуальная разработка](https://github.com/124kir/SillyTavern-CharacterLibrary/tree/codex/character-library-performance) | 7.11.5 | Последние проверенные при подготовке README исходники, cl-helper 1.12.13. Это не объявление нового публичного релиза. |
+
+Готовые опубликованные пакеты: [GitHub Releases](https://github.com/124kir/SillyTavern-CharacterLibrary/releases).
+
+### Установка и обновление
+
+Для новых редакций используйте инструкцию выбранного выпуска. [Инструкция для Windows и актуальной разработки](https://github.com/124kir/SillyTavern-CharacterLibrary/blob/codex/character-library-performance/release/windows/README.md).
+
+Описанная среда: SillyTavern 1.19.1, Node.js от 22.15.0, PowerShell 5.1 или 7. Перед заменой компонентов сделайте резервную копию данных и остановите SillyTavern. Штатный Git-обновитель заменяет только расширение, а не серверный плагин `SillyTavern/plugins/cl-helper`. Следите за совместимостью версий.
+
+Команда для установки **только старой версии main** (путь необходимо заменить на свой):
 
 ```powershell
 git clone https://github.com/124kir/SillyTavern-CharacterLibrary.git "ПУТЬ_К_SILLYTAVERN\data\default-user\extensions\SillyTavern-CharacterLibrary"
 ```
 
-Открой SillyTavern, обнови страницу и запусти Character Library. Внутри библиотеки источники настраиваются в **Settings → Online**. Если SpicyChat отсутствует в выпадающем списке, проверь его видимость в настройках источников.
+Не клонируйте поверх существующего расширения. После установки перезапустите SillyTavern и обновите страницу.
 
-**Если Character Library уже установлен**, не клонируй поверх существующей папки. Сначала сделай резервную копию установки и отдельно сохрани локальные правки. Для установки, уже подключённой к этому форку, достаточно `git pull --ff-only`.
+Доступность каталогов зависит от редакции, правил провайдеров, аккаунтов и изменений API. Не все живые сценарии проверены. [Матрица совместимости](https://github.com/124kir/SillyTavern-CharacterLibrary/blob/codex/character-library-performance/CATALOG_COMPATIBILITY_MATRIX.md). Производительность и надежность проверялись на синтетических коллекциях; результаты не гарантируют одинаковую скорость на всех компьютерах.
 
-### Обновления и ветки
+### Другой наш проект — Perchance Bridge
 
-```powershell
-git -C "ПУТЬ_К_SILLYTAVERN\data\default-user\extensions\SillyTavern-CharacterLibrary" pull --ff-only
-```
+[**Perchance Bridge — бесплатная ИИ-генерация изображений для SillyTavern**](https://github.com/124kir/perchance-bridge). Создавайте иллюстрации прямо в чатах: по контексту диалога, собственному промпту или с использованием аватара карточки персонажа как визуального референса.
 
-- **`main`** — версия, используемая и проверяемая владельцем форка.
-- **`dev`** — ветка будущих изменений и испытаний.
-- Существующие исторические ветки могут сохраняться для истории, но при обычной установке нужны не они, а `main`.
+В текущем браузерном сценарии Perchance нет платы за отдельную генерацию и не нужна локальная модель или мощная видеокарта. Условия провайдера могут измениться; референсы экспериментальны и не гарантируют точного сохранения внешности. Это отдельное расширение, которое можно использовать независимо от Character Library.
 
-Перезапусти SillyTavern после обновления и при необходимости обнови вкладку Character Library через `Ctrl+F5`.
+## Credits and license / Авторство и лицензия
 
-### Важно про cl-helper и приватность
+Original project by [Sillyanonymous](https://github.com/Sillyanonymous/SillyTavern-CharacterLibrary). Independently maintained, unofficial fork. [GNU AGPL v3](LICENSE). Third-party components retain their own licenses.
 
-Некоторые онлайн-функции требуют серверного плагина `cl-helper`. Его исходники входят в `extras/cl-helper`, однако **обновление этого расширения не обновляет автоматически установленный серверный плагин** в `SillyTavern/plugins/cl-helper`. См. [инструкцию по cl-helper](#cl-helper-plugin-not-detected) ниже.
+The original documentation is preserved below for reference. It describes the upstream/legacy edition and does not necessarily reflect the newer development branch.
 
-SpicyChat обращается к публичным поисковым и карточным данным без входа в аккаунт. **Закрытые автором определения не извлекаются**. Форк не связан с командами SpicyChat, CharacterTavern и Botbooru. Не публикуй в issues токены, cookies, конфигурации аккаунтов или содержимое личных чатов.
-
-Дополнительные технические заметки: [CharacterTavern / Botbooru](COMPATIBILITY_FIXES_2026-11.md), [SpicyChat](SPICYCHAT_EXPERIMENTAL.md). Эти документы содержат историю разработки и не всегда описывают актуальное состояние — за кратким обзором текущих функций ориентируйся на эту страницу.
-
----
+При отправке отчетов об ошибках не публикуйте личные чаты, приватные карточки, токены или учетные данные.
 
 ---
 
