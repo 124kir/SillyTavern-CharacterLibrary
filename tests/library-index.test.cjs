@@ -595,6 +595,16 @@ test('bulk tags recover from partial failure, preserve PNG fields, and undo only
     assert.equal(first.run.completed, 12);
     assert.equal(first.run.pending, 2);
 
+    // Leave the final committed PNG but drop its incomplete outcome line.
+    const durableLines = fs.readFileSync(steps, 'utf8').trimEnd().split('\n');
+    const finalOutcome = JSON.parse(durableLines.pop());
+    assert.equal(finalOutcome.state, 'changed');
+    const lastPng = join(directories.characters, avatars[11]);
+    const oldStamp = fs.statSync(lastPng, { bigint:true });
+    fs.writeFileSync(steps, durableLines.join('\n') + '\n{"incomplete":');
+    assert.equal((await post('step', { scope, id, mode:'apply' })).body.run.completed, 12);
+    assert.equal(fs.statSync(lastPng, { bigint:true }).ino, oldStamp.ino);
+
     // Independent edits before both continuation and compensation.
     const changedBeforeResume = save(directories, avatars[12], card('External edit', { tags:['Different'] }));
     const changedBeforeUndo = save(directories, avatars[1], card('Edited later', { tags:['Canonical'] }));

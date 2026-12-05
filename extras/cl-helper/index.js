@@ -4740,9 +4740,16 @@ function readTagRun(files, id) {
         else states[event.phase].set(event.index, event);
     };
     for (const event of events) applyEvent(event);
+    const pending = [];
     return {
         plan, states, get mode() { return mode; }, get references() { return references; },
-        log(event) {
+        log(event, { defer = false } = {}) {
+            pending.push(JSON.stringify(event) + '\n');
+            applyEvent(event);
+            if (!defer) this.flush();
+        },
+        flush() {
+            if (!pending.length) return;
             if (end < raw.length && !this.repaired) {
                 replaceProfileFile(files, eventsName, raw.slice(0, end));
                 this.repaired = true;
@@ -4750,10 +4757,10 @@ function readTagRun(files, id) {
             const flags = fsConstants.O_WRONLY | fsConstants.O_APPEND | fsConstants.O_CREAT | (fsConstants.O_NOFOLLOW || 0);
             const fd = openSync(join(files, eventsName), flags, 0o600);
             try {
-                writeFileSync(fd, JSON.stringify(event) + '\n');
+                writeFileSync(fd, pending.join(''));
                 fsyncSync(fd);
             } finally { closeSync(fd); }
-            applyEvent(event);
+            pending.length = 0;
         },
     };
 }
@@ -4778,7 +4785,9 @@ function applyTagStep(run, index, mode, directory, codec) {
     const last = run.states[mode].get(index);
     if (['changed','conflict'].includes(last?.state) || mode === 'undo' && applied?.state !== 'changed') return;
     const expected = mode === 'undo' ? applied.revision : item.revision;
-    const write = fields => run.log({ index, phase:mode, ...fields });
+    // Flush each write intent before touching its PNG. A previous outcome can
+    // share that durable append because replay can verify its intended revision.
+    const write = fields => run.log({ index, phase:mode, ...fields }, { defer:fields.state !== 'writing' });
     let state, current;
     try {
         current = tagCard(directory, item.avatar, codec);
@@ -4894,6 +4903,7 @@ async function libraryTagOperation(req, res) {
             if (run.mode !== mode) run.log({ mode:'undo' });
             const end = Math.min(cursor + TAG_STEP_SIZE, run.plan.entries.length);
             for (let index = cursor; index < end; index++) applyTagStep(run, index, mode, dir, codec);
+            run.flush();
             return res.json({ run:summarizeTagRun(run), cursor:end, more:end < run.plan.entries.length });
         }, { background:true });
     } catch {
