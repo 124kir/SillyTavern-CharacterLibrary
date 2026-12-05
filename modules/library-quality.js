@@ -42,6 +42,9 @@ function setup() {
     byId('lqShowInsights').onclick = () => { selection = null; page = 0; byId('lqShowIssues').setAttribute('aria-pressed', 'false'); byId('lqShowInsights').setAttribute('aria-pressed', 'true'); byId('lqIssueView').hidden = true; byId('lqInsightsView').hidden = false; renderInsights(); };
     byId('lqPrev').onclick = () => { page = Math.max(0, page - 1); renderCurrent(); };
     byId('lqNext').onclick = () => { page++; renderCurrent(); };
+    document.addEventListener('cl-library-change', () => {
+        if (hasScan) byId('lqProgress').textContent = t("ui.results-are-from-the-last-scan-and");
+    });
     window.registerOverlay?.({ id: 'libraryQualityModal', tier: 7, close });
 }
 function close() {

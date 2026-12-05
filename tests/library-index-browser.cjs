@@ -15,6 +15,10 @@ async function open(c, token) {
     const page = await c.newPage();
     const seen = [];
     page.on('request', request => seen.push(new URL(request.url()).pathname));
+    await page.addInitScript(() => {
+        window.catalogChanges = [];
+        document.addEventListener('cl-library-change', event => window.catalogChanges.push(event.detail));
+    });
     await page.goto(app + '?csrf=' + encodeURIComponent(token));
     await page.waitForFunction(() => window.clLibraryReady);
     return { page, seen };
@@ -64,6 +68,10 @@ async function synchronize(page) {
         assert(seen.includes(catalog));
         assert(!seen.includes(hostList));
         assert(!seen.includes(hostRead));
+        const firstEvents = await page.evaluate(() => window.catalogChanges);
+        assert.equal(firstEvents.length, 1);
+        assert.deepEqual(firstEvents[0].changes, [{ type: 'reset' }]);
+        assert.match(firstEvents[0].profile, /^[a-f0-9]{64}$/);
         // Hold one real catalog response from before the host import. An explicit refresh
         // made afterwards must see the import even while that background request is pending.
         let releaseResponse;

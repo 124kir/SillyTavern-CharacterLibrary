@@ -98,6 +98,12 @@ function setup() {
     $('Next').onclick = () => turnPage(1);
     $('SaveRules').onclick = saveRules;
     setView('matches');
+    document.addEventListener('cl-library-change', () => {
+        if (!result || stale) return;
+        stale = true;
+        renderButtons();
+        notice(t("ui.results-are-from-the-last-scan-and"));
+    });
     window.registerOverlay?.({ id:modal.id, tier:7, close });
 }
 

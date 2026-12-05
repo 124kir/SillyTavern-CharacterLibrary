@@ -145,6 +145,20 @@ test('reuses unchanged PNGs and emits deltas for edit, rename, delete and import
         [['a.png', 'After!'], ['d.png', 'Rename'], ['e.png', 'Import'], ['b.png', 'Rename'], ['c.png', 'Delete']]);
     const confirmed = await request(current, p, { query: { since: left.body.revision } });
     assert.deepEqual(confirmed.body.removed, ['b.png', 'c.png']);
+    assert.deepEqual(left.body.changes.map(({ avatar, type }) => [avatar, type]), [
+        ['a.png', 'metadata'], ['a.png', 'updated'], ['d.png', 'added'], ['e.png', 'added'],
+        ['b.png', 'unavailable'], ['c.png', 'unavailable'],
+    ]);
+    assert.deepEqual(confirmed.body.changes, [
+        { avatar: 'd.png', previousAvatar: 'b.png', type: 'renamed' },
+        { avatar: 'c.png', type: 'removed' },
+    ]);
+    const lostGeneration = await request(current, p, options);
+    assert.deepEqual(lostGeneration.body.rows.map(row => row.avatar), ['a.png', 'd.png', 'e.png']);
+    assert.equal(lostGeneration.body.changes, undefined);
+    const replay = await request(current, p, { query: { since: confirmed.body.revision } });
+    assert.equal(replay.body.unchanged, true);
+    assert.equal(replay.body.changes, undefined);
     assert.equal(left.body.parsed, 3);
     assert.equal(left.headers['Cache-Control'], 'private, no-store');
     assert.deepEqual(fs.readFileSync(editedPath), edited);
@@ -247,6 +261,7 @@ test('retains the verified row through a damaged replacement and restores it wit
     const bytes = save(p, 'avatar.png', card('Restored'));
     const restored = await request(current, p, { query: { since: damaged.body.revision } });
     assert.equal(restored.body.upserts[0].name, 'Restored');
+    assert(restored.body.changes.some(change => change.type === 'restored'));
     assert.equal(restored.body.rejected, 0);
     assert.deepEqual(restored.body.removed, []);
     assert.deepEqual(fs.readFileSync(target), bytes);

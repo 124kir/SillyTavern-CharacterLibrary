@@ -144,7 +144,9 @@ function build() {
             notice(error.message);
         }
     });
-    document.addEventListener('cl-characters-loaded', () => { if (active()) void refresh(); });
+    const refreshVisible = () => { if (active()) void refresh(); };
+    document.addEventListener('cl-characters-loaded', refreshVisible);
+    document.addEventListener('cl-library-change', refreshVisible);
 }
 
 function notice(message = '') {

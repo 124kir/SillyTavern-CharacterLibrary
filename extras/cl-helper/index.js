@@ -4591,7 +4591,53 @@ async function libraryEntriesFromDisk(filename, owner) {
 // A failed file read preserves the last verified projection and never authorizes removal.
 function catalogEntry(avatar, status, old, stamp = '', reason) {
     if (old?.status === status && old.stamp === stamp && old.reason === reason) return old;
-    return { avatar, status, stamp, reason, row: old?.row ?? null };
+    return { avatar, status, stamp, reason, row: old?.row ?? null, identity: old?.identity };
+}
+
+function libraryEntryChanges(previous, entries, removed) {
+    const changes = [];
+    const currentByIdentity = new Map();
+    for (const entry of entries.values()) {
+        if (entry.status === 'current' && entry.identity) currentByIdentity.set(entry.identity, entry);
+        const old = previous.get(entry.avatar);
+        if (old === entry) continue;
+        const { avatar } = entry;
+        if (entry.status !== 'current') {
+            changes.push({ avatar, type: 'unavailable', state: entry.status });
+            continue;
+        }
+        if (!old?.row) {
+            changes.push({ avatar, type: 'added' });
+            continue;
+        }
+        if (old.status !== 'current') changes.push({ avatar, type: 'restored' });
+        if (old.stamp === entry.stamp && old.status === 'current') continue;
+
+        const { extensions: previousExtensions, ...previousCard } = old.row;
+        const { extensions, ...card } = entry.row;
+        if (Array.from(CARD_LINK_KEYS.keys()).some(provider =>
+            JSON.stringify(previousExtensions?.[provider]) !== JSON.stringify(extensions?.[provider]))) {
+            changes.push({ avatar, type: 'provider-links' });
+        }
+        if (JSON.stringify(previousCard) !== JSON.stringify(card) ||
+            JSON.stringify(previousExtensions) !== JSON.stringify(extensions)) {
+            changes.push({ avatar, type: 'metadata' });
+        }
+        // The PNG was verified after its file revision changed. Consumers of image derivatives
+        // invalidate conservatively because an unchanged projection can still have new pixels.
+        changes.push({ avatar, type: 'updated' });
+    }
+    for (const avatar of removed) {
+        const old = previous.get(avatar);
+        const candidate = currentByIdentity.get(old?.identity);
+        const oldUid = old?.row?.extensions?.version_uid;
+        if (oldUid && candidate?.row?.extensions?.version_uid === oldUid) {
+            changes.push({ avatar: candidate.avatar, previousAvatar: avatar, type: 'renamed' });
+        } else {
+            changes.push({ avatar, type: 'removed' });
+        }
+    }
+    return changes;
 }
 
 async function writeLibrarySnapshot(profile, filename, snapshot) {
@@ -4634,7 +4680,10 @@ async function reconcileLibraryIndex(directories, state) {
                 parsed++;
                 try {
                     const row = projectLibraryCard(JSON.parse(reader.read(bytes)), avatar, info);
-                    if (row) return { avatar, status: 'current', stamp, row };
+                    if (row) {
+                        const identity = info.ino ? `${info.dev}:${info.ino}` : undefined;
+                        return { avatar, status: 'current', stamp, row, identity };
+                    }
                 } catch { /* A verified but unreadable PNG is damaged, not deleted. */ }
                 return catalogEntry(avatar, 'damaged', old, stamp);
             } catch (error) {
@@ -4687,7 +4736,7 @@ async function reconcileLibraryIndex(directories, state) {
         : entry.row && { ...entry.row, catalogState: entry.status, stale: true };
     const delta = changed ? { from: saved?.revision,
         upserts: Array.from(entries.values()).filter(entry => entry.row && entry !== previous.get(entry.avatar)).map(present),
-        removed } : state.delta;
+        removed, changes: libraryEntryChanges(previous, entries, removed) } : state.delta;
     const rows = changed || !state.rows ? Array.from(entries.values(), present).filter(Boolean) : state.rows;
     const unavailable = { unavailable: 0, damaged: 0, missing: 0, stale: 0 };
     const unavailableReasons = { notRegular: 0, linkCount: 0, oversize: 0, accessDenied: 0, busy: 0, changed: 0, other: 0 };
@@ -4781,7 +4830,7 @@ async function libraryIndexRoute(req, res) {
             persistent: Boolean(stamp), stale, damaged, unavailable, missing, ...chatMeta };
         if (since === revision) return res.json({ ...meta, unchanged: true });
         if (since && since === delta?.from) {
-            return res.json({ ...meta, upserts: delta.upserts, removed: delta.removed });
+            return res.json({ ...meta, upserts: delta.upserts, removed: delta.removed, changes: delta.changes });
         }
         return res.json({ ...meta, rows });
     } catch {

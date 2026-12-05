@@ -288,6 +288,10 @@ export function init() {
     document.addEventListener('cl-source-presence-changed', () => {
         if (!root.classList.contains('hidden') && root.querySelector('.cl-library-saved')) renderSaved();
     });
+    document.addEventListener('cl-library-change', event => {
+        if (root.classList.contains('hidden') || !root.querySelector('.cl-library-toolbar')) return;
+        if (event.detail.changes.some(change => !['updated', 'unavailable'].includes(change.type))) render();
+    });
     const start = () => { if (CoreAPI.getSetting('clStartMyLibrary')) openMyLibrary(); };
     if (window.clLibraryReady) start(); else window.addEventListener('cl-library-ready', start, { once: true });
 }

@@ -9256,6 +9256,11 @@ async function refreshCharacterIndex() {
         if (result?.version !== 2 || !/^[a-f0-9]{64}$/.test(result.revision)) throw new Error('Invalid catalog');
         if (!/^[a-f0-9]{64}$/.test(result.scope)) throw new Error('Invalid catalog scope');
         const sameProfile = libraryIndexScope === result.scope;
+        if (libraryIndexScope && !sameProfile) {
+            // A session changed in another tab. Drop this tab's profile-bound memory.
+            location.reload();
+            return true;
+        }
         const updatedDates = result.deferredChatDates && sameProfile ? new Set()
             : refreshLibraryChatDates(result.chatDates ?? null);
         const partial = result.recovering || result.rejected > 0;
@@ -9266,7 +9271,9 @@ async function refreshCharacterIndex() {
             }
             return char;
         };
+        let changes;
         if (Array.isArray(result.rows)) {
+            changes = [{ type: 'reset' }];
             _extensionsCache.clear();
             _tokenEstimateCache.clear();
             const next = new Map(result.rows.map(row => [row.avatar, indexedCharacter(row)]));
@@ -9277,6 +9284,10 @@ async function refreshCharacterIndex() {
             }
             processAndRender([...next.values()], true);
         } else if (sameProfile && requested && Array.isArray(result.upserts) && Array.isArray(result.removed)) {
+            changes = result.changes ?? [
+                ...result.upserts.map(row => ({ avatar: row.avatar, type: 'updated' })),
+                ...result.removed.map(avatar => ({ avatar, type: 'removed' })),
+            ];
             const byAvatar = new Map(allCharacters.map(char => [char.avatar, updateDates(char)]));
             for (const avatar of result.removed) {
                 byAvatar.delete(avatar);
@@ -9289,7 +9300,9 @@ async function refreshCharacterIndex() {
             }
             // ST returns files in directory order; preserve tie order for equal names and dates.
             const characters = [...byAvatar.values()].sort((a, b) => a.avatar < b.avatar ? -1 : a.avatar > b.avatar ? 1 : 0);
-            processAndRender(characters, true);
+            if (result.upserts.length || result.removed.length || updatedDates.size) {
+                processAndRender(characters, true, changes, !result.changes);
+            }
         } else if (!(sameProfile && requested && result.unchanged && result.revision === requested)) {
             throw new Error('Unexpected catalog generation');
         } else if (updatedDates.size) {
@@ -9299,6 +9312,11 @@ async function refreshCharacterIndex() {
 
         libraryIndexRevision = result.revision;
         libraryIndexScope = result.scope;
+        if (changes?.length) {
+            document.dispatchEvent(new CustomEvent('cl-library-change', {
+                detail: { profile: result.scope, revision: result.revision, fromRevision: sameProfile ? requested : null, changes },
+            }));
+        }
         if (result.missing > 0 && result.revision !== requested) libraryRescanRequested = true;
         setLibraryCatalogStatus(result.recovering ? 'recovering' : result.stale > 0 ? 'stale'
             : partial ? 'partial' : result.persistent ? 'current' : 'memory');
@@ -9758,7 +9776,7 @@ async function recoverShallowExtensions(generation) {
 }
 
 // Process and Render (extracted to be reusable)
-function processAndRender(data, prepared = false) {
+function processAndRender(data, prepared = false, changes, legacyDelta = false) {
     _needsCharacterRefresh = false;
     const activeCharAvatar = activeChar ? activeChar.avatar : null;
     
@@ -9818,16 +9836,15 @@ function processAndRender(data, prepared = false) {
         recoverShallowExtensions(_recoveryGeneration);
     }
     
-    // Populate Tags set for the filter dropdown
-    const allTags = new Map();
-    allCharacters.forEach(c => {
-         const tags = getTags(c);
-         if (Array.isArray(tags)) {
-             tags.forEach(t => allTags.set(t, (allTags.get(t) || 0) + 1));
-         }
-    });
-
-    populateTagFilter(allTags);
+    const structural = !changes || legacyDelta || changes.some(change =>
+        ['added', 'removed', 'renamed', 'restored', 'metadata'].includes(change.type));
+    if (structural) {
+        const allTags = new Map();
+        for (const char of allCharacters) {
+            for (const tag of getTags(char)) allTags.set(tag, (allTags.get(tag) || 0) + 1);
+        }
+        populateTagFilter(allTags);
+    }
     
     currentCharacters = [...allCharacters];
 
@@ -9837,8 +9854,10 @@ function processAndRender(data, prepared = false) {
     // base (so a stale one is not reused) and skip the doomed full rebuild.
     if (isSTShallow) {
         window.ProviderRegistry?.invalidateBrowseLookupBase?.();
-    } else {
+    } else if (!changes) {
         window.ProviderRegistry?.rebuildAllBrowseLookups?.();
+    } else if (structural || changes.some(change => change.type === 'provider-links')) {
+        refreshSourcePresence();
     }
     
     // Apply current sort/filter settings and render the grid.
@@ -9858,11 +9877,11 @@ function processAndRender(data, prepared = false) {
 
     // Load signal for modules that defer work until characters exist (fires
     // even in the shallow case; extensions recovery has its own event)
-    document.dispatchEvent(new CustomEvent('cl-characters-loaded'));
+    if (!changes) document.dispatchEvent(new CustomEvent('cl-characters-loaded'));
 
     // ST lazy loading: skip gallery sync here - gallery_ids are stripped.
     // recoverShallowExtensions() re-runs sync+audit after patching extensions.
-    if (isSTShallow) return;
+    if (isSTShallow || !structural) return;
 
     // Audit only checks for missing gallery_ids; folder mapping is computed live by the Proxy in index.js.
     runGallerySyncAudit();
@@ -28596,8 +28615,11 @@ function syncSmartImportLink(stored, providerId) {
 }
 
 function refreshSourcePresence() {
-    window.ProviderRegistry?.rebuildAllBrowseLookups();
-    window.ProviderRegistry?.refreshActiveBrowseBadges();
+    window.ProviderRegistry?.invalidateBrowseLookupBase();
+    if (getCurrentView() === 'online') {
+        window.ProviderRegistry?.getActiveProvider()?.browseView?.rebuildLocalLibraryLookup?.();
+        window.ProviderRegistry?.refreshActiveBrowseBadges();
+    }
     document.dispatchEvent(new Event('cl-source-presence-changed'));
 }
 
