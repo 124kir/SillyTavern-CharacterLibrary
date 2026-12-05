@@ -208,8 +208,15 @@ assert.equal(await review.locator('.cl-smart-side img').first().getAttribute('re
     const linkingTraffic = watched.slice(beforeLink);
     assert.ok(linkingTraffic.some(req => req.url.pathname.endsWith('/character-link')));
     assert.equal(linkingTraffic.some(req => req.url.origin !== base || /^\/api\/(chats|characters|worldinfo|settings)\b/.test(req.url.pathname)), false);
-    assert.ok(linkingTraffic.filter(req => req.method === 'POST').every(req =>
-        ['/api/plugins/cl-helper/character-link', '/api/plugins/cl-helper/character-token-counts'].includes(req.url.pathname)));
+    const journalPath = '/api/plugins/cl-helper/library-import-journal';
+    const allowedPosts = new Set(['/api/plugins/cl-helper/character-link', '/api/plugins/cl-helper/character-token-counts', journalPath]);
+    const unexpectedPosts = linkingTraffic.filter(req => req.method === 'POST' && !allowedPosts.has(req.url.pathname));
+    assert.deepEqual(unexpectedPosts.map(req => req.url.pathname), [], 'Unexpected Smart Import POST paths');
+    const journalPosts = linkingTraffic.filter(req => req.method === 'POST' && req.url.pathname === journalPath);
+    assert.equal(journalPosts.length, 1);
+    const job = JSON.parse(journalPosts[0].body).jobs.find(row => row.provider === 'spicychat' && row.source === 'fixture03');
+    assert.equal(job?.phase, 'linked');
+    assert.deepEqual(Object.keys(job).sort(), ['attempt', 'avatar', 'id', 'phase', 'provider', 'revision', 'source', 'updated']);
     assertLinkOnly(cards.local, before, 'spicychat', 'fixture03');
     await expectLinked(page, 'fixture03');
 
