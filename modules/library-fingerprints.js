@@ -22,7 +22,7 @@ export async function loadLibraryFingerprints(context, view, signal, onProgress 
         if (!offset && [404, 405, 503].includes(response?.status)) return null;
         if (!response?.ok) throw new Error(t('library.analysis.unavailable'));
         const page = await response.json();
-        if (page.scope !== scope || page.revision !== revision || page.version !== 1 ||
+        if (page.scope !== scope || page.revision !== revision || page.version !== 2 ||
             typeof page.generation !== 'string' || (generation && page.generation !== generation) ||
             !Number.isSafeInteger(page.total) || page.total < 0 || (total != null && page.total !== total) ||
             !Array.isArray(page.rows) || page.rows.length !== Math.max(0, Math.min(pageSize, page.total - offset))) {

@@ -5,7 +5,7 @@
 // Also provides gallery thumbnail generation via ST's bundled jimp.
 
 import { createHash, randomUUID } from 'node:crypto';
-import { canonicalJson, estimateCardTokens, summarizeDuplicates, summarizeReviewCard } from './fingerprint-algorithms.js';
+import { canonicalJson, canonicalQualityEvidence, estimateCardTokens, inspectCard, summarizeCard, summarizeDuplicates, summarizeReviewCard } from './fingerprint-algorithms.js';
 import { spawn, spawnSync } from 'node:child_process';
 import { homedir, tmpdir } from 'node:os';
 import { createServer } from 'node:net';
@@ -5061,7 +5061,7 @@ async function reconcileLibraryIndex(directories, state, background = false) {
 }
 
 
-const FINGERPRINT_VERSION = 1;
+const FINGERPRINT_VERSION = 2;
 const FINGERPRINT_FILE = 'cl-library-fingerprints.json';
 const FINGERPRINT_PAGE_SIZE = 128;
 const sha256 = value => createHash('sha256').update(value).digest('hex');
@@ -5099,7 +5099,15 @@ async function makeFingerprint(dir, entry, reader) {
         modified: Number(info.mtimeNs) / 1e6,
     });
     if (review.shingleKeys) review.shingleKeys = Array.from(review.shingleKeys);
-    return { avatar, stamp, fileHash, cardHash, quality, review, fileBytes: bytes.length };
+    const raw = card.data?.extensions;
+    const legacy = card.extensions;
+    const providerProjectionExact = record(card.data) && (raw == null || record(raw)) &&
+        [...CARD_LINK_KEYS.keys()].every(provider => canonicalJson(raw?.[provider]) === canonicalJson(row.extensions?.[provider]) && legacy?.[provider] == null);
+    const qualityChecks = inspectCard(card, { image: 'present' }).map(({ evidence, ...finding }) => ({
+        ...finding, evidenceHash: sha256(canonicalQualityEvidence([finding.code, finding.target, evidence])),
+    }));
+    const insights = summarizeCard({ ...card, date_added: row.date_added, create_date: row.create_date }, null, true, bytes.length);
+    return { avatar, stamp, fileHash, cardHash, quality, review, qualityChecks, insights, providerProjectionExact };
 }
 
 async function reconcileFingerprints(directories, entries, previous, signal) {
@@ -5182,7 +5190,7 @@ async function libraryFingerprintRoute(req, res) {
     const { revision, generation, offset = 0, view } = req.body ?? {};
     if (typeof revision !== 'string' || !revisionSyntax.test(revision) ||
         !Number.isSafeInteger(offset) || offset < 0 || offset % FINGERPRINT_PAGE_SIZE ||
-        ![undefined, 'review'].includes(view)) return res.sendStatus(400);
+        ![undefined, 'review', 'quality'].includes(view)) return res.sendStatus(400);
     const { profile } = directories;
     const state = libraryIndexes.get(profile);
     if (!state?.entries || state.revision !== revision || state.recovering) return res.sendStatus(409);
@@ -5225,7 +5233,11 @@ async function libraryFingerprintRoute(req, res) {
     if (state.recovering || state.revision !== revision || snapshot?.revision !== revision) return res.sendStatus(409);
     const rows = snapshot.rows.slice(offset, offset + FINGERPRINT_PAGE_SIZE).map(({ stamp, ...row }) => {
         if (row.state) return row;
-        if (view === 'review') return { avatar: row.avatar, state: 'current', review: row.review };
+        if (view === 'review') return { avatar: row.avatar, state: 'current', review: row.review, providerProjectionExact: row.providerProjectionExact };
+        if (view === 'quality') {
+            const { avatar, quality, cardHash, qualityChecks, insights, providerProjectionExact } = row;
+            return { avatar, state: 'current', quality, cardHash, qualityChecks, insights, providerProjectionExact };
+        }
         return { ...row, state: 'current' };
     });
     return res.json({

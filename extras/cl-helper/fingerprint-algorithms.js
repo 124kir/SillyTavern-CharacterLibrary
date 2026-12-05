@@ -176,3 +176,110 @@ export function estimateCardTokens(card) {
     return Math.round(length / 4);
 }
 
+
+/** Pure local card checks. Missing input is unknown, never silently empty. */
+const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const isText = value => typeof value === 'string';
+const qualityField = (card, key) => { const top = card?.[key], nested = isObject(card?.data) ? card.data[key] : undefined; return top === '' && typeof nested === 'string' ? nested : (top ?? nested); };
+const qualityPresent = value => isText(value) && value.trim().length > 0;
+
+export function inspectCard(card, { image = 'unknown', links = [], linkProblems = [], metadataIssue = null } = {}) {
+    const findings = [];
+    const add = (code, severity, target, reason, evidence) => findings.push({ code, severity, target, reason, evidence });
+    if (!isObject(card)) {
+        add('card-unavailable', 'unavailable', 'card', 'Card data could not be read.', null);
+        if (metadataIssue === 'invalid-metadata') add('invalid-card-metadata', 'error', 'card', 'Card metadata is invalid or cannot be decoded.', metadataIssue);
+        if (metadataIssue === 'invalid-image' && image === 'present') add('invalid-image', 'error', 'image', 'The local PNG has an invalid structure.', metadataIssue);
+        if (image === 'missing') add('missing-image', 'warning', 'image', 'The local image could not be found.', null);
+        return findings;
+    }
+    if (card.spec != null && !['chara_card_v1', 'chara_card_v2', 'chara_card_v3'].includes(card.spec)) {
+        add('unsupported-card-format', 'unavailable', 'card', 'This card format is not supported for field checks.', card.spec);
+        return findings;
+    }
+    const expectsData = ['chara_card_v2', 'chara_card_v3'].includes(card.spec);
+    if ((card.data !== undefined && !isObject(card.data)) || (expectsData && !isObject(card.data))) {
+        add('invalid-data', 'error', 'card', 'Card data is missing or is not an object.', card.data ?? null);
+        add('fields-unavailable', 'unavailable', 'card', 'Card fields cannot be checked reliably.', null);
+        if (image === 'missing') add('missing-image', 'warning', 'image', 'The local image could not be found.', card.avatar ?? null);
+        else if (image !== 'present') add('image-unknown', 'unavailable', 'image', 'The local image could not be checked.', card.avatar ?? null);
+        return findings;
+    }
+    if (isObject(card.data) && card.data.extensions !== undefined && !isObject(card.data.extensions)) {
+        add('invalid-extensions', 'error', 'card', 'Card extensions metadata is not an object.', card.data.extensions);
+    }
+    if (isObject(card.data?.extensions)) for (const key of ['gallery_id', 'version_uid']) {
+        const id = card.data.extensions[key];
+        if (id != null && typeof id !== 'string') add('invalid-identifier:' + key, 'error', 'card', `The ${key} identifier is not text.`, id);
+    }
+    for (const problem of linkProblems) add(problem.code, problem.severity, 'source', problem.reason, problem.evidence);
+    for (const [key, severity] of [['name', 'warning'], ['description', 'recommendation']]) {
+        const value = qualityField(card, key);
+        if (value != null && !isText(value)) add(`invalid-${key}`, 'error', key, `The ${key} field is not text.`, value);
+        else if (!qualityPresent(value)) add(`missing-${key}`, severity, key, key === 'name' ? 'The character name is empty.' : 'The description is empty; this may be intentional.', value ?? null);
+    }
+    const greeting = qualityField(card, 'first_mes');
+    const alternatives = qualityField(card, 'alternate_greetings');
+    if (greeting != null && !isText(greeting)) add('invalid-first-mes', 'error', 'first_mes', 'The first message is not text.', greeting);
+    else if (!qualityPresent(greeting) && !(Array.isArray(alternatives) && alternatives.some(qualityPresent))) {
+        add('missing-greeting', 'warning', 'first_mes', 'No first message or non-empty alternate greeting was found.', [greeting ?? null, alternatives ?? null]);
+    }
+    if (alternatives != null && (!Array.isArray(alternatives) || alternatives.some(v => !isText(v)))) {
+        add('invalid-greetings', 'error', 'alternate_greetings', 'Alternate greetings must be a list of text values.', alternatives);
+    }
+    const tags = qualityField(card, 'tags');
+    if (tags != null && !Array.isArray(tags)) add('invalid-tags', 'warning', 'tags', 'Tags are not stored as a list.', tags);
+    else if (Array.isArray(tags)) {
+        if (tags.some(t => !isText(t) || !t.trim())) add('invalid-tag', 'warning', 'tags', 'A tag is empty or is not text.', tags);
+        const normalized = tags.filter(isText).map(t => t.trim().toLocaleLowerCase()).filter(Boolean);
+        if (new Set(normalized).size !== normalized.length) add('duplicate-tags', 'warning', 'tags', 'Some tags repeat after ignoring case and surrounding spaces.', tags);
+        if (tags.some(t => isText(t) && t !== t.trim())) add('tag-whitespace', 'recommendation', 'tags', 'A tag has surrounding whitespace.', tags);
+    }
+    if (image === 'missing') add('missing-image', 'warning', 'image', 'The local image could not be found.', card.avatar ?? null);
+    else if (image !== 'present') add('image-unknown', 'unavailable', 'image', 'The local image could not be checked.', card.avatar ?? null);
+    if (!Array.isArray(links)) add('links-unknown', 'unavailable', 'source', 'Source links could not be inspected.', null);
+    else for (const link of links) {
+        if (!isObject(link)) add('invalid-link', 'warning', 'source', 'A source link has invalid metadata.', link);
+        else if (link.id != null && (typeof link.id !== 'string' && typeof link.id !== 'number' || !String(link.id).trim())) {
+            add('invalid-link-id:' + (link.providerId || 'unknown'), 'warning', 'source', 'A source identifier is empty or invalid.', link.id);
+        }
+    }
+    return findings;
+}
+
+
+/** Compact, local collection analytics. Input must contain only card metadata. */
+export const insightFields = ['name', 'description', 'first_mes', 'personality', 'scenario', 'creator', 'creator_notes', 'mes_example'];
+const insightValue = (card, name) => { const top = card?.[name], nested = card?.data?.[name]; return top === '' && typeof nested === 'string' ? nested : (top ?? nested); };
+const insightText = input => typeof input === 'string' ? input : '';
+
+export function summarizeCard(card, source = null, linkKnown = true, fileBytes = null) {
+    if (!card || typeof card !== 'object' || (card.spec != null && !['chara_card_v1', 'chara_card_v2', 'chara_card_v3'].includes(card.spec))) return { available: false };
+    const invalidData = card.data !== undefined && (!card.data || typeof card.data !== 'object' || Array.isArray(card.data));
+    const missingRequired = ['chara_card_v2', 'chara_card_v3'].includes(card.spec) && !card.data;
+    if (invalidData || missingRequired) return { available: false };
+    const present = Object.fromEntries(insightFields.map(name => [name, !!insightText(insightValue(card, name)).trim()]));
+    const tags = insightValue(card, 'tags');
+    const content = insightFields.map(name => insightText(insightValue(card, name)));
+    const sources = Array.isArray(source) ? [...new Set(source.filter(Boolean))] : (source ? [source] : []);
+    const dateRaw = card.date_added ?? card.create_date ?? card.data?.create_date;
+    const date = dateRaw ? new Date(dateRaw) : null;
+    return {
+        available: true,
+        source: sources[0] || null,
+        sources,
+        linkKnown,
+        creator: insightText(insightValue(card, 'creator')).trim() || null,
+        tags: Array.isArray(tags) ? [...new Set(tags.filter(x => typeof x === 'string' && x.trim()).map(x => x.trim()))] : [],
+        month: date && !Number.isNaN(date.getTime()) ? date.toISOString().slice(0, 7) : null,
+        textSize: content.reduce((sum, part) => sum + part.length, 0),
+        fileBytes: Number.isSafeInteger(fileBytes) && fileBytes >= 0 ? fileBytes : null,
+        present,
+    };
+}
+
+export function canonicalQualityEvidence(value) {
+    if (Array.isArray(value)) return `[${value.map(canonicalQualityEvidence).join(',')}]`;
+    if (value && typeof value === 'object') return `{${Object.keys(value).sort().map(k => `${JSON.stringify(k)}:${canonicalQualityEvidence(value[k])}`).join(',')}}`;
+    return JSON.stringify(value ?? null);
+}

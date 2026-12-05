@@ -1,3 +1,5 @@
+import { isLibraryAnalysisCurrent, loadLibraryFingerprints, prepareLibraryAnalysis } from './library-fingerprints.js';
+import { duplicateDigest } from '../extras/cl-helper/fingerprint-algorithms.js';
 import { t as clLocaleText } from './i18n.js';
 import { t } from './i18n.js';
 import CoreAPI from './core-api.js';
@@ -11,6 +13,7 @@ import { inspectProviderLinks } from './library-quality-links.js';
 let modal, rows = [], entries = [], selection = null, controller = null, store = null, exceptionsAvailable = true, page = 0, duplicateGroups = { files: [], cardData: [], exact: [], probable: [], content: [], identifiers: [] };
 const PAGE_SIZE = 40;
 let qualityOpener;
+let resultsStale = false;
 let metricLimits = {}, insightCache = null, insightEpoch = 0, hasScan = false, contentEnabledAtScan = false;
 const rank = { error: 0, warning: 1, recommendation: 2, unavailable: 3 };
 const byId = id => modal.querySelector(`#${id}`);
@@ -43,7 +46,11 @@ function setup() {
     byId('lqPrev').onclick = () => { page = Math.max(0, page - 1); renderCurrent(); };
     byId('lqNext').onclick = () => { page++; renderCurrent(); };
     document.addEventListener('cl-library-change', () => {
-        if (hasScan) byId('lqProgress').textContent = t("ui.results-are-from-the-last-scan-and");
+        if (hasScan) {
+            resultsStale = true;
+            byId('lqProgress').textContent = t('ui.results-are-from-the-last-scan-and');
+            if (modal.classList.contains('visible')) renderIssues();
+        }
     });
     window.registerOverlay?.({ id: 'libraryQualityModal', tier: 7, close });
 }
@@ -134,23 +141,52 @@ async function run() {
     const includeContent = byId('lqExperimental').checked; byId('lqExperimental').disabled = true;
     byId('lqCancel').hidden = byId('lqBar').hidden = false;
     byId('lqScan').disabled = true; byId('lqCancel').disabled = false; byId('lqIssueView').inert = true; byId('lqInsightsView').inert = true; byId('lqProgress').textContent = t("ui.preparing-scan"); status('');
-    const chars = CoreAPI.getAllCharacters().slice();
-    byId('lqBar').max = Math.max(chars.length, 1); byId('lqBar').value = 0;
     try {
+        const context = await prepareLibraryAnalysis();
+        current.signal.throwIfAborted();
+        const chars = CoreAPI.getAllCharacters().slice();
+        byId('lqBar').max = Math.max(chars.length, 1); byId('lqBar').value = 0;
+        const fingerprints = await loadLibraryFingerprints(context, 'quality', current.signal);
         exceptionsAvailable = true;
         const providers = CoreAPI.getAllProviders();
         const result = await scanCards(chars, {
             signal: current.signal,
             async load(char, signal) {
+                const cached = fingerprints?.get(char.avatar);
+                if (cached?.qualityChecks && cached.providerProjectionExact) {
+                    const links = inspectProviderLinks(char, providers);
+                    return { card: char, checks: { ...links, cached } };
+                }
                 const { card, image, fileBytes, metadataIssue, fileHash, fileHashUnavailable, cardHash, cardHashUnavailable } = await readLocalCard(char, signal, true);
                 if (!card) return { card: null, checks: { image, links: null, sources: [], linkKnown: false, fileBytes, metadataIssue } };
                 const linkChecks = inspectProviderLinks(card, providers);
                 return { card, checks: { image, ...linkChecks, fileBytes, fileHash, fileHashUnavailable, cardHash, cardHashUnavailable } };
             },
-            inspect: inspectCard,
+            inspect(card, checks) {
+                if (!checks?.cached) return inspectCard(card, checks);
+                const local = checks.cached.qualityChecks;
+                if (local.some(finding => ['unsupported-card-format', 'invalid-data'].includes(finding.code))) return [...local];
+                const providerFindings = inspectCard({}, { image: 'present', ...checks }).filter(finding => finding.target === 'source');
+                return [...local, ...providerFindings];
+            },
             summarize: async (card, checks) => {
+                if (checks?.cached) {
+                    const { quality, cardHash, insights } = checks.cached;
+                    const identifiers = quality ? [...quality.identifiers] : [];
+                    for (const link of checks.links) {
+                        const id = link.id ?? link.fullPath;
+                        if ((typeof id === 'string' || typeof id === 'number') && String(id).trim()) {
+                            identifiers.push({ kind: 'source:' + link.providerId, value: String(id).trim() });
+                        }
+                    }
+                    return { ...insights, source: checks.sources[0] ?? null, sources: checks.sources, linkKnown: checks.linkKnown,
+                        duplicate: quality && { ...quality, identifiers, cardHash }, duplicateUnavailable: !quality };
+                }
                 let duplicate = null;
-                try { duplicate = await summarizeDuplicates(card, checks?.links, undefined, checks?.fileHash); if (duplicate) duplicate.cardHash = checks?.cardHash; } catch (_) {}
+                try { duplicate = await summarizeDuplicates(card, checks?.links, undefined, checks?.fileHash); if (duplicate) {
+                    duplicate.cardHash = checks?.cardHash;
+                    if (fingerprints && includeContent) duplicate.tokens = await Promise.all(duplicate.tokens.map(async token => (await duplicateDigest(token)).slice(0, 32)));
+                } } catch (_) {}
                 return { ...summarizeCard(card, checks?.sources, checks?.linkKnown !== false, checks?.fileBytes), duplicate, duplicateUnavailable: !!card && !duplicate, fileHashUnavailable: !!card && !!checks?.fileHashUnavailable, cardHashUnavailable: !!card && !!checks?.cardHashUnavailable };
             },
             onProgress(done, total) { byId('lqBar').value = done; byId('lqProgress').textContent = clLocaleText("ui.scanning-52cf6f6d", { p0: (done), p1: (total) }); },
@@ -208,9 +244,13 @@ async function run() {
             exceptionsAvailable = false;
             status('Exceptions could not be loaded. Findings remain visible and cannot be accepted until storage is available.');
         }
+        if (!isLibraryAnalysisCurrent(context)) throw new Error(t('ui.results-are-from-the-last-scan-and'));
+        resultsStale = false;
         rows = result.results; entries = nextEntries; duplicateGroups = groups; contentEnabledAtScan = includeContent; metricLimits = {}; insightCache = null; insightEpoch++; hasScan = true; selection = null; page = 0;
         if (!chars.length) byId('lqBar').value = 1;
         byId('lqProgress').textContent = clLocaleText("ui.scan-complete-cards-05e26f97", { p0: (result.completed) });
+        const unresolved = result.results.filter(row => row.findings.some(finding => finding.severity === 'unavailable')).length;
+        if (unresolved && exceptionsAvailable) status(t('library.analysis.partial', { count: unresolved }));
         renderSummary(); renderCurrent();
     } catch (error) { if (current.signal.aborted) byId('lqProgress').textContent = t("ui.cancelled-previous-results-retained"); else status(`Scan failed: ${error.message}. Previous results were retained.`); }
     finally { if (controller === current) controller = null; byId('lqScan').disabled = false; byId('lqExperimental').disabled = false; byId('lqCancel').disabled = true; byId('lqCancel').hidden = byId('lqBar').hidden = true; byId('lqIssueView').inert = false; byId('lqInsightsView').inert = false; }
@@ -279,7 +319,7 @@ function renderIssues() {
         const actions = el('div', null, 'lq-row-actions');
         const open = el('button', item.finding.target === 'card' ? t("ui.open-card") : t("ui.open-field"), 'action-btn secondary'); open.onclick = () => goToCard(item.char, item.finding.target);
         const accept = el('button', item.accepted ? t("ui.undo-acceptance") : t("ui.accept-finding"), 'action-btn secondary');
-        accept.disabled = !exceptionsAvailable;
+        accept.disabled = !exceptionsAvailable || resultsStale;
         accept.onclick = async () => {
             accept.disabled = true;
             try { if (item.accepted) await store.remove(item.char.avatar, item.finding); else await store.accept(item.char.avatar, item.finding); item.accepted = !item.accepted; status('Finding updated.'); renderSummary(); renderIssues(); }

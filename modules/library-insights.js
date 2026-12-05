@@ -1,32 +1,5 @@
-/** Compact, local collection analytics. Input must contain only card metadata. */
-const fields = ['name', 'description', 'first_mes', 'personality', 'scenario', 'creator', 'creator_notes', 'mes_example'];
-const value = (card, name) => { const top = card?.[name], nested = card?.data?.[name]; return top === '' && typeof nested === 'string' ? nested : (top ?? nested); };
-const text = input => typeof input === 'string' ? input : '';
-
-export function summarizeCard(card, source = null, linkKnown = true, fileBytes = null) {
-    if (!card || typeof card !== 'object' || (card.spec != null && !['chara_card_v1', 'chara_card_v2', 'chara_card_v3'].includes(card.spec))) return { available: false };
-    const invalidData = card.data !== undefined && (!card.data || typeof card.data !== 'object' || Array.isArray(card.data));
-    const missingRequired = ['chara_card_v2', 'chara_card_v3'].includes(card.spec) && !card.data;
-    if (invalidData || missingRequired) return { available: false };
-    const present = Object.fromEntries(fields.map(name => [name, !!text(value(card, name)).trim()]));
-    const tags = value(card, 'tags');
-    const content = fields.map(name => text(value(card, name)));
-    const sources = Array.isArray(source) ? [...new Set(source.filter(Boolean))] : (source ? [source] : []);
-    const dateRaw = card.date_added ?? card.create_date ?? card.data?.create_date;
-    const date = dateRaw ? new Date(dateRaw) : null;
-    return {
-        available: true,
-        source: sources[0] || null,
-        sources,
-        linkKnown,
-        creator: text(value(card, 'creator')).trim() || null,
-        tags: Array.isArray(tags) ? [...new Set(tags.filter(x => typeof x === 'string' && x.trim()).map(x => x.trim()))] : [],
-        month: date && !Number.isNaN(date.getTime()) ? date.toISOString().slice(0, 7) : null,
-        textSize: content.reduce((sum, part) => sum + part.length, 0),
-        fileBytes: Number.isSafeInteger(fileBytes) && fileBytes >= 0 ? fileBytes : null,
-        present,
-    };
-}
+import { insightFields as fields } from '../extras/cl-helper/fingerprint-algorithms.js';
+export { summarizeCard } from '../extras/cl-helper/fingerprint-algorithms.js';
 
 function insightAccumulator(total) {
     const result = { total, unavailable: [], sources: new Map(), creators: new Map(), tags: new Map(), months: new Map(), sizes: new Map(), fileSizes: new Map(), fields: new Map(), linked: new Map() };

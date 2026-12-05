@@ -12,6 +12,7 @@ export default {
     "ui.catalog-stale": "Показаны ранее подтверждённые данные. Некоторые записи недоступны",
     "ui.catalog-memory": "Каталог актуален. Кэш работает только в памяти",
     "ui.catalog-recovering": "Каталог требует повторной сверки",
+    "library.analysis.partial": "У {count} карточек есть неподтверждённые проверки.",
     "library.analysis.unavailable": "Текущий анализ библиотеки недоступен. Запустите проверку ещё раз.",
     "smart.content.title": "Проверка содержимого карточек",
     "smart.content.progress": "Проверено локальных карточек: {done} / {total}",

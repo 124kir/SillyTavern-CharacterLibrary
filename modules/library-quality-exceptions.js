@@ -1,8 +1,5 @@
-function canonical(value) {
-    if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
-    if (value && typeof value === 'object') return `{${Object.keys(value).sort().map(k => `${JSON.stringify(k)}:${canonical(value[k])}`).join(',')}}`;
-    return JSON.stringify(value ?? null);
-}
+import { canonicalQualityEvidence as canonical } from '../extras/cl-helper/fingerprint-algorithms.js';
+
 async function sha256(text) {
     const bytes = new TextEncoder().encode(text);
     const digest = await crypto.subtle.digest('SHA-256', bytes);
@@ -12,13 +9,14 @@ async function sha256(text) {
 /** Each finding has an independent profile-scoped file. */
 export function createExceptions(storage, hash = sha256) {
     const key = (avatar, finding) => hash(canonical([avatar, finding.code]));
-    const fingerprint = finding => hash(canonical([finding.code, finding.target, finding.evidence]));
+    const fingerprint = finding => /^[a-f0-9]{64}$/.test(finding.evidenceHash ?? '') ? finding.evidenceHash
+        : hash(canonical([finding.code, finding.target, finding.evidence]));
     return {
         async checkMany(entries, signal) {
             const keys = [];
-            for (const entry of entries) {
+            for (let offset = 0; offset < entries.length; offset += 64) {
                 if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-                keys.push(await key(entry.char.avatar, entry.finding));
+                keys.push(...await Promise.all(entries.slice(offset, offset + 64).map(entry => key(entry.char.avatar, entry.finding))));
             }
             const present = await storage.existsMany(keys, signal);
             const result = new Array(entries.length).fill(false);
