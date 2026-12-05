@@ -1,6 +1,6 @@
 {
-  "extensionVersion": "7.13.1",
-  "helperVersion": "1.12.16",
+  "extensionVersion": "7.14.0",
+  "helperVersion": "1.12.17",
   "hostVersion": "1.19.1",
   "minimumNode": "22.15.0"
 }

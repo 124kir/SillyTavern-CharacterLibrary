@@ -46,3 +46,18 @@ test('gives waiting background work a turn and releases slots on failure', async
     assert(events.indexOf('background') <= 4);
     assert.equal(await run('b', () => 'available'), 'available');
 });
+
+test('defers new background slices during interactive reads and lets each profile progress', async () => {
+    const run = resourceQueue();
+    const finishInteractive = run.holdInteractive();
+    const events = [];
+    const first = run('a', () => events.push('a1'), { background:true });
+    const second = run('a', () => events.push('a2'), { background:true });
+    const other = run('b', () => events.push('b1'), { background:true });
+    try {
+        await run('interactive', () => events.push('interactive'));
+        assert.deepEqual(events, ['interactive']);
+        await Promise.all([first, second, other]);
+        assert.deepEqual(events, ['interactive', 'a1', 'b1', 'a2']);
+    } finally { finishInteractive(); }
+});

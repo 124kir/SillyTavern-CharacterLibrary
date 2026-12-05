@@ -33,7 +33,7 @@ Run the harness with 4000 as the card count. Set CL_PERF_EXTENSION to the checke
 | First visible grid, repeat | 3.50 s | 0.90 s |
 | Decoded catalog payload | 79.94 MB | 3.79 MB |
 
-Within the fork, median repeat time to a ready gallery was **0.88 s in 7.11.5**, **0.88 s in 7.13.1**, and **0.90 s in the development revision**. The mixed workload with two profiles exceeded the 20% initial latency budget. Release acceptance remains open.
+Within the fork, median repeat time to a ready gallery was **0.88 s in 7.11.5**, **0.88 s in 7.13.1**, and **0.90 s in the development revision**. The mixed workload with two profiles exceeded the 20% initial latency budget. Version 7.14.0 with cl-helper 1.12.17 is a Release Candidate for personal testing.
 
 ### Setup and provider availability
 
@@ -72,7 +72,7 @@ Windows, SillyTavern 1.19.1, Node 25.6.1 и Edge 158 через loopback. Для
 | Первый кадр галереи, повторное открытие | 3,50 с | 0,90 с |
 | Объём каталога после распаковки | 79,94 МБ | 3,79 МБ |
 
-Внутри форка медиана повторного открытия готовой галереи составила **0,88 с в 7.11.5**, **0,88 с в 7.13.1** и **0,90 с в ревизии разработки**. Под смешанной нагрузкой двух профилей превышен ориентир роста задержки в 20%. Приёмка релиза продолжается.
+Внутри форка медиана повторного открытия готовой галереи составила **0,88 с в 7.11.5**, **0,88 с в 7.13.1** и **0,90 с в ревизии разработки**. Под смешанной нагрузкой двух профилей превышен ориентир роста задержки в 20%. Версия 7.14.0 с cl-helper 1.12.17 имеет статус Release Candidate для личного тестирования.
 
 ### Установка и доступность каталогов
 

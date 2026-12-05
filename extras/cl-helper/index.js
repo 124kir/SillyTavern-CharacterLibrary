@@ -91,11 +91,24 @@ function createLibraryResourceQueue() {
     let active = 0;
     let activeBackground = 0;
     let foregroundStarts = 0;
+    let interactiveReaders = 0;
+    let lastBackgroundOwner;
+    let backgroundTimer;
 
     function drain() {
+        clearTimeout(backgroundTimer);
         while (active < 2) {
             const foreground = queue.findIndex(job => !job.background);
-            const background = activeBackground === 0 ? queue.findIndex(job => job.background) : -1;
+            let background = activeBackground === 0 ? queue.findIndex(job => job.background) : -1;
+            if (background >= 0) {
+                const other = queue.findIndex(job => job.background && job.owner !== lastBackgroundOwner);
+                if (other >= 0) background = other;
+                const remaining = interactiveReaders && 32 - (Date.now() - queue[background].queuedAt);
+                if (remaining > 0) {
+                    backgroundTimer = setTimeout(drain, remaining);
+                    background = -1;
+                }
+            }
             const index = background >= 0 && (foreground < 0 || foregroundStarts >= 4) ? background : foreground;
             if (index < 0) return;
             const [job] = queue.splice(index, 1);
@@ -103,6 +116,7 @@ function createLibraryResourceQueue() {
             active++;
             if (job.background) {
                 activeBackground++;
+                lastBackgroundOwner = job.owner;
                 foregroundStarts = 0;
             } else {
                 foregroundStarts = Math.min(4, foregroundStarts + 1);
@@ -118,22 +132,28 @@ function createLibraryResourceQueue() {
         }
     }
 
-    return (owner, work, { background = false, signal } = {}) => {
+    const run = (owner, work, { background = false, signal } = {}) => {
         if (signal?.aborted) return Promise.reject(signal.reason);
         if (queue.length >= 96 || queue.filter(job => job.owner === owner).length >= 24) {
             return Promise.reject(Object.assign(new Error('Library resource queue is busy'), { status: 503 }));
         }
         return new Promise((resolve, reject) => {
-            const job = { owner, work, background, signal, resolve, reject, cancel: () => {
+            const job = { owner, work, background, signal, resolve, reject, queuedAt:Date.now(), cancel: () => {
                 const index = queue.indexOf(job);
                 if (index >= 0) queue.splice(index, 1);
                 reject(signal.reason);
+                drain();
             } };
             queue.push(job);
             signal?.addEventListener('abort', job.cancel, { once: true });
             drain();
         });
     };
+    run.holdInteractive = () => {
+        interactiveReaders++;
+        return () => { interactiveReaders--; drain(); };
+    };
+    return run;
 }
 
 const withLibraryResource = createLibraryResourceQueue();
@@ -473,7 +493,15 @@ async function makeThumbnail(profile, folder, file, size, { background = false, 
         }
         const image = await _Jimp.fromBuffer(bytes);
         if (image.bitmap.width * image.bitmap.height > THUMB_MAX_PIXELS) throw thumbError(413, 'Image dimensions too large');
+        if (background) {
+            await new Promise(resolve => setImmediate(resolve));
+            signal?.throwIfAborted();
+        }
         image.cover({ w: size, h: gallery ? size : Math.round(size * 1.5) });
+        if (background) {
+            await new Promise(resolve => setImmediate(resolve));
+            signal?.throwIfAborted();
+        }
         const buffer = await image.getBuffer('image/jpeg', { quality: THUMB_QUALITY, jpegColorSpace: 'ycbcr' });
         try {
             const latest = await lstat(original, { bigint: true });
@@ -4567,7 +4595,8 @@ const importIdProviders = new Set(['spicychat', 'jannyai', 'janitorai', 'pygmali
 
 function validImportSource(provider, source) {
     return typeof source === 'string' && (
-        provider === 'botbooru' && /^\d{1,20}$/.test(source)
+        provider === 'local-png' && revisionSyntax.test(source)
+        || provider === 'botbooru' && /^\d{1,20}$/.test(source)
         || importIdProviders.has(provider) && /^[a-z0-9_-]{1,128}$/i.test(source)
         || provider === 'datacat' && /^(?:janitor|saucepan):[a-z0-9_-]{1,128}$/i.test(source)
         || importPathProviders.has(provider) && /^[\p{L}\p{N}_~-][\p{L}\p{N}._%~-]{0,199}\/[\p{L}\p{N}_~-][\p{L}\p{N}._%~-]{0,199}$/u.test(source)
@@ -4621,7 +4650,7 @@ async function importJournalRoute(req, res) {
         const jobs = (current?.value.jobs ?? []).filter(job =>
             !importFinished.has(job.phase) || job.updated >= Date.now() - IMPORT_HISTORY_AGE);
         res.set('Cache-Control', 'no-store');
-        if (!writing) return res.json({ scope, version, jobs, recovered:!!backup?.value });
+        if (!writing) return res.json({ scope, version, jobs, recovered:!!backup?.value, localPngRecovery:true });
 
         const next = req.body?.jobs;
         if (req.body.version !== version) return res.sendStatus(409);
@@ -4644,13 +4673,51 @@ async function importJournalRoute(req, res) {
     }
 }
 
+// The host chooses the final name. After response loss, locate an unambiguous
+// marker in this profile. A failed search never authorizes another upload.
+async function findLocalImport(directories, operation) {
+    const reader = await catalogPngReader();
+    const { dir, profile } = directories;
+    const names = (await readdir(dir)).filter(name => reviewAvatarSyntax.test(name));
+    let avatar = null;
+    for (let offset = 0; offset < names.length; offset += 4) {
+        const matches = await withLibraryResource(profile, () => Promise.all(names.slice(offset, offset + 4).map(async name => {
+            try {
+                const target = join(dir, name);
+                const bytes = await readCatalogPng(target, await lstat(target, { bigint:true }));
+                const card = JSON.parse(reader.read(bytes));
+                return card.data?.extensions?.character_library_import_id === operation ? name : null;
+            } catch { return null; }
+        })), { background:true });
+        for (const match of matches.filter(Boolean)) {
+            if (avatar) return null;
+            avatar = match;
+        }
+    }
+    return avatar;
+}
+
 async function importProofRoute(req, res) {
-    const { scope, avatar, operation, provider, source } = req.body || {};
-    if (typeof avatar !== 'string' || !reviewAvatarSyntax.test(avatar)
+    const { scope, operation, provider, source } = req.body || {};
+    let { avatar } = req.body || {};
+    const local = provider === 'local-png';
+    if (!(typeof avatar === 'string' && reviewAvatarSyntax.test(avatar) || local && avatar === null)
         || typeof operation !== 'string' || !importUuid.test(operation) || !validImportSource(provider, source)) return res.sendStatus(400);
     const directories = await getCharacterProfile(req);
     if (!directories || sha256(directories.profile) !== scope) return res.sendStatus(409);
     try {
+        if (local) {
+            const tagProfile = await getTagProfile(req);
+            if (!tagProfile || tagProfile.scope !== scope) return res.sendStatus(409);
+            const primary = readImportJournalCopy(tagProfile.files, IMPORT_JOURNAL);
+            const current = primary?.value ? primary : readImportJournalCopy(tagProfile.files, IMPORT_JOURNAL_BACKUP);
+            const job = current?.value?.jobs.find(job => job.id === operation && job.provider === provider && job.source === source);
+            if (!job || !['writing','written','completed'].includes(job.phase) || job.avatar && job.avatar !== avatar) {
+                return res.sendStatus(409);
+            }
+        }
+        if (!avatar) avatar = await findLocalImport(directories, operation);
+        if (!avatar) return res.sendStatus(404);
         const proof = await withLibraryResource(directories.profile, async () => {
             const codec = await getCardPngCodec();
             const file = join(directories.dir, avatar);
@@ -4662,9 +4729,10 @@ async function importProofRoute(req, res) {
             if (provider === 'datacat') actual = (sourceData?.sourceKind === 'saucepan' ? 'saucepan:' : 'janitor:') + actual;
             if (provider === 'chub') actual = String(sourceData?.fullPath || sourceData?.full_path || '');
             if (provider === 'chartavern') actual = String(sourceData?.path ?? '');
-            const linked = importPathProviders.has(provider) ? actual.toLowerCase() === source.toLowerCase() : actual === source;
+            const marked = extensions?.character_library_import_id === operation;
+            const linked = local ? marked : importPathProviders.has(provider) ? actual.toLowerCase() === source.toLowerCase() : actual === source;
             return {
-                linked, matches:linked && extensions?.character_library_import_id === operation,
+                ...(local ? { avatar } : {}), linked, matches:linked && marked,
                 revision:sha256(bytes),
             };
         });
@@ -5309,7 +5377,7 @@ function libraryEntryChanges(previous, entries, removed) {
     const changes = [];
     const currentByIdentity = new Map();
     for (const entry of entries.values()) {
-        if (entry.status === 'current' && entry.identity) currentByIdentity.set(entry.identity, entry);
+        if (removed.length && entry.status === 'current' && entry.identity) currentByIdentity.set(entry.identity, entry);
         const old = previous.get(entry.avatar);
         if (old === entry) continue;
         const { avatar } = entry;
@@ -5399,6 +5467,41 @@ async function writeAtomicProfileCache(profile, filename, snapshot, { exclusive 
     } finally { await unlink(temp).catch(() => {}); }
 }
 
+async function saveLibrarySnapshot(profile, entries, owner, revision, background) {
+    const filename = join(profile, LIBRARY_INDEX_FILE);
+    return withLibraryResource(profile, async () => {
+        if (!_pathEq(await realpath(profile), profile)) throw new Error('Profile changed');
+        const info = await lstat(filename, { bigint:true }).catch(error => {
+            if (error.code !== 'ENOENT') throw error;
+            return null;
+        });
+        if (info && !regularFile(info)) throw new Error('Unsafe cache path');
+        await writeAtomicProfileCache(profile, filename, librarySnapshotChunks(entries, owner, revision));
+        return fileStamp(await lstat(filename, { bigint:true }));
+    }, { background });
+}
+
+function queueLibrarySnapshot(profile, owner, state) {
+    if (state.cacheTimer || state.cacheWrite) return;
+    // This derived snapshot can combine several catalog revisions. PNG writes
+    // and acknowledged operation journals stay on their original durable paths.
+    state.cacheTimer = setTimeout(async () => {
+        state.cacheTimer = null;
+        const { entries, revision } = state;
+        const saving = saveLibrarySnapshot(profile, entries, owner, revision, true);
+        state.cacheWrite = saving;
+        try {
+            const stamp = await saving;
+            if (state.revision === revision) state.stamp = stamp;
+        } catch { /* A later catalog request may retry the disposable snapshot. */ }
+        finally {
+            state.cacheWrite = null;
+            if (state.revision !== revision && !state.stamp) queueLibrarySnapshot(profile, owner, state);
+        }
+    }, 750);
+    state.cacheTimer.unref?.();
+}
+
 async function reconcileLibraryIndex(directories, state, background = false) {
     const { profile, dir } = directories;
     const filename = join(profile, LIBRARY_INDEX_FILE);
@@ -5412,8 +5515,10 @@ async function reconcileLibraryIndex(directories, state, background = false) {
     const reader = await catalogPngReader();
     let parsed = 0;
 
-    for (let start = 0; start < files.length; start += 16) {
-        const batch = await withLibraryResource(profile, () => Promise.all(files.slice(start, start + 16).map(async avatar => {
+    for (let start = 0; start < files.length;) {
+        const isBackground = background && !state.scanInteractive;
+        const width = isBackground ? 8 : 16;
+        const batch = await withLibraryResource(profile, () => Promise.all(files.slice(start, start + width).map(async avatar => {
             const target = join(dir, avatar);
             const old = previous.get(avatar);
             try {
@@ -5443,8 +5548,9 @@ async function reconcileLibraryIndex(directories, state, background = false) {
                     : code === 'ENOENT' || error?.message === 'File changed' ? 'changed' : 'other';
                 return catalogEntry(avatar, 'unavailable', old, '', reason);
             }
-        })), { background });
+        })), { background:isBackground });
         for (const entry of batch) entries.set(entry.avatar, entry);
+        start += width;
     }
 
     const removed = [];
@@ -5498,19 +5604,20 @@ async function reconcileLibraryIndex(directories, state, background = false) {
     const rejected = unavailable.unavailable + unavailable.damaged + unavailable.missing;
     let stamp = saved?.stamp;
 
-    // Persistence is optional. Asynchronous writes keep other requests responsive during fsync.
-    try {
-        const cacheInfo = await lstat(filename, { bigint: true }).catch(error => {
-            if (error.code !== 'ENOENT') throw error;
-            return null;
-        });
-        if (cacheInfo && !regularFile(cacheInfo)) throw new Error('Unsafe cache path');
-        if (changed || !cacheInfo || stamp !== fileStamp(cacheInfo)) {
-            await withLibraryResource(profile, () => writeAtomicProfileCache(
-                profile, filename, librarySnapshotChunks(entries, owner, revision)), { background });
-            stamp = fileStamp(await lstat(filename, { bigint: true }));
-        }
-    } catch { stamp = undefined; }
+    const deferSnapshot = state.entries && (state.cacheTimer || state.cacheWrite || background && (changed || !stamp));
+    if (deferSnapshot) {
+        if (changed) stamp = undefined;
+    } else {
+        try {
+            const info = await lstat(filename, { bigint:true }).catch(error => {
+                if (error.code !== 'ENOENT') throw error;
+                return null;
+            });
+            if (changed || !info || !regularFile(info) || stamp !== fileStamp(info)) {
+                stamp = await saveLibrarySnapshot(profile, entries, owner, revision, background);
+            }
+        } catch { stamp = undefined; }
+    }
     return { entries, revision, delta, rows, stamp, parsed, rejected, unavailableReasons, ...unavailable };
 }
 
@@ -5810,8 +5917,9 @@ async function libraryIndexRoute(req, res) {
         if (state.revision !== since) return res.sendStatus(409);
         return res.json({ scope, revision: since, chatDates });
     }
+    const isBusy = item => item.scan || item.chatScan || item.fingerprintScan || item.cacheTimer || item.cacheWrite;
     if (!state) {
-        if (libraryIndexes.size >= 8 && [...libraryIndexes.values()].every(item => item.scan || item.chatScan || item.fingerprintScan)) {
+        if (libraryIndexes.size >= 8 && [...libraryIndexes.values()].every(isBusy)) {
             res.set('Retry-After', '1');
             return res.sendStatus(503);
         }
@@ -5823,17 +5931,21 @@ async function libraryIndexRoute(req, res) {
     libraryIndexes.set(profile, state);
     for (const [key, value] of libraryIndexes) {
         if (libraryIndexes.size <= 4) break;
-        if (value !== state && !value.scan && !value.chatScan && !value.fingerprintScan) libraryIndexes.delete(key);
+        if (value !== state && !isBusy(value)) libraryIndexes.delete(key);
     }
+    const background = req.query?.background === '1';
+    if (!background) state.scanInteractive = true;
+    const endInteractive = background ? null : withLibraryResource.holdInteractive();
     try {
-        state.scan ??= reconcileLibraryIndex(directories, state, req.query?.background === '1')
+        state.scan ??= reconcileLibraryIndex(directories, state, background)
             .then(snapshot => {
                 Object.assign(state, snapshot, { recovering: false });
+                if (!state.stamp) queueLibrarySnapshot(profile, scope, state);
                 refreshWarmFingerprints(directories, state);
             }).catch(error => {
                 state.recovering = true;
                 throw error;
-            }).finally(() => { state.scan = null; });
+            }).finally(() => { state.scan = null; state.scanInteractive = false; });
         await state.scan;
         // Old clients still receive activity in the combined response.
         const { entries, revision, rows, delta, parsed, rejected, stamp, stale, damaged, unavailable, missing } = state;
@@ -5868,7 +5980,7 @@ async function libraryIndexRoute(req, res) {
                 recovering: true, persistent: true, chatDates: null });
         }
         return res.status(503).json({ error: 'Catalog projection unavailable' });
-    }
+    } finally { endInteractive?.(); }
 }
 
 async function characterLinkRoute(req, res) {

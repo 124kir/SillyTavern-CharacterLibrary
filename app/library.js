@@ -1257,7 +1257,8 @@ function getPersonaName() {
 }
 
 async function loadGallerySettings() {
-    const [st, profile] = await Promise.all([fetchStSettings(), getSettingsProfile()]);
+    const [st, profile, presets] = await Promise.all([fetchStSettings(), getSettingsProfile(),
+        getFilterPresetStorage().then(store => store.read()).catch(() => null)]);
     settingsProfileKey = settingsProfileId(profile);
     if (!settingsProfileKey) return;
 
@@ -1265,6 +1266,7 @@ async function loadGallerySettings() {
     const context = profileSettingsContext();
     const live = context?.extensionSettings?.[SETTINGS_KEY];
     gallerySettings = { ...DEFAULT_SETTINGS, ...persisted, ...live };
+    if (presets?.tagAliases) gallerySettings.tagAliasRules = presets.tagAliases;
     if (context?.extensionSettings) context.extensionSettings[SETTINGS_KEY] = { ...gallerySettings };
     clearVerifiedSettingsBackup(getLegacySettingsBackup(), persisted);
 }
@@ -10233,9 +10235,7 @@ async function applyActivePngTagReferences(id, references, mode) {
     const before = {
         popup:[...activeTagFilters],
         advanced:charAdvFilterRules,
-        aliases:getSetting('tagAliasRules'),
     };
-    if (!Array.isArray(before.aliases)) before.aliases = [];
     const previous = activePngTagEdits.get(id);
     const equal = (a,b) => JSON.stringify(a) === JSON.stringify(b);
     let after;
@@ -10246,7 +10246,6 @@ async function applyActivePngTagReferences(id, references, mode) {
         activePngTagEdits.delete(id);
     } else {
         if (previous) return;
-        const aliases = new Map(references.map(({from,to}) => [from.trim().toLowerCase(), to.trim()]));
         const renamed = new Map(references.map(({from,to}) => [from,to]));
         const popup = new Map(before.popup);
         let popupConflict = false;
@@ -10257,22 +10256,14 @@ async function applyActivePngTagReferences(id, references, mode) {
             popup.delete(from);
             popup.set(to, state);
         }
-        // Explicit aliases are tried before broader import rules for the chosen spellings.
-        const exact = [...aliases].map(([match,replace]) => ({match,replace}));
-        const retained = before.aliases.filter(rule => !aliases.has(rule?.match?.trim().toLowerCase()))
-            .map(rule => {
-                const replacement = aliases.get(rule?.replace?.trim().toLowerCase());
-                return replacement === undefined ? rule : { ...rule, replace:replacement };
-            });
         if (popupConflict) showToast(clTranslateUi('tags.operation.active-conflict'), 'warning');
-        after = { popup:[...popup], advanced:rewriteTagRules(before.advanced, references), aliases:[...exact,...retained] };
+        after = { popup:[...popup], advanced:rewriteTagRules(before.advanced, references) };
         activePngTagEdits.set(id, { before, after });
         if (activePngTagEdits.size > 10) activePngTagEdits.delete(activePngTagEdits.keys().next().value);
     }
     activeTagFilters.clear();
     for (const [tag, state] of after.popup) activeTagFilters.set(tag, state);
     charAdvFilterRules = after.advanced;
-    if (!equal(before.aliases, after.aliases)) setSetting('tagAliasRules', after.aliases);
     syncTagFilterPopupRows();
     if (currentView !== 'chats') {
         rerenderAdvFilterRows();
@@ -19735,7 +19726,16 @@ function ensurePngExt(name) {
     return /\.png$/i.test(String(name)) ? name : `${name}.png`;
 }
 
+async function prepareLocalPngImport(bytes, verifyOnly = false) {
+    if (!globalThis.crypto?.subtle) return null;
+    const { hashPng } = await import('../extras/cl-helper/fingerprint-algorithms.js');
+    const { prepareProviderImport } = await import('../modules/providers/import-journal.js');
+    const id = await hashPng(bytes);
+    return prepareProviderImport({ apiRequest }, libraryIndexScope, { provider:'local-png', id }, () => null, undefined, { verifyOnly });
+}
+
 async function importLocalCharacter(file) {
+    let dispatched = false;
     try {
         const arrayBuffer = await file.arrayBuffer();
         
@@ -19796,7 +19796,16 @@ async function importLocalCharacter(file) {
         const importGalleryPageUrls = typeof window.findCharacterGalleryUrls === 'function'
             ? window.findCharacterGalleryUrls(cardData) : [];
         
-        // Re-embed updated card data if enrichment or gallery_id changed it
+        // Re-selecting unchanged input resumes proof against the profile's journal.
+        const journal = await prepareLocalPngImport(arrayBuffer);
+        if (journal?.alreadySaved) return { recovered:true, fileName:journal.avatar };
+        if (journal?.uncertain) throw new Error(clTranslateUi('local-import.unconfirmed'));
+        if (journal) {
+            cardData.data.extensions.character_library_import_id = journal.id;
+            needsReembed = true;
+        }
+
+        // Re-embed updated card data if enrichment, gallery_id or the receipt changed it.
         let pngToUpload = needsReembed ? embedCharacterDataInPng(arrayBuffer, cardData) : arrayBuffer;
         
         // Send to ST's import endpoint
@@ -19806,7 +19815,8 @@ async function importLocalCharacter(file) {
         formData.append('file_type', 'png');
         
         const csrfToken = getCSRFToken();
-        
+        await journal?.start();
+        dispatched = true;
         const importResponse = await fetch('/api/characters/import', {
             method: 'POST',
             headers: { 'X-CSRF-Token': csrfToken },
@@ -19831,9 +19841,13 @@ async function importLocalCharacter(file) {
             throw new Error('Import failed: Server returned error');
         }
         
+        if (!result.file_name) throw new Error('Missing import file name');
+        const avatar = ensurePngExt(result.file_name);
+        await journal?.written(avatar);
+        if (journal && !(await journal.confirm(avatar))) throw new Error('Import receipt unavailable');
         return {
             success: true,
-            fileName: ensurePngExt(result.file_name || file.name),
+            fileName: avatar,
             characterName: characterName,
             embeddedMediaUrls: importEmbeddedUrls,
             lorebookMediaUrls: importLorebookUrls,
@@ -19849,7 +19863,7 @@ async function importLocalCharacter(file) {
         
     } catch (error) {
         console.error(`Failed to import local file ${file.name}:`, error);
-        return { success: false, error: error.message };
+        return { success: false, error: dispatched ? clTranslateUi('local-import.unconfirmed') : error.message };
     }
 }
 
@@ -20465,7 +20479,13 @@ startImportBtn?.addEventListener('click', async () => {
                             const existingName = getCharField(bestMatch.char, 'name');
                             skippedCount++;
                             updateStats();
-                            updateLogEntry(logEntry, `${displayName} skipped - already exists as "${existingName}" (${bestMatch.matchReason})`, 'info');
+                            const recovered = await prepareLocalPngImport(tempBuffer, true).catch(() => null);
+                            if (recovered?.alreadySaved) {
+                                importedFileNames.push(recovered.avatar);
+                                updateLogEntry(logEntry, clTranslateUi('local-import.recovered', { name:displayName }), 'info');
+                            } else {
+                                updateLogEntry(logEntry, `${displayName} skipped - already exists as "${existingName}" (${bestMatch.matchReason})`, 'info');
+                            }
                             
                             const progress = ((i + 1) / importItems.length) * 100;
                             importProgressFill.style.width = `${progress}%`;
@@ -20494,6 +20514,17 @@ startImportBtn?.addEventListener('click', async () => {
             })
             : await importLocalCharacter(item.file);
         
+        if (result.recovered) {
+            skippedCount++;
+            importedFileNames.push(result.fileName);
+            updateStats();
+            updateLogEntry(logEntry, clTranslateUi('local-import.recovered', { name:displayName }), 'info');
+            importProgressFill.style.width = `${((i + 1) / importItems.length) * 100}%`;
+            importProgressCount.textContent = `${i + 1}/${importItems.length}`;
+            if (shouldStop()) { wasCancelled = true; break; }
+            continue;
+        }
+
         // Check abort AFTER import completes (import itself is atomic — card was already uploaded)
         if (shouldStop()) {
             // If the import succeeded, still count it since the card is already in ST
@@ -20693,8 +20724,8 @@ startImportBtn?.addEventListener('click', async () => {
         if (wasCancelled) parts.push('cancelled');
         showToast(parts.join(', '), successCount > 0 ? 'success' : 'info');
         
-        // Only refresh if we actually imported something
-        if (successCount > 0) {
+        // A recovered card may have been written after this tab last refreshed.
+        if (successCount > 0 || importedFileNames.length > 0) {
             // Try lightweight incremental adds for small batches (avoids OOM on mobile).
             // For large batches fall back to full reload - many individual fetches would be slower.
             const INCREMENTAL_THRESHOLD = 10;

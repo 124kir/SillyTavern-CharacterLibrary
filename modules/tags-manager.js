@@ -2,7 +2,7 @@ import { markupText as clLocaleMarkup } from './i18n.js';
 import { t as clLocaleText } from './i18n.js';
 import { t as clText } from './i18n.js';
 import * as CoreAPI from './core-api.js';
-import { canonicalTagKey } from './tag-references.js';
+import { canonicalTagKey, createPresetStorage } from './tag-references.js';
 import { planTagOperation, executeTagOperation, reportTagOperation, tagOperationStatus, downloadTagOperationReport } from './tag-operation.js';
 
 const debugLog = (...args) => {
@@ -792,10 +792,29 @@ function getRules() {
         }));
 }
 
-function saveRules(rules) {
-    CoreAPI.setSetting('tagAliasRules', rules);
-    rulesImpactCache = null;
-    updateRuleTest();
+let rulesSave = Promise.resolve();
+
+async function saveRules(rules) {
+    const next = structuredClone(rules);
+    const operation = rulesSave.then(async () => {
+        const scope = window.getLibraryAnalysisContext?.()?.scope;
+        const expected = CoreAPI.getSetting('tagAliasRules');
+        if (scope) {
+            const storage = createPresetStorage(CoreAPI, { scope });
+            await storage.change(doc => {
+                if (doc.tagAliases && JSON.stringify(doc.tagAliases) !== JSON.stringify(expected)) {
+                    throw new Error(clLocaleText('tags.operation.reference-conflict'));
+                }
+                doc.tagAliases = next;
+            });
+        }
+        CoreAPI.setSetting('tagAliasRules', next);
+        rulesImpactCache = null;
+        updateRuleTest();
+    });
+    rulesSave = operation.catch(() => {});
+    try { await operation; return true; }
+    catch (error) { CoreAPI.showToast(error.message, 'error'); return false; }
 }
 
 function renderRulesTab() {
@@ -867,12 +886,12 @@ function buildRuleRow(rule, i, reorderable) {
 
     const matchInput = row.querySelector('.tgm-rule-match');
     const replaceInput = row.querySelector('.tgm-rule-replace');
-    const persist = () => {
+    const persist = async () => {
         if (!rulesWorking[i]) return;
         // In place: the virtualizer holds these same objects, so a rebuilt row reads current values.
         rulesWorking[i].match = matchInput.value.trim();
         rulesWorking[i].replace = replaceInput.value.trim();
-        saveRules(rulesWorking);
+        if (!(await saveRules(rulesWorking))) return;
         const compiledOne = CoreAPI.compileTagAliasRules([rulesWorking[i]]);
         const rowErr = compiledOne.list[0]?.error;
         if (rowErr) rulesErrorByIndex.set(i, rowErr); else rulesErrorByIndex.delete(i);
@@ -886,22 +905,22 @@ function buildRuleRow(rule, i, reorderable) {
     replaceInput.addEventListener('change', persist);
     // Index clamps stay load-bearing: a bulk run's blanket re-enable can arm the
     // markup-disabled first/last chevrons
-    row.querySelector('[data-act="up"]')?.addEventListener('click', () => {
+    row.querySelector('[data-act="up"]')?.addEventListener('click', async () => {
         if (i <= 0 || i >= rulesWorking.length) return;
         [rulesWorking[i - 1], rulesWorking[i]] = [rulesWorking[i], rulesWorking[i - 1]];
-        saveRules(rulesWorking);
+        await saveRules(rulesWorking);
         renderRulesTab();
     });
-    row.querySelector('[data-act="down"]')?.addEventListener('click', () => {
+    row.querySelector('[data-act="down"]')?.addEventListener('click', async () => {
         if (i < 0 || i >= rulesWorking.length - 1) return;
         [rulesWorking[i + 1], rulesWorking[i]] = [rulesWorking[i], rulesWorking[i + 1]];
-        saveRules(rulesWorking);
+        await saveRules(rulesWorking);
         renderRulesTab();
     });
-    row.querySelector('[data-act="remove"]').addEventListener('click', () => {
+    row.querySelector('[data-act="remove"]').addEventListener('click', async () => {
         if (i < 0 || i >= rulesWorking.length) return;
         rulesWorking.splice(i, 1);
-        saveRules(rulesWorking);
+        await saveRules(rulesWorking);
         renderRulesTab();
     });
     // Mid-run rebuilt rows stay locked: an edit landing while Apply to Library runs would
@@ -976,7 +995,7 @@ export function openModal(tab) {
     switchTab(tab || activeTab || 'library');
 }
 
-function closeModal() {
+async function closeModal() {
     if (runInProgress) runAborted = true;
     // Flush a focused rule input's pending change FIRST: hiding the modal blurs it and
     // the late change event would otherwise write against post-prune indexes
@@ -985,10 +1004,11 @@ function closeModal() {
     if (modal && active && modal.contains(active)) active.blur();
     // An abandoned blank Add Rule row would otherwise sit in settings forever (harmless to
     // the engine, which skips blank matches, but junk state)
+    modal?.classList.remove('visible');
+    await rulesSave;
     const rules = getRules();
     const pruned = rules.filter(r => r.match.trim() || r.replace.trim());
-    if (pruned.length !== rules.length) saveRules(pruned);
-    modal?.classList.remove('visible');
+    if (pruned.length !== rules.length) await saveRules(pruned);
 }
 
 function setupEventListeners() {
@@ -1046,13 +1066,14 @@ function setupEventListeners() {
     wireAliasToggle('tgmStripDecor', 'tagAliasStripDecor');
     wireAliasToggle('tgmTrimSpaces', 'tagAliasTrimSpaces');
     wireAliasToggle('tgmCapitalize', 'tagAliasCapitalize');
-    document.getElementById('tgmAddRuleBtn')?.addEventListener('click', () => {
+    document.getElementById('tgmAddRuleBtn')?.addEventListener('click', async () => {
+        await rulesSave;
         // A new row must be visible and focusable: clear the filter, jump to the bottom
         const searchInput = document.getElementById('tgmRuleSearch');
         if (searchInput) searchInput.value = '';
         rulesWorking = getRules();
         rulesWorking.push({ match: '', replace: '' });
-        saveRules(rulesWorking);
+        await saveRules(rulesWorking);
         renderRulesTab();
         const list = document.getElementById('tgmRulesList');
         if (list) list.scrollTop = list.scrollHeight;

@@ -145,6 +145,8 @@ export default {
     "discovery.journal.verify": "Проверить запись PNG",
     "discovery.journal.unavailable": "Журнал импорта недоступен. Проверьте cl-helper и повторите попытку.",
     "discovery.journal.recovered": "Использована резервная копия журнала импорта.",
+    "local-import.recovered": "{name}: предыдущий импорт подтверждён. Недостающие материалы можно загрузить из карточки.",
+    "local-import.unconfirmed": "Результат импорта PNG не подтверждён. Для сверки выберите тот же PNG без изменений. Если после перезапуска SillyTavern карточки в библиотеке нет, воспользуйтесь штатным импортом SillyTavern.",
     "discovery.journal.unconfirmed": "Не удалось подтвердить запись PNG и связь с источником. Проверьте библиотеку перед повторной попыткой.",
     "discovery.journal.source-conflict": "Источник конфликтует с существующей связью или временно недоступен.",
     "discovery.journal.media-start": "Загрузить медиа",

@@ -559,6 +559,30 @@ test('journal checkpoints survive a new reader, recover a damaged copy, and isol
     assert.equal(fs.readFileSync(journal, 'utf8'), '{simulated corruption');
 });
 
+test('uncertain local PNG import is proven by a unique profile marker after response loss', async () => {
+    const directories = tagProfile('local-import');
+    const foreign = tagProfile('local-import-foreign');
+    const journal = (await request('get /library-import-journal', directories, { method:'GET' })).body;
+    const id = 'fd1e8c1f-6ab7-4ab1-b65d-b6a6d7f0a000';
+    const source = 'd'.repeat(64);
+    const job = { id, source, provider:'local-png', phase:'writing', attempt:id, avatar:null, revision:null, updated:Date.now() };
+    const write = await request('post /library-import-journal', directories, { method:'POST', body:{ scope:journal.scope, version:journal.version, jobs:[job] } });
+    assert.equal(write.statusCode, 200);
+    const body = { scope:journal.scope, operation:id, provider:job.provider, source, avatar:null };
+    const verify = (profile = directories, details = body) => request('post /library-import-proof', profile, { body:details });
+    const make = () => card('Local fixture', { extensions:{ character_library_import_id:id } });
+    save(foreign, 'Other.png', make());
+    assert.equal((await verify()).statusCode, 404);
+    assert.equal((await verify(foreign)).statusCode, 409);
+    const saved = save(directories, 'Host chosen name.png', make());
+    const proof = await verify();
+    assert.equal(proof.statusCode, 200);
+    assert.deepEqual(proof.body, { avatar:'Host chosen name.png', matches:true, linked:true, revision:createHash('sha256').update(saved).digest('hex') });
+    assert.equal((await verify(directories, { ...body, source:'e'.repeat(64) })).statusCode, 409);
+    save(directories, 'Copied marker.png', make());
+    assert.equal((await verify()).statusCode, 404);
+});
+
 function tagProfile(name) {
     const directories = profile(name);
     directories.files = join(directories.root, 'user', 'files');
@@ -704,4 +728,30 @@ test('preset CAS carries the same profile identity as the tag journal', async ()
     assert.equal((await request('post /library-storage-cas', second, { body:payload })).statusCode, 409);
     assert.equal((await request('post /library-storage-cas', p, { body:payload })).statusCode, 200);
     assert.equal((await request('post /library-storage-cas', p, { body:payload })).statusCode, 409);
+});
+
+
+test('successive warm deltas coalesce into the latest durable catalog snapshot', async () => {
+    const p = profile('coalesced-catalog');
+    save(p, 'first.png', card('First'));
+    const begin = await request(current, p, { query:{ view:'cards' } });
+    assert.equal(begin.body.persistent, true);
+    const filename = join(p.root, cacheFile);
+    save(p, 'second.png', card('Second'));
+    const second = await request(current, p, { query:{ view:'cards', background:'1', since:begin.body.revision } });
+    assert.equal(second.body.persistent, false);
+    assert.equal(second.body.upserts[0].avatar, 'second.png');
+    save(p, 'third.png', card('Third'));
+    const third = await request(current, p, { query:{ view:'cards', background:'1', since:second.body.revision } });
+    assert.equal(third.body.persistent, false);
+    assert.equal(third.body.upserts[0].avatar, 'third.png');
+    assert.equal(JSON.parse(fs.readFileSync(filename, 'utf8')).revision, begin.body.revision);
+    const end = Date.now() + 3000;
+    let snapshot;
+    do {
+        await new Promise(resolve => setTimeout(resolve, 25));
+        snapshot = JSON.parse(fs.readFileSync(filename, 'utf8'));
+    } while (snapshot.revision !== third.body.revision && Date.now() < end);
+    assert.equal(snapshot.revision, third.body.revision);
+    assert.deepEqual(JSON.parse(snapshot.entries).map(entry => entry.avatar), ['first.png','second.png','third.png']);
 });

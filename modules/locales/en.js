@@ -143,6 +143,8 @@ export default {
     "discovery.journal.verify": "Check saved card",
     "discovery.journal.unavailable": "Import journal is unavailable. Try again after checking cl-helper.",
     "discovery.journal.recovered": "The recovery copy of the import journal was used.",
+    "local-import.recovered": "{name}: the previous import was confirmed. If any media is missing, download it from the card.",
+    "local-import.unconfirmed": "The PNG import result is uncertain. Select the same unchanged PNG to check the record. If the card is still missing after restarting SillyTavern, verify the library and use SillyTavern’s built-in import.",
     "discovery.journal.unconfirmed": "The saved card and its source could not be confirmed. Check the library before trying again.",
     "discovery.journal.source-conflict": "The source is conflicting or temporarily unavailable.",
     "discovery.journal.media-start": "Download media",

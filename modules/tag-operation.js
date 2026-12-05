@@ -67,7 +67,9 @@ export async function executeTagOperation({ scope, id, label }, { mode = 'apply'
     job.state = job.resumable || job.result.conflicts || job.result.unavailable ? 'partial' : 'completed';
     if (job.state === 'completed' && job.result.referencesPending) {
         try {
-            const { conflicts } = await reconcileStoredTagReferences(CoreAPI, job, mode);
+            const before = CoreAPI.getSetting('tagAliasRules');
+            const { conflicts, aliases } = await reconcileStoredTagReferences(CoreAPI, job, mode, Array.isArray(before) ? before : []);
+            if (aliases) CoreAPI.setSetting('tagAliasRules', aliases);
             if (conflicts) throw new Error(t('tags.operation.reference-conflict'));
             await window.applyActivePngTagReferences?.(job.id, job.result.references, mode);
             document.dispatchEvent(new Event('cl-tag-references-change'));

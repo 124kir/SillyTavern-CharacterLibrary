@@ -3,25 +3,43 @@ import { newLibraryJobId } from '../library-job.js';
 const ENDPOINT = '/plugins/cl-helper/library-import-journal';
 const safeBeforeWrite = new Set(['waiting', 'fetching', 'checking', 'preparing', 'failed', 'cancelled']);
 const safeId = /^[a-f0-9]{64}$/;
+const capacity = 200;
 const pathSources = new Set(['chartavern', 'chub']);
 const sameSource = (job, provider, source) => job.provider === provider
     && (pathSources.has(provider) ? job.source.toLowerCase() === source.toLowerCase() : job.source === source);
 const uncertainPhases = new Set(['reviewing', 'writing', 'written']);
 
 export async function verifyJournaledImport(api, scope, job, avatar) {
-    if (!avatar || (job.avatar && avatar !== job.avatar)) return null;
+    if ((!avatar && job.provider !== 'local-png') || (job.avatar && avatar !== job.avatar)) return null;
     const response = await api.apiRequest('/plugins/cl-helper/library-import-proof', 'POST',
-        { scope, operation:job.id, avatar, provider:job.provider, source:job.source });
+        { scope, operation:job.id, avatar:avatar || null, provider:job.provider, source:job.source });
     if (!response?.ok) return null;
     const proof = await response.json();
+    if (!avatar && (typeof proof.avatar !== 'string' || !proof.avatar)) return null;
     if ((!proof.matches && !(job.phase === 'reviewing' && proof.linked)) || !safeId.test(proof.revision)) return null;
-    return { avatar, revision:proof.revision };
+    return { avatar:avatar || proof.avatar, revision:proof.revision };
 }
 
 /** The existing provider executor reserves the same write intent used by Discovery. */
-export async function prepareProviderImport(api, scope, identity, findAvatar, uuid) {
+export async function prepareProviderImport(api, scope, identity, findAvatar, uuid, { verifyOnly = false } = {}) {
     const journal = createImportJournal(api, uuid);
-    const { entry, acquired } = await journal.reserveWrite(scope, identity);
+    let reserved;
+    if (identity.provider === 'local-png') {
+        let state;
+        try { state = await journal.read(scope); }
+        catch (error) {
+            if (error.status === 404) return null;
+            throw error;
+        }
+        if (!state.localPngRecovery) return null;
+        scope = state.scope;
+        if (verifyOnly) {
+            const entry = state.jobs.find(job => sameSource(job, identity.provider, identity.id));
+            if (!entry || safeBeforeWrite.has(entry.phase)) return null;
+            reserved = { entry, acquired:false };
+        }
+    }
+    const { entry, acquired } = reserved ?? await journal.reserveWrite(scope, identity);
     const verify = avatar => verifyJournaledImport(api, scope, entry, avatar);
     if (!acquired) {
         const avatar = entry.avatar || await findAvatar();
@@ -29,7 +47,7 @@ export async function prepareProviderImport(api, scope, identity, findAvatar, uu
         if (proof && uncertainPhases.has(entry.phase)) {
             await journal.reconcile(scope, entry.id, entry.attempt, entry.phase, proof.revision, proof.avatar);
         }
-        return { alreadySaved: !!proof, uncertain:!proof };
+        return { alreadySaved: !!proof, uncertain:!proof, avatar:proof?.avatar };
     }
 
     return {
@@ -66,10 +84,18 @@ export function importJobState(phase) {
     }
 }
 
+function appendJob(jobs, job) {
+    if (jobs.length >= capacity) {
+        const removable = jobs.findIndex(entry => entry.provider === 'local-png' && entry.phase === 'completed');
+        if (removable !== -1) jobs.splice(removable, 1);
+    }
+    jobs.push(job);
+}
+
 export function createImportJournal(api, uuid = newLibraryJobId) {
     async function read(scope) {
         const response = await api.apiRequest(ENDPOINT, 'GET', null, { cache:'no-store' });
-        if (!response?.ok) throw new Error('Import journal unavailable (' + (response?.status ?? 'network') + ')');
+        if (!response?.ok) throw Object.assign(new Error('Import journal unavailable (' + (response?.status ?? 'network') + ')'), { status:response?.status });
         const result = await response.json();
         if (!safeId.test(result.scope) || scope && result.scope !== scope || !Array.isArray(result.jobs)) {
             throw new Error('Import profile changed');
@@ -112,7 +138,7 @@ export function createImportJournal(api, uuid = newLibraryJobId) {
                 const earlier = jobs.find(job => sameSource(job, provider, source));
                 if (earlier) return earlier;
                 const job = { id, provider, source, phase:'waiting', attempt:null, avatar:null, revision:null, updated:Date.now() };
-                jobs.push(job);
+                appendJob(jobs, job);
                 return job;
             });
         },
@@ -124,7 +150,7 @@ export function createImportJournal(api, uuid = newLibraryJobId) {
                 if (entry && !safeBeforeWrite.has(entry.phase)) return { entry, acquired:false };
                 if (!entry) {
                     entry = { id, provider, source, avatar:null, revision:null };
-                    jobs.push(entry);
+                    appendJob(jobs, entry);
                 }
                 Object.assign(entry, { attempt, phase:'preparing', avatar:null, revision:null, updated:Date.now() });
                 return { entry, acquired:true };
