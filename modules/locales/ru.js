@@ -158,6 +158,7 @@ export default {
     "tags.operation.scope-png": "Только теги PNG",
     "tags.operation.scope-follow": "В этой области обновляются фильтры карточек, пресеты, Smart Collections и правила написания при импорте. Теги ST и локальные теги обрабатываются отдельно.",
     "tags.operation.spelling": "Объединить написания тегов",
+    "datacat.partial-page": "DataCat вернул неполную страницу. Повторите запрос, чтобы проверить остальные результаты.",
     "tags.operation.unavailable": "Операция с тегами недоступна ({status}).",
     "tags.operation.limit": "Выберите до 10 000 карточек на одну операцию.",
     "tags.operation.preview": "Изменения затронут {changes} карточек. Будет пропущено {skipped}.",

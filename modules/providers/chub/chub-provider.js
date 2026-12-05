@@ -240,8 +240,8 @@ class ChubProvider extends ProviderBase {
 
     // ── Remote Data ─────────────────────────────────────────
 
-    async fetchMetadata(fullPath) {
-        return fetchChubMetadata(fullPath);
+    async fetchMetadata(fullPath, options) {
+        return fetchChubMetadata(fullPath, options);
     }
 
     /**
@@ -691,8 +691,9 @@ class ChubProvider extends ProviderBase {
 
     async importCharacter(fullPath, hitData, options = {}) {
         try {
-            let metadata = await this.fetchMetadata(fullPath);
-            if (!metadata || !metadata.definition) {
+            let metadata = await this.fetchMetadata(fullPath, { strict:true, signal:options.signal });
+            if (!metadata) throw Object.assign(new Error('Chub card was not found'), { status:404, code:'not-found' });
+            if (!metadata.definition) {
                 throw new Error('Could not fetch character data from API');
             }
 
@@ -752,7 +753,7 @@ class ChubProvider extends ProviderBase {
             });
         } catch (error) {
             console.error(`[ChubProvider] importCharacter failed for ${fullPath}:`, error);
-            return { success: false, error: error.message };
+            return { success:false, error:error.message, status:error.status, retryAfter:error.retryAfter, code:error.code };
         }
     }
 

@@ -136,16 +136,13 @@ async function tryBootstrapSession() {
 async function dcFetch(apiPath) {
     if (!_apiRequest) throw new Error('DataCat: apiRequest not bound (cl-helper required)');
     let resp = await _apiRequest(`${DC_PROXY_BASE}${apiPath}`);
-    if (resp.status === 401 || resp.status === 403) {
+    const sessionStatus = resp?.status === 401 || resp?.status === 403;
+    if (sessionStatus && !classifyErrorPage(await resp.clone().text().catch(() => ''), resp.status)) {
         if (await tryBootstrapSession()) {
             resp = await _apiRequest(`${DC_PROXY_BASE}${apiPath}`);
         }
     }
-    if (!resp.ok) {
-        let body = '';
-        try { body = await resp.clone().text(); } catch { /* ignore */ }
-        console.warn(`[DataCat] dcFetch ${resp.status} for ${apiPath}`, body.slice(0, 500));
-    }
+    if (!resp) throw Object.assign(new Error('DataCat transport is unavailable'), { code:'temporary' });
     return resp;
 }
 
@@ -461,10 +458,15 @@ export async function fetchRecentPublic(opts = {}) {
     let path = `/api/characters/recent-public?limit=${limit}&offset=${offset}&summary=1&minTotalTokens=${minTotalTokens}`;
     if (tagIds.length > 0) path += `&tagIds=${tagIds.join(',')}`;
     if (search) path += `&search=${encodeURIComponent(search)}`;
-    if (sortBy) path += `&sortBy=${encodeURIComponent(sortBy)}`;
+    if (sortBy === 'score') path += '&sortBy=score';
     const response = await dcFetch(path);
     const data = await readJsonClassified(response);
-    return { totalCount: data.totalCount || 0, characters: data.characters || [] };
+    if (!Array.isArray(data?.characters)) throw Object.assign(new Error('DataCat returned an incomplete character page'), { code:'partial-response' });
+    const totalCount = Number.isSafeInteger(data.totalCount) && data.totalCount >= 0 ? data.totalCount : null;
+    return {
+        characters:data.characters, totalCount,
+        partial:totalCount === null || (!data.characters.length && offset < totalCount),
+    };
 }
 
 /**
@@ -477,15 +479,19 @@ export async function fetchRecentPublic(opts = {}) {
  * @returns {Promise<{sortBy: string, last24h: Object[], thisWeek: Object[]}>} failures throw classified errors
  */
 export async function fetchFreshCharacters(opts = {}) {
-    const { sortBy = 'score', limit24 = 80, limitWeek = 20 } = opts;
+    const { sortBy:requested, limit24 = 80, limitWeek = 20 } = opts;
+    const sortBy = ['score','fresh','chat_count'].includes(requested) ? requested : 'score';
     const path = `/api/characters/fresh?summary=1&sortBy=${sortBy}&limit24=${limit24}&limitWeek=${limitWeek}`;
     const response = await dcFetch(path);
     const data = await readJsonClassified(response);
-    const w = data.windows || {};
+    const w = data?.windows;
+    if (limit24 > 0 && !Array.isArray(w?.last24h?.characters) || limitWeek > 0 && !Array.isArray(w?.thisWeek?.characters)) {
+        throw Object.assign(new Error('DataCat returned an incomplete ranking window'), { code:'partial-response' });
+    }
     return {
         sortBy: data.sortBy || sortBy,
-        last24h: w.last24h?.characters || [],
-        thisWeek: w.thisWeek?.characters || [],
+        last24h: w?.last24h?.characters || [],
+        thisWeek: w?.thisWeek?.characters || [],
     };
 }
 

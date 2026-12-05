@@ -3380,9 +3380,18 @@ function registerJanitoraiBrowserRoutes(router) {
             return res.status(400).json({ error: 'jsonBody too large' });
         }
 
+        const controller = new AbortController();
+        const disconnect = () => controller.abort();
+        res.once('close', disconnect);
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(60000)]);
+        let started = false;
         try {
-            const warm = await getWarmPage(await resolveBrowserEndpoint(req));
-            const out = await warm.page.evaluate(`(async () => {
+            const out = await withLibraryResource(req.user.profile.handle, async () => {
+                signal.throwIfAborted();
+                started = true;
+                const warm = await getWarmPage(await resolveBrowserEndpoint(req));
+                signal.throwIfAborted();
+                return warm.page.evaluate(`(async () => {
                 const h = { Accept: 'application/json' };
                 ${token ? `h.Authorization = 'Bearer ' + ${JSON.stringify(token)};` : ''}
                 if (location.origin !== ${JSON.stringify(JANITORAI_ORIGIN)}) throw new Error('Unexpected page origin');
@@ -3394,12 +3403,18 @@ function registerJanitoraiBrowserRoutes(router) {
                 const r = await fetch(${JSON.stringify(safePath)}, init);
                 return { status: r.status, body: await (${readJanitoraiText.toString()})(r), retryAfter: r.headers.get('retry-after') || '' };
             })()`);
+            }, { background:true, signal });
+            if (controller.signal.aborted) return;
             res.json({ ok: true, status: out?.status ?? 0, body: out?.body ?? '', retryAfter: out?.retryAfter || '' });
         } catch (err) {
-            // A dead or navigated-away page must not poison every later request.
-            await closeWarmPage().catch(() => {});
-            console.warn('[cl-helper] JanitorAI browser fetch failed:', err.message);
-            res.status(502).json({ ok: false, error: err.message });
+            if (controller.signal.aborted) return;
+            if (signal.aborted || err?.status === 503) {
+                return res.status(503).json({ ok:false, error:'JanitorAI browser is busy' });
+            }
+            if (started) await closeWarmPage().catch(() => {});
+            res.status(502).json({ ok:false, error:'JanitorAI browser request failed' });
+        } finally {
+            res.off('close', disconnect);
         }
     });
 

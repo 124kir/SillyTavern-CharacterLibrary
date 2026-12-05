@@ -29,7 +29,7 @@ export function normalizeCtSort(sort) {
 // NETWORK (shared)
 // ========================================
 
-import { fetchWithProxy, readJsonClassified, supportsDiscoveryProxy } from '../provider-utils.js';
+import { fetchWithProxy, readJsonClassified, supportsDiscoveryProxy, providerStatusCode } from '../provider-utils.js';
 export { fetchWithProxy };
 
 // ========================================
@@ -206,11 +206,21 @@ async function ctFetch(url, apiRequest, { signal, publicOnly = false, request } 
 // CT_SVELTEKIT_BRIDGE_V1 — CharacterTavern SvelteKit search compatibility.
 // Decode SvelteKit devalue's flattened, indexed data table.
 function decodeCtSvelteKitSearch(documentData) {
+    if (Array.isArray(documentData?.searchResults?.hits)) return documentData.searchResults;
+    if (!Array.isArray(documentData?.nodes)) {
+        throw Object.assign(new Error('CharacterTavern returned an invalid search envelope'), { code:'invalid-response' });
+    }
+    const errorNode = documentData.nodes.find(node => node?.type === 'error');
+    if (errorNode) {
+        const status = Number.isInteger(errorNode.status) && errorNode.status >= 400 && errorNode.status <= 599 ? errorNode.status : 502;
+        throw Object.assign(new Error('CharacterTavern page failed (HTTP ' + status + ')'), { status, code:providerStatusCode(status) });
+    }
     for (const node of documentData?.nodes || []) {
         const table = node?.data;
         if (!Array.isArray(table) || !table.length) continue;
         const memo = new Map();
-        function deref(index) {
+        function deref(index, depth = 0) {
+            if (depth > 64) throw Object.assign(new Error('CharacterTavern search data is too deeply nested'), { code:'invalid-response' });
             if (index === -1) return undefined;
             if (index === -2) return NaN;
             if (index === -3) return Infinity;
@@ -220,15 +230,16 @@ function decodeCtSvelteKitSearch(documentData) {
             if (memo.has(index)) return memo.get(index);
             const item = table[index];
             if (Array.isArray(item)) {
+                if (item[0] === 'Date') return typeof item[1] === 'string' ? item[1] : undefined;
                 const arr = [];
                 memo.set(index, arr);
-                for (const ref of item) arr.push(deref(ref));
+                for (const ref of item) arr.push(deref(ref, depth + 1));
                 return arr;
             }
             if (item !== null && typeof item === 'object') {
                 const obj = Object.create(null);
                 memo.set(index, obj);
-                for (const [key, ref] of Object.entries(item)) obj[key] = deref(ref);
+                for (const [key, ref] of Object.entries(item)) obj[key] = deref(ref, depth + 1);
                 return obj;
             }
             return item;
@@ -236,7 +247,7 @@ function decodeCtSvelteKitSearch(documentData) {
         const root = deref(0);
         if (Array.isArray(root?.searchResults?.hits)) return root.searchResults;
     }
-    throw new Error('CharacterTavern changed its SvelteKit search response; adapter could not find searchResults');
+    throw Object.assign(new Error('CharacterTavern search results are unavailable in this response'), { code:'invalid-response' });
 }
 
 /** Search the new CharacterTavern site using /search/cards/__data.json.
@@ -265,7 +276,7 @@ export async function searchCards(opts = {}, apiRequest) {
     const url = CT_SITE_BASE + '/search/cards/__data.json?' + params;
     const resp = await ctFetch(url, apiRequest, { signal, publicOnly, request });
     const result = decodeCtSvelteKitSearch(await readJsonClassified(resp));
-    const hits = result.hits.map(hit => ({
+    const hits = result.hits.filter(hit => typeof hit?.path === 'string' && hit.path).map(hit => ({
         ...hit,
         totalTokens: hit.totalTokens ?? hit.permanentTokens ?? 0,
         pageDescription: hit.pageDescription ?? hit.tagline ?? '',
@@ -289,7 +300,34 @@ export async function searchCards(opts = {}, apiRequest) {
  * @returns {Promise<Object>} { card: {...}, ownerCTId: ... }
  */
 // CT_PNG_DETAILS_BRIDGE_V2: full downloadable CharacterTavern PNG embeds CCv3 metadata.
-function decodeCtCardPngV2(buffer) {
+async function readCtBytes(stream, maximum) {
+    const reader = stream.getReader();
+    const chunks = [];
+    let length = 0;
+    try {
+        for (;;) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            length += value.byteLength;
+            if (length > maximum) {
+                await reader.cancel();
+                throw Object.assign(new Error('CharacterTavern payload exceeds the size limit'), { code:'invalid-response' });
+            }
+            chunks.push(value);
+        }
+    } finally { reader.releaseLock(); }
+    const all = new Uint8Array(length);
+    let offset = 0;
+    for (const chunk of chunks) { all.set(chunk, offset); offset += chunk.byteLength; }
+    return all;
+}
+
+async function decodeCtCompressed(bytes, decoder) {
+    const plain = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'));
+    return decoder.decode(await readCtBytes(plain, 2 * 1024 * 1024));
+}
+
+async function decodeCtCardPngV2(buffer) {
     const bytes = new Uint8Array(buffer);
     const sig = [137,80,78,71,13,10,26,10];
     if (bytes.length < 12 || sig.some((b,i) => bytes[i] !== b)) {
@@ -298,7 +336,7 @@ function decodeCtCardPngV2(buffer) {
     const dataView = new DataView(buffer);
     const decoder = new TextDecoder();
     const texts = new Map();
-    let sawCompressed = false;
+    const compressed = new Map();
     let offset = 8;
     while (offset + 12 <= bytes.length) {
         const len = dataView.getUint32(offset, false);
@@ -315,7 +353,7 @@ function decodeCtCardPngV2(buffer) {
                     if (type === 'tEXt') {
                         texts.set(key, decoder.decode(content.subarray(zero + 1)));
                     } else if (type === 'zTXt') {
-                        sawCompressed = true;
+                        if (content[zero + 1] === 0) compressed.set(key, content.subarray(zero + 2));
                     } else {
                         // iTXt: keyword\0 flag method language\0 translated-key\0 text
                         let p = zero + 3;
@@ -326,7 +364,7 @@ function decodeCtCardPngV2(buffer) {
                             if (translatedEnd >= 0) {
                                 p = translatedEnd + 1;
                                 if (content[zero + 1] === 0) texts.set(key, decoder.decode(content.subarray(p)));
-                                else sawCompressed = true;
+                                else if (content[zero + 2] === 0) compressed.set(key, content.subarray(p));
                             }
                         }
                     }
@@ -336,12 +374,12 @@ function decodeCtCardPngV2(buffer) {
         offset = end + 4;
         if (type === 'IEND') break;
     }
-    const payload = texts.get('ccv3') || texts.get('chara');
-    if (!payload) {
-        throw new Error(sawCompressed
-            ? 'PNG metadata is compressed; check that the URL includes ?action=download'
-            : 'The downloaded PNG has no embedded CCv3/chara metadata');
+    let payload;
+    for (const key of ['ccv3','chara']) {
+        payload = texts.get(key) || (compressed.has(key) ? await decodeCtCompressed(compressed.get(key), decoder) : null);
+        if (payload) break;
     }
+    if (!payload) throw new Error('The downloaded PNG has no embedded CCv3/chara metadata');
     let parsed;
     try {
         parsed = JSON.parse(payload);
@@ -386,6 +424,7 @@ export async function fetchCharacterDetail(author, slug, _apiRequest, { signal, 
     if (!response.ok) {
         const error = new Error('Card PNG download failed: HTTP ' + response.status);
         error.status = response.status;
+        error.code = providerStatusCode(response.status);
         error.retryAfter = response.headers.get('retry-after');
         throw error;
     }
@@ -394,9 +433,20 @@ export async function fetchCharacterDetail(author, slug, _apiRequest, { signal, 
         !contentType.toLowerCase().includes('application/octet-stream')) {
         throw new Error('CharacterTavern returned ' + contentType + ', not a PNG');
     }
-    const buffer = await response.arrayBuffer();
-    if (buffer.byteLength > 20 * 1024 * 1024) throw new Error('Character PNG exceeds 20 MB');
-    const { card: embedded, publicFields } = decodeCtCardPngV2(buffer);
+    const maximum = 20 * 1024 * 1024;
+    if (Number(response.headers.get('content-length')) > maximum || !response.body) {
+        await response.body?.cancel();
+        throw Object.assign(new Error('CharacterTavern returned a missing or oversized PNG'), { code:'invalid-response' });
+    }
+    let decoded;
+    try {
+        const bytes = await readCtBytes(response.body, maximum);
+        decoded = await decodeCtCardPngV2(bytes.buffer);
+    } catch (error) {
+        signal?.throwIfAborted();
+        throw Object.assign(new Error('CharacterTavern returned an invalid PNG card'), { code:'invalid-response', cause:error });
+    }
+    const { card:embedded, publicFields } = decoded;
     const d = embedded.data;
     return {
         card: {

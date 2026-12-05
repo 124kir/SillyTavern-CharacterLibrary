@@ -426,6 +426,7 @@ async function loadCharacters(append = false) {
     try {
         let list = [];
         let total = 0;
+        let partial = false;
 
         if (datacatBrowseMode === 'creator' && datacatCreatorId) {
             if (datacatCreatorSource === 'saucepan') {
@@ -521,8 +522,10 @@ async function loadCharacters(append = false) {
                     // filtering; the other fresh sorts fall back to newest-first on this path
                     sortBy: parsed?.sortBy === 'score' ? 'score' : undefined
                 });
-                list = data?.characters || [];
-                total = data?.totalCount || 0;
+                list = data.characters;
+                total = data.totalCount ?? (append ? datacatCurrentOffset : 0) + list.length;
+                partial = data.partial;
+                if (partial && !list.length) throw Object.assign(new Error(clLocaleText('datacat.partial-page')), { code:'partial-response' });
             } else {
                 const is24h = parsed.window === '24h';
                 const data = await fetchFreshCharacters({
@@ -595,6 +598,7 @@ async function loadCharacters(append = false) {
         const renderedBefore = append ? datacatGridRenderedCount : 0;
         renderGrid(datacatCharacters, append);
         visibleNew = datacatGridRenderedCount - renderedBefore;
+        if (partial) showToast(clLocaleText('datacat.partial-page'), 'warning');
 
         if (!append && datacatCharacters.length === 0) {
             const emptyMsg = datacatBrowseMode === 'creator'

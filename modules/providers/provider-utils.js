@@ -195,9 +195,18 @@ function classifiedError(message, status) {
     return err;
 }
 
+export function providerStatusCode(status) {
+    if (status === 404 || status === 410) return 'not-found';
+    if (status === 429) return 'rate-limited';
+    if (status === 401 || status === 403) return 'access-denied';
+    if (status === 408 || status >= 500) return 'temporary';
+    return 'provider-error';
+}
+
 function httpFailureError(status, text) {
     const pageMsg = classifyErrorPage(text, status);
     const err = classifiedError(pageMsg || `HTTP ${status}${errorSnippetFromText(text)}`, status);
+    err.code = pageMsg ? 'error-page' : providerStatusCode(status);
     // Real auth statuses only, never a classified block page: Cloudflare challenges commonly
     // arrive as 403 and must not masquerade as an expired token; 5xx stays untagged likewise.
     if (!pageMsg && (status === 401 || status === 403)) err.authFailed = true;
@@ -690,6 +699,22 @@ export async function generatePlaceholder() {
 // flashes the button for 350ms, the refresh waits 200ms for ST to settle the upload, and a
 // missed single-char add waits another 500ms before the full-list refetch.
 export async function finishBrowseImport({ view, summaryArgs, showSummary, closePreview, importBtn, characterName, avatarFileName, markImported }) {
+    // Confirm the ST record before assigning media to its avatar.
+    await new Promise(resolve => setTimeout(resolve, 200));
+    let added = await CoreAPI.fetchAndAddCharacter(avatarFileName);
+    if (!added) {
+        await new Promise(resolve => setTimeout(resolve, 500));
+        await CoreAPI.fetchCharacters(true);
+        added = CoreAPI.getAllCharacters().find(char => char.avatar === ensurePngExt(avatarFileName) && !char.stale);
+    }
+    if (!added) {
+        CoreAPI.showToast(clLocaleText('discovery.journal.unconfirmed'), 'warning');
+        return false;
+    }
+    view.addCharToLookup(added);
+    markImported();
+    view.refreshInLibraryBadges?.();
+
     if (showSummary) {
         if (isMobileMode()) {
             CoreAPI.showImportSummaryModal(summaryArgs);
@@ -708,19 +733,7 @@ export async function finishBrowseImport({ view, summaryArgs, showSummary, close
 
     CoreAPI.showToast(clLocaleText("ui.imported-a1f78540", { p0: (characterName) }), 'success');
 
-    await new Promise(r => setTimeout(r, 200));
-    // Lightweight single-character add (avoids OOM from a full list reload on mobile).
-    const added = await CoreAPI.fetchAndAddCharacter(avatarFileName);
-    if (added) {
-        view.addCharToLookup(added);
-    } else {
-        await new Promise(r => setTimeout(r, 500));
-        await CoreAPI.fetchCharacters(true);
-    }
-    markImported();
-    // markImported only stamps the browse grid; this re-grade covers the mode-aware grids
-    // (following/timeline included) and clears the card's stale possible-match badge.
-    view.refreshInLibraryBadges?.();
+    return true;
 }
 
 /**

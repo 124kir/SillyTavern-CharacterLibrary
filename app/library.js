@@ -22103,8 +22103,9 @@ async function runBulkAutoLinkScan() {
             const sortedResults = sortResultsByContentSimilarity(searchResults, char).map(result => {
                 const source = registry.probeLibrarySource?.(result.providerId, result);
                 const hasOtherOwner = source?.matches.some(match => match.avatar !== char.avatar);
-                return { ...result, sourceState: hasOtherOwner || source?.state === 'conflict' ? 'conflict' : 'candidate' };
-            });
+                return { ...result, sourceState: hasOtherOwner || source?.conflicts?.length || source?.state === 'conflict'
+                    ? 'conflict' : source?.state === 'unknown' ? 'unknown' : 'candidate' };
+            }).sort((left,right) => Number(left.sourceState !== 'candidate') - Number(right.sourceState !== 'candidate'));
             
             // Check for confident match
             const confidentMatch = findConfidentMatch(char, sortedResults.filter(result => result.sourceState !== 'conflict'));
@@ -22117,7 +22118,7 @@ async function runBulkAutoLinkScan() {
                     bestMatch: confidentMatch,
                     options: sortedResults.slice(0, 5), // Store top 5 sorted by content similarity
                     selectedOption: confidentIdx >= 0 && confidentIdx < 5 ? confidentIdx : 0, // Pre-select the confident match
-                    selected: confidentIdx >= 0 && confidentIdx < 5
+                    selected: false
                 });
                 document.getElementById('bulkAutoLinkConfidentCount').textContent = bulkAutoLinkResults.confident.length;
             } else {
@@ -22305,65 +22306,23 @@ function calculateTextSimilarity(textA, textB) {
  * Handles generic creators like "Anonymous" by requiring content match
  */
 function findConfidentMatch(char, searchResults) {
-    const charName = getCharacterName(char, '').toLowerCase().trim();
-    const charCreator = String(char.creator || char.data?.creator || '').toLowerCase().trim();
-    const charDescription = getCharField(char, 'description') || '';
-    const charFirstMes = getCharField(char, 'first_mes') || '';
-    const charPersonality = getCharField(char, 'personality') || '';
-    
-    // Combine content for matching
-    const charContent = `${charDescription} ${charFirstMes} ${charPersonality}`.trim();
-    
-    // Is creator generic/untrustworthy?
-    const isGenericCreator = GENERIC_CREATORS.has(charCreator);
-    
+    const normalize = value => String(value ?? '').normalize('NFKC').toLowerCase().trim().replace(/\s+/g,' ');
+    const name = normalize(getCharacterName(char, ''));
+    const creator = normalize(char.creator || char.data?.creator);
+    const description = (getCharField(char, 'description') || '').slice(0,4000);
+    if (!name) return null;
+    const similarityTo = text => typeof text === 'string' ? calculateTextSimilarity(description, text.slice(0,4000)) : 0;
+    const matches = [];
     for (const result of searchResults) {
-        const remoteName = (result.name || '').toLowerCase().trim();
-        const remoteCreator = (result.fullPath || '').split('/')[0].toLowerCase().trim();
-        const remoteTagline = result.tagline || '';
-        const remoteDescription = result.description || result.tagline || '';
-        const remoteTokens = result.nTokens || result.n_tokens || 0;
-        
-        // Exact name match is always required
-        if (remoteName !== charName) continue;
-        
-        // Calculate content similarity using tagline/description from search results
-        const contentSimilarity = calculateTextSimilarity(charDescription, remoteDescription);
-        const taglineSimilarity = calculateTextSimilarity(charDescription, remoteTagline);
-        const bestContentSimilarity = Math.max(contentSimilarity, taglineSimilarity);
-        
-        // Case 1: Generic creator (like "Anonymous") - require content match
-        if (isGenericCreator || GENERIC_CREATORS.has(remoteCreator)) {
-            // For generic creators, require significant content similarity
-            if (bestContentSimilarity >= 0.4) {
-                debugLog(`[bulkAutoLink] Content match for "${charName}": ${(bestContentSimilarity * 100).toFixed(1)}% similarity`);
-                return result;
-            }
-            // Or if it's the top result with matching generic creator and high download count
-            if (remoteCreator === charCreator && searchResults.indexOf(result) === 0 && (result.downloadCount || result.starCount || 0) > 100) {
-                debugLog(`[bulkAutoLink] Top popular result match for "${charName}" by generic creator`);
-                return result;
-            }
-            continue;
-        }
-        
-        // Case 2: Specific creator - creator match is sufficient
-        if (charCreator && remoteCreator === charCreator) {
-            debugLog(`[bulkAutoLink] Creator match for "${charName}" by ${charCreator}`);
-            return result;
-        }
-        
-        // Case 3: No local creator but remote has one - use content + position
-        if (!charCreator && searchResults.indexOf(result) === 0) {
-            // Top result with good content match
-            if (bestContentSimilarity >= 0.3) {
-                debugLog(`[bulkAutoLink] Top result with content match for "${charName}": ${(bestContentSimilarity * 100).toFixed(1)}%`);
-                return result;
-            }
-        }
+        if (result.sourceState === 'conflict' || result.sourceState === 'unknown' || normalize(result.name) !== name) continue;
+        const remoteCreator = normalize(result.creator || result.fullPath?.split('/')[0]);
+        const similarity = Math.max(similarityTo(result.description), similarityTo(result.tagline));
+        const attributed = creator && remoteCreator === creator && !GENERIC_CREATORS.has(creator);
+        if (similarity >= 0.65 || attributed && similarity >= 0.35) matches.push({ result, similarity });
     }
-    
-    return null;
+    matches.sort((a,b) => b.similarity - a.similarity);
+    if (!matches.length || matches.length > 1 && matches[0].similarity - matches[1].similarity < 0.12) return null;
+    return matches[0].result;
 }
 
 /**

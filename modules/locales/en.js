@@ -156,6 +156,7 @@ export default {
     "tags.operation.scope-png": "Only PNG tags",
     "tags.operation.scope-follow": "This scope adapts character filters, presets, Smart Collections, and import spelling rules. Host and local tags are separate.",
     "tags.operation.spelling": "Merge tag spellings",
+    "datacat.partial-page": "DataCat returned an incomplete page. Retry to check for more results.",
     "tags.operation.unavailable": "Tag operation is unavailable ({status}).",
     "tags.operation.limit": "Select up to 10,000 cards per operation.",
     "tags.operation.preview": "Review changes to {changes} cards. {skipped} cards will be skipped.",

@@ -3,6 +3,7 @@
 import { slugify, stripHtml, decodeHtmlEntities, CL_HELPER_PLUGIN_BASE, classifyErrorPage } from '../provider-utils.js';
 import { getValidJanitoraiToken, janitoraiForceRefresh } from '../janitor-session.js';
 import CoreAPI from '../../core-api.js';
+import { retryDelay } from '../botbooru/download-queue.js';
 
 export { slugify, stripHtml, decodeHtmlEntities };
 
@@ -87,20 +88,10 @@ const HAMPTER_BACKOFF_MS = [1500, 4000];
 // Cap the server's Retry-After, or it could park the UI for minutes.
 const HAMPTER_MAX_WAIT_MS = 15000;
 
-/** Retry-After is legally delta-seconds or an HTTP-date. @returns {number|null} ms, null if absent */
-function parseRetryAfter(raw) {
-    const v = String(raw || '').trim();
-    if (!v) return null;
-    if (/^\d+$/.test(v)) return Number(v) * 1000;
-    const when = Date.parse(v);
-    if (Number.isNaN(when)) return null;
-    return Math.max(0, when - Date.now());
-}
-
 async function paced(path, token, signal, wire) {
     let res = await hampterAttempt(path, token, signal, wire);
     for (let attempt = 0; res.status === 429 && attempt < HAMPTER_RETRIES; attempt++) {
-        const asked = parseRetryAfter(res.retryAfter);
+        const asked = retryDelay(res.retryAfter, Date.now());
         const wait = asked === null ? HAMPTER_BACKOFF_MS[attempt] : asked;
         if (wait > HAMPTER_MAX_WAIT_MS) break;
         await sleep(wait, signal);
