@@ -2,6 +2,7 @@ import { markupText as clLocaleMarkup } from './i18n.js';
 import { t as clLocaleText } from './i18n.js';
 import { t as clText } from './i18n.js';
 import * as CoreAPI from './core-api.js';
+import { planTagOperation, executeTagOperation, reportTagOperation, tagOperationStatus } from './tag-operation.js';
 
 const debugLog = (...args) => {
     if (CoreAPI.getSetting?.('debugMode')) {
@@ -178,215 +179,89 @@ function collapseTarget(tags, target) {
 // BULK RUNS
 // ========================================
 
-// Before-tags per carrier, persisted BEFORE the first write so a crash mid-run keeps the undo.
-const JOURNAL_FILE = '_cl_tag_run_journal.json';
-const JOURNAL_MAX_RUNS = 3;
-let _journalCache = null;
-let _journalSaving = false;
-let _journalSaveQueued = false;
-let _journalLoadPromise = null;
-
-async function loadJournal() {
-    if (_journalCache) return _journalCache;
-    if (_journalLoadPromise) return _journalLoadPromise;
-    _journalLoadPromise = (async () => {
-        let data = null;
-        // Only a definitive read may cache: caching {} on a transient failure destroys on-disk history.
-        let definitive = false;
-        try {
-            const resp = await fetch(`/user/files/${JOURNAL_FILE}`);
-            if (resp.ok) {
-                definitive = true;
-                const text = await resp.text();
-                if (text && text.trim()) {
-                    const parsed = JSON.parse(text);
-                    if (parsed && parsed.version === 1 && Array.isArray(parsed.runs)) data = parsed;
-                }
-            } else if (resp.status === 404) {
-                definitive = true;
-            }
-        } catch (_) {}
-        const journal = data || { version: 1, runs: [] };
-        if (definitive) _journalCache = journal;
-        _journalLoadPromise = null;
-        return journal;
-    })();
-    return _journalLoadPromise;
-}
-
-async function saveJournal() {
-    if (!_journalCache) return false;
-    if (_journalSaving) { _journalSaveQueued = true; return false; }
-    _journalSaving = true;
-    let ok = false;
-    try {
-        const resp = await CoreAPI.apiRequest('/files/upload', 'POST', {
-            name: JOURNAL_FILE,
-            data: CoreAPI.utf8ToBase64(JSON.stringify(_journalCache)),
-        });
-        ok = !!resp?.ok;
-    } catch (err) {
-        console.warn('[TagsManager] Journal save failed:', err?.message || err);
-    } finally {
-        _journalSaving = false;
-        if (_journalSaveQueued) { _journalSaveQueued = false; saveJournal(); }
-    }
-    return ok;
-}
-
-async function recordRunJournal(label, carriers) {
-    if (!carriers || carriers.length === 0) return true;
-    const journal = await loadJournal();
-    journal.runs.push({
-        ts: new Date().toISOString(),
-        label,
-        entries: carriers.map(c => ({ avatar: c.avatar, before: (CoreAPI.getCharacterTags(c) || []).slice() })),
-    });
-    if (journal.runs.length > JOURNAL_MAX_RUNS) journal.runs.splice(0, journal.runs.length - JOURNAL_MAX_RUNS);
-    return saveJournal();
-}
-
-async function undoLastRun() {
-    if (runInProgress) return;
-    const journal = await loadJournal();
-    const run = journal.runs[journal.runs.length - 1];
-    if (!run) { CoreAPI.showToast(clLocaleText("ui.no-bulk-run-to-undo-e4fbdb75"), 'info'); return; }
-    const beforeByAvatar = new Map(run.entries.map(e => [e.avatar, e.before]));
-    const carriers = (CoreAPI.getAllCharacters() || []).filter(c => beforeByAvatar.has(c.avatar));
-    const missing = run.entries.length - carriers.length;
-    const when = new Date(run.ts).toLocaleString();
-    const undoContent = [
-        { type: 'stats', items: [
-            { icon: 'fa-solid fa-clock-rotate-left', label: clLocaleText("ui.restores-bef6d378"), value: cardCount(carriers.length) },
-            { icon: 'fa-solid fa-calendar', label: clLocaleText("ui.from-444c9c94"), value: when },
-        ] },
-        { type: 'note', text: clLocaleText("ui.the-undo-itself-is-journaled-so-20ef9aaf") },
-    ];
-    if (missing) undoContent.splice(1, 0, { type: 'note', tone: 'warning', text: `${missing.toLocaleString()} character(s) from that run are no longer in the library and will be skipped.` });
-    const ok = await CoreAPI.showConfirm({
-        title: clLocaleText("ui.undo-last-bulk-run-795c6038"),
-        message: clLocaleText("ui.restore-the-previous-tags-reverting-b42619ee", { p0: (run.label) }),
-        confirmLabel: clLocaleText("ui.restore-tags-4b1dad3c"),
-        danger: true,
-        content: undoContent,
-    });
-    if (!ok) return;
-    await runBulkTagWrite({
-        label: clLocaleText("ui.restoring-tags-b894a44c"),
-        journalLabel: `Undo: ${run.label}`,
-        carriers,
-        // Copies, not the journal's own arrays: the in-memory sync would otherwise alias them
-        mutate: (tags, char) => (beforeByAvatar.get(char.avatar) || []).slice(),
-    });
-}
-
-function updateUndoButton() {
-    const btn = document.getElementById('tgmUndoBtn');
-    if (!btn) return;
-    loadJournal().then(journal => {
-        const run = journal.runs[journal.runs.length - 1];
-        btn.classList.toggle('hidden', !run);
-        if (run) btn.title = clLocaleText("ui.undo-last-bulk-run-characters-ea5c8f1f", { p0: (run.label), p1: (run.entries.length.toLocaleString()), p2: (new Date(run.ts).toLocaleString()) });
-    });
-}
-
-/**
- * Sequential tag rewrite over carriers via the writeCardFields primitive: no per-char ST
- * notify, one refresh at the end (batch-transfer restore precedent for bulk card writes).
- * mutate(tags) returns the new array, or null to skip the character.
- * Resolves true only when the run COMPLETED (callers gate filter reconciliation on it;
- * an aborted run leaves stragglers carrying the old tag, so the filter must stay).
- */
-async function runBulkTagWrite({ label, journalLabel, carriers, mutate }) {
-    if (runInProgress) return false;
+async function executeTags(planOrLoad, mode = 'apply') {
+    if (runInProgress) return null;
     runInProgress = true;
     runAborted = false;
-
-    // Journal BEFORE the first write; a failed save gets an explicit informed-consent gate
-    const journalOk = await recordRunJournal(journalLabel || label, carriers);
-    if (!journalOk) {
-        const proceed = await CoreAPI.showConfirm({
-            title: clLocaleText("ui.undo-journal-unavailable-51619bb5"),
-            message: clLocaleText("ui.the-undo-journal-could-not-be-4f8a1fd7"),
-            confirmLabel: clLocaleText("ui.run-without-undo-fd3edb3c"),
-            danger: true,
-            content: [
-                { type: 'note', tone: 'danger', text: clLocaleText("ui.running-now-means-this-operation-has-638c5dd7") },
-            ],
-        });
-        if (!proceed) {
-            // Drop the phantom entry so a later successful save cant persist a run that never ran
-            _journalCache?.runs?.pop();
-            runInProgress = false;
-            return false;
-        }
-    }
-
     const bar = document.getElementById('tgmProgress');
     const fill = document.getElementById('tgmProgressFill');
     const text = document.getElementById('tgmProgressText');
     bar.classList.remove('hidden');
+    text.textContent = clText('tags.operation.preparing');
     setActionsDisabled(true);
-
-    let done = 0, failed = 0;
-    for (let i = 0; i < carriers.length; i++) {
-        if (runAborted) break;
-        const char = carriers[i];
-        try {
-            const current = CoreAPI.getCharacterTags(char);
-            const next = mutate(current, char);
-            if (next && JSON.stringify(next) !== JSON.stringify(current)) {
-                // Surgical: only the tags ride the wire, so nothing else on the card can be touched
-                const result = await CoreAPI.writeCardFields(char, { tags: next }, { surgical: true });
-                if (result?.ok) done++; else failed++;
-            }
-        } catch (err) {
-            console.error('[TagsManager] write failed for', char?.name, err);
-            failed++;
-        }
-        fill.style.width = `${Math.round(((i + 1) / carriers.length) * 100)}%`;
-        text.textContent = `${label}: ${i + 1}/${carriers.length}`;
+    try {
+        const plan = await planOrLoad();
+        if (!plan) return null;
+        const job = await executeTagOperation(plan, {
+            mode, stopped:() => runAborted,
+            onProgress: ({result}) => {
+                const done = result.completed + result.conflicts + result.failed;
+                fill.style.width = (100 * done / (result.total || 1)) + '%';
+                text.textContent = plan.label + ' ' + done + '/' + result.total;
+            },
+        });
+        reportTagOperation(job);
+        return job;
+    } catch (error) {
+        CoreAPI.showToast(error.message, 'error');
+        return null;
+    } finally {
+        try { await CoreAPI.refreshCharacters(true); } catch { /* Latest verified catalog remains visible. */ }
+        bar.classList.add('hidden');
+        fill.style.width = '0%';
+        setActionsDisabled(false);
+        runInProgress = false;
+        buildTagIndex();
+        rulesImpactCache = null;
+        switchTab(activeTab);
     }
+}
 
-    // Abort only counts while carriers are still being written, or a finished run reports aborted.
-    const wasAborted = runAborted;
-    const abortBtn = document.getElementById('tgmAbortBtn');
-    if (abortBtn) abortBtn.disabled = true;
+async function undoLastRun() {
+    await executeTags(async () => {
+        const { run, scope } = await tagOperationStatus();
+        if (!run?.changed) return null;
+        const ok = await CoreAPI.showConfirm({
+            title: clText('ui.undo-last-bulk-run-795c6038'),
+            message: clText('tags.operation.undo', { count:run.changed }),
+            confirmLabel: clText('ui.restore-tags-4b1dad3c'), danger:true,
+        });
+        return ok ? { ...run, scope } : null;
+    }, 'undo');
+}
 
-    text.textContent = clLocaleText("ui.refreshing-library-ace9f68c");
-    // Force: an unforced refresh reads the host window's in-memory characters, which never
-    // saw these writes (no per-char ST notify) and would revert the grid to pre-run state
-    try { await CoreAPI.refreshCharacters(true); } catch (_) {}
-
-    bar.classList.add('hidden');
-    fill.style.width = '0%';
-    setActionsDisabled(false);
-    if (abortBtn) abortBtn.disabled = false;
-    runInProgress = false;
-
-    if (wasAborted) {
-        CoreAPI.showToast(clLocaleText("ui.aborted-updated-before-stop-3bd7d0ce", { p0: (label), p1: (done) }), 'warning');
-    } else if (failed > 0) {
-        CoreAPI.showToast(clLocaleText("ui.updated-failed-c20b5c70", { p0: (label), p1: (done), p2: (failed) }), 'warning');
-    } else {
-        CoreAPI.showToast(clLocaleText("ui.character-s-updated-978f7ad5", { p0: (label), p1: (done) }), 'success');
+async function resumeLastRun() {
+    try {
+        const { run, scope } = await tagOperationStatus();
+        if (!run || !(run.pending || run.failed)) return;
+        const ok = await CoreAPI.showConfirm({
+            title:clText('tags.operation.resume'),
+            message:clText('tags.operation.resume-confirm', { count:run.pending + run.failed }),
+            confirmLabel:clText('tags.operation.resume'),
+        });
+        if (ok) await executeTags(() => ({ ...run, scope }), run.mode);
+    } catch (error) {
+        CoreAPI.showToast(error.message, 'error');
     }
+}
 
-    // A zero-write run's journal entry equals current state; keeping it would let
-    // repeated no-op undos cycle entries and evict REAL history from the run cap
-    if (done === 0 && carriers.length > 0) {
-        _journalCache?.runs?.pop();
-        saveJournal();
-    }
+function updateUndoButton() {
+    const undo = document.getElementById('tgmUndoBtn');
+    const resume = document.getElementById('tgmResumeBtn');
+    if (!undo || !resume) return;
+    tagOperationStatus().then(({run}) => {
+        const remaining = run?.pending || run?.failed;
+        undo.classList.toggle('hidden', !run?.changed || run.mode === 'undo');
+        resume.classList.toggle('hidden', !remaining);
+    }).catch(() => {
+        undo.classList.add('hidden');
+        resume.classList.add('hidden');
+    });
+}
 
-    buildTagIndex();
-    // The run changed tag data, so cached rule impacts (and the carrier list Apply Now
-    // reads from them) are stale
-    rulesImpactCache = null;
-    // Re-render the ACTIVE pane: the blanket re-enable above would otherwise arm controls
-    // whose disabled state is semantic (first/last rule chevrons, empty-pick footer button)
-    switchTab(activeTab);
-    return !wasAborted;
+async function runBulkTagWrite({ label, carriers, mutate }) {
+    const job = await executeTags(() => planTagOperation({ label, carriers, mutate, stopped:() => runAborted }));
+    return job?.state === 'completed' && !job.result.unavailable;
 }
 
 function setActionsDisabled(disabled) {
@@ -1159,6 +1034,7 @@ function setupEventListeners() {
 
     document.getElementById('tgmAbortBtn')?.addEventListener('click', () => { runAborted = true; });
     document.getElementById('tgmUndoBtn')?.addEventListener('click', undoLastRun);
+    document.getElementById('tgmResumeBtn')?.addEventListener('click', resumeLastRun);
     document.getElementById('tgmDupeChip')?.addEventListener('click', () => {
         showingDupes = !showingDupes;
         renderLibraryTab();
@@ -1236,6 +1112,7 @@ function injectModal() {
                     <div class="tgm-toolbar">
                         <input data-cl-i18n-placeholder="ui.search-tags-cfb5bae7" data-cl-i18n-title="ui.filter-the-tag-list-also-filters-9fb627a3" type="search" id="tgmSearchInput" class="cl-input" placeholder="Search tags..." autocomplete="one-time-code" title="Filter the tag list (also filters the duplicate review)">
                         <button id="tgmSortBtn" class="tgm-icon-btn tgm-tool-btn"><i class="fa-solid fa-arrow-down-a-z"></i></button>
+                        <button id="tgmResumeBtn" data-cl-i18n-title="tags.operation.resume" class="tgm-icon-btn tgm-tool-btn hidden" title="Resume"><i class="fa-solid fa-play"></i></button>
                         <button data-cl-i18n-title="ui.undo-last-bulk-run-795c6038" id="tgmUndoBtn" class="tgm-icon-btn tgm-tool-btn hidden" title="Undo last bulk run"><i class="fa-solid fa-clock-rotate-left"></i></button>
                         <button data-cl-i18n-text="ui.dupes-6cfd8305" id="tgmDupeChip" class="tgm-dupe-chip hidden"><i class="fa-solid fa-triangle-exclamation"></i> <span></span> dupes</button>
                         <span data-cl-i18n-title="ui.unique-tags-across-your-library-84b33b63" id="tgmTagTotal" class="tgm-total" title="Unique tags across your library"></span>

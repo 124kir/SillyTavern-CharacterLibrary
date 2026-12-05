@@ -13,7 +13,7 @@ import { lookup as dnsLookup } from 'node:dns/promises';
 import { Agent as HttpAgent } from 'node:http';
 import { Agent as HttpsAgent } from 'node:https';
 import { join, resolve, sep, dirname } from 'node:path';
-import { constants as fsConstants, existsSync, mkdirSync, readdirSync, rmSync, readFileSync, lstatSync, realpathSync, openSync, writeFileSync, fsyncSync, closeSync, renameSync, unlinkSync } from 'node:fs';
+import { constants as fsConstants, existsSync, mkdirSync, readdirSync, rmSync, readFileSync, lstatSync, realpathSync, openSync, writeFileSync, fsyncSync, closeSync, renameSync, unlinkSync, fstatSync } from 'node:fs';
 import { lstat, realpath, readFile, writeFile, rename, unlink, readdir, mkdir, open, rm } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as zlib from 'node:zlib';
@@ -4577,6 +4577,207 @@ async function importProofRoute(req, res) {
     }
 }
 
+
+const TAG_PLAN_LIMIT = 12_000_000;
+const TAG_PLAN_CAP = 10_000;
+const TAG_STEP_SIZE = 12;
+const TAG_LATEST = '_cl_tag_operation_latest.json';
+const safeTagList = tags => Array.isArray(tags) && tags.length <= 512
+    && tags.every(tag => typeof tag === 'string' && tag.length <= 512);
+const sameTags = (left, right) => JSON.stringify(left) === JSON.stringify(right);
+
+async function getTagProfile(req) {
+    const directories = await getCharacterProfile(req);
+    const filesPath = req.user?.directories?.files;
+    if (!directories || !filesPath) return null;
+    const files = await realpath(filesPath);
+    if (!lstatSync(filesPath).isDirectory() || !_pathEq(files, join(directories.profile, 'user', 'files'))) return null;
+    return { ...directories, files, scope:sha256(directories.profile) };
+}
+
+function readTagFile(dir, name, optional = false) {
+    const file = join(dir, name);
+    try {
+        const info = lstatSync(file);
+        if (!info.isFile() || info.nlink !== 1 || info.size > TAG_PLAN_LIMIT) throw new Error('Invalid tag journal file');
+        return readFileSync(file, 'utf8');
+    } catch (error) {
+        if (optional && error.code === 'ENOENT') return null;
+        throw error;
+    }
+}
+
+function tagCard(dir, avatar, codec) {
+    const path = join(dir, avatar);
+    const info = lstatSync(path, { bigint:true });
+    if (!acceptableCardFile(info)) throw new Error('Invalid tag card');
+    const fd = openSync(path, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW || 0));
+    let bytes;
+    try {
+        if (!sameCardStamp(info, fstatSync(fd, { bigint:true }))) throw new Error('Card changed before read');
+        bytes = readFileSync(fd);
+        if (!sameCardStamp(info, fstatSync(fd, { bigint:true }))
+            || !sameCardStamp(info, lstatSync(path, { bigint:true }))) throw new Error('Card changed during read');
+    } finally { closeSync(fd); }
+    const { card, cards, chunks } = cardPngData(bytes, codec);
+    const tags = card.data.tags ?? card.tags ?? [];
+    // Divergent card metadata requires an explicit edit in ST before bulk rewriting.
+    if (!safeTagList(tags) || [...cards.values()].some(({ value }) => [value.data.tags, value.tags]
+        .some(other => other != null && !sameTags(other, tags)))) throw new Error('Ambiguous tag card');
+    return { path, info, tags, revision:sha256(bytes), cards, chunks };
+}
+
+function readTagRun(files, id) {
+    if (!importUuid.test(id)) throw new Error('Invalid tag job ID');
+    const plan = JSON.parse(readTagFile(files, '_cl_tag_plan_' + id + '.json'));
+    const eventsName = '_cl_tag_steps_' + id + '.jsonl';
+    const raw = readTagFile(files, eventsName, true) ?? '';
+    const end = raw.lastIndexOf('\n') + 1;
+    const events = raw.slice(0, end).split('\n').filter(Boolean).map(line => JSON.parse(line));
+    const states = { apply:new Map(), undo:new Map() };
+    let mode = 'apply';
+    const applyEvent = event => {
+        if (event.mode === 'undo') mode = 'undo';
+        else states[event.phase].set(event.index, event);
+    };
+    for (const event of events) applyEvent(event);
+    return {
+        plan, states, get mode() { return mode; },
+        log(event) {
+            if (end < raw.length && !this.repaired) {
+                replaceProfileFile(files, eventsName, raw.slice(0, end));
+                this.repaired = true;
+            }
+            const flags = fsConstants.O_WRONLY | fsConstants.O_APPEND | fsConstants.O_CREAT | (fsConstants.O_NOFOLLOW || 0);
+            const fd = openSync(join(files, eventsName), flags, 0o600);
+            try {
+                writeFileSync(fd, JSON.stringify(event) + '\n');
+                fsyncSync(fd);
+            } finally { closeSync(fd); }
+            applyEvent(event);
+        },
+    };
+}
+
+function summarizeTagRun(run) {
+    const { plan, states, mode } = run;
+    const results = [...states[mode].values()];
+    const count = status => results.filter(row => row.state === status).length;
+    const changed = [...states.apply.values()].filter(row => row.state === 'changed').length;
+    const total = mode === 'apply' ? plan.entries.length : changed;
+    const completed = count('changed');
+    const conflicts = count('conflict');
+    const failed = count('failed') + count('writing');
+    return { id:plan.id, label:plan.label, mode, total, changed, completed, conflicts, failed,
+        pending:total - completed - conflicts - failed, skipped:plan.skipped, unavailable:plan.unavailable ?? 0 };
+}
+
+function applyTagStep(run, index, mode, directory, codec) {
+    const item = run.plan.entries[index];
+    const applied = run.states.apply.get(index);
+    const last = run.states[mode].get(index);
+    if (['changed','conflict'].includes(last?.state) || mode === 'undo' && applied?.state !== 'changed') return;
+    const expected = mode === 'undo' ? applied.revision : item.revision;
+    const write = fields => run.log({ index, phase:mode, ...fields });
+    let state, current;
+    try {
+        current = tagCard(directory, item.avatar, codec);
+    } catch {
+        write({ state:'failed', after:last?.after });
+        return;
+    }
+    if (last?.after === current.revision) {
+        write({ state:'changed', revision:current.revision });
+        return;
+    }
+    const before = mode === 'undo' ? item.after : item.before;
+    const after = mode === 'undo' ? item.before : item.after;
+    if (current.revision !== expected || !sameTags(current.tags, before)) {
+        write({ state:'conflict' });
+        return;
+    }
+    const { cards, chunks } = current;
+    for (const { key, index:chunkIndex, value } of cards.values()) {
+        value.data.tags = after;
+        if (Object.hasOwn(value, 'tags')) value.tags = after;
+        chunks[chunkIndex] = codec.text.encode(key, Buffer.from(JSON.stringify(value), 'utf8').toString('base64'));
+    }
+    const replacement = Buffer.from(codec.encode(chunks));
+    if (replacement.length > CARD_LIMIT) { write({ state:'failed' }); return; }
+    const targetRevision = sha256(replacement);
+    write({ state:'writing', after:targetRevision });
+    try {
+        const check = () => {
+            if (!sameCardStamp(current.info, lstatSync(current.path, { bigint:true }))) {
+                throw Object.assign(new Error('Card changed before write'), { code:'CL_TAG_CONFLICT' });
+            }
+        };
+        replaceProfileFile(directory, item.avatar, replacement, Number(current.info.mode), check);
+        state = tagCard(directory, item.avatar, codec).revision === targetRevision ? 'changed' : 'failed';
+    } catch (error) {
+        state = error.code === 'CL_TAG_CONFLICT' ? 'conflict' : 'failed';
+    }
+    write(state === 'changed' ? { state, revision:targetRevision } : { state, after:targetRevision });
+}
+
+async function libraryTagOperation(req, res) {
+    const { action, scope, avatars, id, label, entries, cursor = 0, mode, expected, skipped = 0, unavailable = 0 } = req.body ?? {};
+    try {
+        const context = await getTagProfile(req);
+        if (!context || scope && scope !== context.scope) return res.sendStatus(409);
+        const { profile, dir, files } = context;
+        res.set('Cache-Control', 'no-store');
+        if (action === 'status') {
+            const latest = readTagFile(files, TAG_LATEST, true);
+            return res.json({ scope:context.scope, run:latest ? summarizeTagRun(readTagRun(files, latest)) : null });
+        }
+        if (scope !== context.scope) return res.sendStatus(409);
+        if (action === 'preview') {
+            if (!Array.isArray(avatars) || avatars.length > 32 || avatars.some(avatar =>
+                typeof avatar !== 'string' || !reviewAvatarSyntax.test(avatar))) return res.sendStatus(400);
+            const codec = await getCardPngCodec();
+            const rows = await withLibraryResource(profile, () => avatars.map(avatar => {
+                try {
+                    const { revision, tags } = tagCard(dir, avatar, codec);
+                    return { avatar, revision, tags };
+                } catch { return { avatar, unavailable:true }; }
+            }), { background:true });
+            return res.json({ rows });
+        }
+        if (typeof id !== 'string' || !importUuid.test(id)) return res.sendStatus(400);
+        if (action === 'create') {
+            if (!Array.isArray(entries) || entries.length > TAG_PLAN_CAP || typeof label !== 'string' || label.length > 300
+                || !Number.isSafeInteger(skipped) || skipped < 0 || !Number.isSafeInteger(unavailable)
+                || unavailable < 0 || unavailable > skipped || !entries.every(item => record(item)
+                    && typeof item.avatar === 'string' && reviewAvatarSyntax.test(item.avatar)
+                    && typeof item.revision === 'string' && revisionSyntax.test(item.revision)
+                    && safeTagList(item.before) && safeTagList(item.after) && !sameTags(item.before, item.after))
+                || new Set(entries.map(item => item.avatar)).size !== entries.length) return res.sendStatus(400);
+            if (readTagFile(files, TAG_LATEST, true) !== expected) return res.sendStatus(409);
+            const filename = '_cl_tag_plan_' + id + '.json';
+            if (readTagFile(files, filename, true) !== null) return res.sendStatus(409);
+            const data = JSON.stringify({ id, label, skipped, unavailable, entries:entries.map(({ avatar, revision, before, after }) =>
+                ({ avatar, revision, before, after })) });
+            if (Buffer.byteLength(data) >= TAG_PLAN_LIMIT) return res.sendStatus(413);
+            replaceProfileFile(files, filename, data);
+            replaceProfileFile(files, TAG_LATEST, id);
+            return res.json({ id });
+        }
+        if (action !== 'step' || !['apply','undo'].includes(mode) || !Number.isSafeInteger(cursor) || cursor < 0) return res.sendStatus(400);
+        const codec = await getCardPngCodec();
+        return await withLibraryResource(profile, () => {
+            const run = readTagRun(files, id);
+            if (run.mode === 'undo' && mode === 'apply') return res.sendStatus(409);
+            if (run.mode !== mode) run.log({ mode:'undo' });
+            const end = Math.min(cursor + TAG_STEP_SIZE, run.plan.entries.length);
+            for (let index = cursor; index < end; index++) applyTagStep(run, index, mode, dir, codec);
+            return res.json({ run:summarizeTagRun(run), cursor:end, more:end < run.plan.entries.length });
+        }, { background:true });
+    } catch {
+        return res.status(503).json({ error:'Tag operation unavailable' });
+    }
+}
+
 const LIBRARY_STORAGE_KEYS = new Map([
     ['_cl_smart_collections.json', 'collections'],
     ['_cl_saved_for_later.json', 'bookmarks'],
@@ -4636,7 +4837,7 @@ function writeLibraryStorage(req, res, reviewGuard = null) {
 }
 
 // Keep compare and replacement in one turn of the ST event loop.
-function replaceProfileFile(dir, name, data, mode) {
+function replaceProfileFile(dir, name, data, mode, check) {
     const temporary = join(dir, '.' + randomUUID() + '.tmp');
     const fd = openSync(temporary, 'wx', mode == null ? 0o600 : mode & 0o777);
     let renamed = false;
@@ -4647,6 +4848,7 @@ function replaceProfileFile(dir, name, data, mode) {
         } finally {
             closeSync(fd);
         }
+        check?.();
         renameSync(temporary, join(dir, name));
         renamed = true;
     } finally {
@@ -5749,6 +5951,7 @@ export async function init(router) {
     router.get('/library-import-journal', importJournalRoute);
     router.post('/library-import-journal', importJournalRoute);
     router.post('/library-import-proof', importProofRoute);
+    router.post('/library-tag-operation', libraryTagOperation);
     router.post('/library-storage-cas', (req, res) => writeLibraryStorage(req, res));
     router.post('/duplicate-review-cas', writeDuplicateReview);
     router.post('/character-link', characterLinkRoute);

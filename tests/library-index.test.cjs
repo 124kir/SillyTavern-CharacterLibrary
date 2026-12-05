@@ -545,3 +545,88 @@ test('journal checkpoints survive a new reader, recover a damaged copy, and isol
     assert.equal((await post(first, { ...recovered, jobs:[] })).statusCode, 422);
     assert.equal(fs.readFileSync(journal, 'utf8'), '{simulated corruption');
 });
+
+function tagProfile(name) {
+    const directories = profile(name);
+    directories.files = join(directories.root, 'user', 'files');
+    fs.mkdirSync(directories.files);
+    return directories;
+}
+
+async function tagPlan(directories, avatars) {
+    const post = (action, data = {}) => request('post /library-tag-operation', directories, { body:{ action, ...data } });
+    const {scope} = (await post('status')).body;
+    const entries = [];
+    for (let offset = 0; offset < avatars.length; offset += 32) {
+        const { rows } = (await post('preview', { scope, avatars:avatars.slice(offset, offset + 32) })).body;
+        entries.push(...rows.map(({avatar, tags, revision}) => ({ avatar, before:tags, revision, after:['Canonical'] })));
+    }
+    const id = require('node:crypto').randomUUID();
+    assert.equal((await post('create', { scope, id, label:'Synthetic tag operation', entries, expected:null })).statusCode, 200);
+    return { id, scope, post };
+}
+
+test('bulk tags recover from partial failure, preserve PNG fields, and undo only matching confirmed revisions', async () => {
+    const directories = tagProfile('bulk-tag-tests');
+    const avatars = Array.from({length:14}, (_, index) => 'Synthetic' + index + '.png');
+    const original = card('Synthetic', { tags:['Old'], unknown_field:{ keep:true } });
+    for (const avatar of avatars) save(directories, avatar, original);
+    const { id, scope, post } = await tagPlan(directories, avatars);
+    const steps = join(directories.files, '_cl_tag_steps_' + id + '.jsonl');
+    fs.mkdirSync(steps); // Deny the journal write before any mutation can start.
+    const rejected = await post('step', { scope, id, mode:'apply' });
+    assert.equal(rejected.statusCode, 503);
+    assert.deepEqual((await post('preview', { scope, avatars:avatars.slice(0, 1) })).body.rows[0].tags, ['Old']);
+    fs.rmdirSync(steps);
+    const first = (await post('step', { scope, id, mode:'apply' })).body;
+    assert.equal(first.run.completed, 12);
+    assert.equal(first.run.pending, 2);
+
+    // Independent edits before both continuation and compensation.
+    const changedBeforeResume = save(directories, avatars[12], card('External edit', { tags:['Different'] }));
+    const changedBeforeUndo = save(directories, avatars[1], card('Edited later', { tags:['Canonical'] }));
+    const finish = (await post('step', { scope, id, mode:'apply', cursor:first.cursor })).body;
+    assert.equal(finish.run.completed, 13);
+    assert.equal(finish.run.conflicts, 1);
+    assert.equal(finish.more, false);
+    assert.equal((await post('step', { scope, id, mode:'apply' })).body.run.completed, 13);
+    assert.deepEqual(fs.readFileSync(join(directories.characters, avatars[12])), changedBeforeResume);
+    const current = fs.readFileSync(join(directories.characters, avatars[0]));
+    assert.notDeepEqual(current, png);
+    const parser = await import(pathToFileURL(join(process.cwd(), 'src', 'character-card-parser.js')).href);
+    const stored = JSON.parse(parser.read(current));
+    assert.deepEqual(stored.data, { ...original.data, tags:['Canonical'] });
+    const undo = (await post('step', { scope, id, mode:'undo' })).body;
+    const undone = (await post('step', { scope, id, mode:'undo', cursor:undo.cursor })).body;
+    assert.equal(undone.run.completed, 12);
+    assert.equal(undone.run.conflicts, 1);
+    assert.deepEqual(fs.readFileSync(join(directories.characters, avatars[1])), changedBeforeUndo);
+    assert.deepEqual(JSON.parse(parser.read(fs.readFileSync(join(directories.characters, avatars[0])))).data, original.data);
+    assert.equal((await post('step', { scope, id, mode:'apply' })).statusCode, 409);
+});
+
+if (process.env.CL_TAG_BENCH) {
+    for (const size of process.env.CL_TAG_BENCH.split(',').map(Number)) {
+        test('bulk tags performance at ' + size, { timeout:900_000 }, async () => {
+            const directories = tagProfile('bulk-tag-bench-' + size);
+            const avatars = Array.from({length:size}, (_, index) => 'Synthetic' + index + '.png');
+            const fixture = writePng(png, JSON.stringify(card('Fixture', { tags:['Old'] })));
+            for (const avatar of avatars) fs.writeFileSync(join(directories.characters, avatar), fixture);
+            const start = performance.now();
+            const { id, scope, post } = await tagPlan(directories, avatars);
+            const prepared = performance.now();
+            const run = async mode => {
+                let cursor = 0, result;
+                do {
+                    result = (await post('step',{ scope, id, mode, cursor })).body;
+                    cursor = result.cursor;
+                } while (result.more);
+                assert.equal(result.run.completed, size);
+                return performance.now();
+            };
+            const applied = await run('apply');
+            const undone = await run('undo');
+            console.log(JSON.stringify({size, previewAndPlanMs:prepared-start, applyMs:applied-prepared, undoMs:undone-applied}));
+        });
+    }
+}

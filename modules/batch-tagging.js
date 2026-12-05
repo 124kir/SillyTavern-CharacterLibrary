@@ -2,6 +2,7 @@ import { markupText as clLocaleMarkup } from './i18n.js';
 import { t as clLocaleText } from './i18n.js';
 import { t as clText } from './i18n.js';
 import * as CoreAPI from './core-api.js';
+import { planTagOperation, executeTagOperation, reportTagOperation } from './tag-operation.js';
 
 const debugLog = (...args) => {
     if (CoreAPI.getSetting?.('debugMode')) {
@@ -247,67 +248,40 @@ async function applyBatchTags() {
     applyInProgress = true;
     applyAborted = false;
 
-    let successCount = 0;
-    let errorCount = 0;
-
-    for (let i = 0; i < selected.length; i++) {
-        // Closing the modal (X, Escape) mid-run stops after the in-flight character; the
-        // Tags Manager picker can feed library-scale lists, so a silent unstoppable loop isnt ok
-        if (applyAborted) break;
-        const char = selected[i];
-        applyBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> ${clLocaleMarkup("ui.applying-beb27cc7", [(i + 1), (selected.length)])}`;
-        try {
-            const before = getCharacterTags(char);
-            let currentTags = before;
-
-            const tagsToRemoveLower = tagsToRemove.map(t => t.toLowerCase());
-            currentTags = currentTags.filter(t => !tagsToRemoveLower.includes(t.toLowerCase()));
-
-            const currentTagsLower = currentTags.map(t => t.toLowerCase());
-            for (const tag of tagsToAdd) {
-                if (!currentTagsLower.includes(tag.toLowerCase())) {
-                    currentTags.push(tag);
-                    currentTagsLower.push(tag.toLowerCase());
-                }
-            }
-
-            // No-op chars skip the round trip entirely
-            if (JSON.stringify(currentTags) === JSON.stringify(before)) continue;
-
-            // Surgical: the payload carries only the tags, no hydrate needed (complete new
-            // array passed), and nothing else on the card can be touched by the write.
-            const success = await CoreAPI.applyCardFieldUpdates(char.avatar, {
-                tags: currentTags,
-            }, { surgical: true });
-            if (success) {
-                successCount++;
-            } else {
-                console.error('[BatchTagging] Failed to update', char.name);
-                errorCount++;
-            }
-        } catch (err) {
-            console.error('[BatchTagging] Error updating', char.name, err);
-            errorCount++;
+    const remove = new Set(tagsToRemove.map(tag => tag.toLowerCase()));
+    const mutate = before => {
+        const tags = before.filter(tag => !remove.has(tag.toLowerCase()));
+        const included = new Set(tags.map(tag => tag.toLowerCase()));
+        for (const tag of tagsToAdd) {
+            const key = tag.toLowerCase();
+            if (included.has(key)) continue;
+            tags.push(tag);
+            included.add(key);
         }
+        return tags;
+    };
+    try {
+        const label = clText('ui.batch-tagging');
+        const plan = await planTagOperation({ label, carriers:selected, mutate, stopped:() => applyAborted });
+        if (!plan) return;
+        const job = await executeTagOperation(plan, {
+            stopped:() => applyAborted,
+            onProgress:({ result }) => {
+                const done = result.completed + result.conflicts + result.failed;
+                applyBtn.innerHTML = clLocaleMarkup('ui.applying-beb27cc7', [done, result.total]);
+            },
+        });
+        reportTagOperation(job);
+        closeModal();
+        if (!isExplicit && job.state === 'completed') CoreAPI.clearSelection();
+        await CoreAPI.refreshCharacters(true);
+    } catch (error) {
+        CoreAPI.showToast(error.message, 'error');
+    } finally {
+        applyInProgress = false;
+        applyBtn.disabled = false;
+        applyBtn.innerHTML = originalHtml;
     }
-
-    applyInProgress = false;
-    applyBtn.disabled = false;
-    applyBtn.innerHTML = originalHtml;
-
-    if (applyAborted) {
-        CoreAPI.showToast(clLocaleText("ui.batch-tagging-stopped-updated-before-stop-416b1476", { p0: (successCount) }), 'warning');
-    } else if (errorCount === 0) {
-        CoreAPI.showToast(clLocaleText("ui.updated-tags-for-character-s-c2334d30", { p0: (successCount) }), 'success');
-    } else {
-        CoreAPI.showToast(clLocaleText("ui.updated-failed-9b75b139", { p0: (successCount), p1: (errorCount) }), 'warning');
-    }
-
-    closeModal();
-    // Force: unforced reads the host window's array, which never saw these writes
-    await CoreAPI.refreshCharacters(true);
-    // An aborted run keeps the selection so the user can re-run on the same set
-    if (!isExplicit && !applyAborted) CoreAPI.clearSelection();
 }
 
 function closeModal() {
