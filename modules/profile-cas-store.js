@@ -1,5 +1,5 @@
 /** Profile file with server-side compare-and-swap. Never falls back to blind writes. */
-export function createSafeProfileFile(api, { name, empty, validate, label, fetchFile = fetch }) {
+export function createSafeProfileFile(api, { name, empty, validate, label, scope, fetchFile = fetch }) {
     async function readState() {
         const response = await fetchFile(`/user/files/${name}`, { cache:'no-store' });
         if (response.status === 404) return { raw:null, value:empty() };
@@ -16,7 +16,7 @@ export function createSafeProfileFile(api, { name, empty, validate, label, fetch
             const result = await mutator(value);
             validate(value);
             const data = JSON.stringify(value);
-            const response = await api.apiRequest('/plugins/cl-helper/library-storage-cas', 'POST', { name, expected:state.raw, data });
+            const response = await api.apiRequest('/plugins/cl-helper/library-storage-cas', 'POST', { name, expected:state.raw, data, scope });
             if (response?.status === 409) continue;
             if (response?.status === 404) throw new Error(`Could not save ${label}: cl-helper 1.12.4 or newer is required`);
             if (!response?.ok) throw new Error(`Could not save ${label} (${response?.status ?? 'network'})`);

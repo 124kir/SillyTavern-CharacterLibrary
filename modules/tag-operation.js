@@ -1,6 +1,7 @@
 import { t } from './i18n.js';
 import * as CoreAPI from './core-api.js';
 import { createLibraryJob } from './library-job.js';
+import { reconcileStoredTagReferences } from './tag-references.js';
 
 const route = '/plugins/cl-helper/library-tag-operation';
 
@@ -12,7 +13,7 @@ async function request(action, payload = {}) {
 
 export const tagOperationStatus = () => request('status');
 
-export async function planTagOperation({ carriers, label, mutate, stopped }) {
+export async function planTagOperation({ carriers, label, mutate, stopped, references = [] }) {
     const avatars = [...new Set(carriers.map(card => card.avatar))];
     if (avatars.length > 10000) throw new Error(t('tags.operation.limit'));
     const chars = new Map(carriers.map(card => [card.avatar, card]));
@@ -38,7 +39,7 @@ export async function planTagOperation({ carriers, label, mutate, stopped }) {
         confirmLabel:t('tags.operation.apply'), content:notes, danger:true });
     if (!ok || stopped?.() || !entries.length) return null;
     const id = crypto.randomUUID();
-    await request('create', { scope, expected:run?.id ?? null, id, label, entries, skipped, unavailable });
+    await request('create', { scope, expected:run?.id ?? null, id, label, entries, skipped, unavailable, references });
     return { scope, id, label };
 }
 
@@ -56,11 +57,25 @@ export async function executeTagOperation({ scope, id, label }, { mode = 'apply'
         if (!result.more) break;
     } while (true);
     job.state = job.resumable || job.result.conflicts || job.result.unavailable ? 'partial' : 'completed';
+    if (job.state === 'completed' && job.result.referencesPending) {
+        try {
+            const { conflicts } = await reconcileStoredTagReferences(CoreAPI, job, mode);
+            if (conflicts) throw new Error(t('tags.operation.reference-conflict'));
+            await window.applyActivePngTagReferences?.(job.id, job.result.references, mode);
+            document.dispatchEvent(new Event('cl-tag-references-change'));
+            job.result = (await request('references', { scope, id, mode })).run;
+        } catch (error) {
+            job.state = 'partial';
+            job.error = error.message;
+            job.resumable = true;
+        }
+    }
     return job;
 }
 
 export function reportTagOperation(job) {
     if (!job?.result) return;
+    if (job.error) CoreAPI.showToast(job.error, 'warning');
     const { completed, skipped, failed, conflicts, pending } = job.result;
     CoreAPI.showToast(t('tags.operation.report', { completed, skipped, failed, conflicts, pending }),
         job.state === 'completed' ? 'success' : 'warning');

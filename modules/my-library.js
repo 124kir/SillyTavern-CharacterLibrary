@@ -285,6 +285,9 @@ export function init() {
     root.addEventListener('click', e => { if (e.target === root) return close(); const button = e.target.closest('[data-action]'); if (button) Promise.resolve(action(button)).catch(notice); });
     document.getElementById('myLibraryBtn')?.addEventListener('click', openMyLibrary);
     window.registerOverlay?.({ id:root.id, tier:7, close });
+    document.addEventListener('cl-tag-references-change', () => {
+        if (!root.classList.contains('hidden') && !root.querySelector('.cl-library-form')) void refresh();
+    });
     document.addEventListener('cl-source-presence-changed', () => {
         if (!root.classList.contains('hidden') && root.querySelector('.cl-library-saved')) renderSaved();
     });

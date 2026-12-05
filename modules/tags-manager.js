@@ -2,6 +2,7 @@ import { markupText as clLocaleMarkup } from './i18n.js';
 import { t as clLocaleText } from './i18n.js';
 import { t as clText } from './i18n.js';
 import * as CoreAPI from './core-api.js';
+import { canonicalTagKey } from './tag-references.js';
 import { planTagOperation, executeTagOperation, reportTagOperation, tagOperationStatus } from './tag-operation.js';
 
 const debugLog = (...args) => {
@@ -49,11 +50,12 @@ function findCarriers(names) {
     return carriers;
 }
 
-// Groups of tags that differ only by case/whitespace
+// Suggestions only. The user selects a spelling and confirms its scope.
 function findCaseDupeGroups() {
     const groups = new Map();
     for (const [name, count] of tagCounts) {
-        const key = name.trim().toLowerCase().replace(/\s+/g, ' ');
+        const key = canonicalTagKey(CoreAPI.applyTagAliases([name])[0] || name);
+        if (!key) continue;
         if (!groups.has(key)) groups.set(key, []);
         groups.get(key).push({ name, count });
     }
@@ -233,10 +235,11 @@ async function undoLastRun() {
 async function resumeLastRun() {
     try {
         const { run, scope } = await tagOperationStatus();
-        if (!run || !(run.pending || run.failed)) return;
+        if (!run || !(run.pending || run.failed || run.referencesPending)) return;
         const ok = await CoreAPI.showConfirm({
             title:clText('tags.operation.resume'),
-            message:clText('tags.operation.resume-confirm', { count:run.pending + run.failed }),
+            message:run.pending || run.failed ? clText('tags.operation.resume-confirm', { count:run.pending + run.failed })
+                : clText('tags.operation.scope-follow'),
             confirmLabel:clText('tags.operation.resume'),
         });
         if (ok) await executeTags(() => ({ ...run, scope }), run.mode);
@@ -250,7 +253,7 @@ function updateUndoButton() {
     const resume = document.getElementById('tgmResumeBtn');
     if (!undo || !resume) return;
     tagOperationStatus().then(({run}) => {
-        const remaining = run?.pending || run?.failed;
+        const remaining = run?.pending || run?.failed || run?.referencesPending && !run.conflicts && !run.unavailable;
         undo.classList.toggle('hidden', !run?.changed || run.mode === 'undo');
         resume.classList.toggle('hidden', !remaining);
     }).catch(() => {
@@ -259,8 +262,8 @@ function updateUndoButton() {
     });
 }
 
-async function runBulkTagWrite({ label, carriers, mutate }) {
-    const job = await executeTags(() => planTagOperation({ label, carriers, mutate, stopped:() => runAborted }));
+async function runBulkTagWrite({ label, carriers, mutate, references }) {
+    const job = await executeTags(() => planTagOperation({ label, carriers, mutate, references, stopped:() => runAborted }));
     return job?.state === 'completed' && !job.result.unavailable;
 }
 
@@ -283,9 +286,7 @@ async function renameTag(tag, newNameRaw) {
     const carriers = findCarriers(tag);
     if (carriers.length === 0) { CoreAPI.showToast(clText("ui.no-characters-carry-this-tag-anymore"), 'info'); return; }
 
-    // Renaming onto ANY existing distinct tag is a merge, case variants included.
-    const existingTarget = [...tagCounts.keys()].find(t =>
-        t !== tag && t.toLowerCase() === newName.toLowerCase());
+    const existingTarget = tagCounts.has(newName) ? newName : null;
     const isMerge = !!existingTarget;
     const finalName = isMerge ? existingTarget : newName;
 
@@ -294,21 +295,22 @@ async function renameTag(tag, newNameRaw) {
     const ok = await CoreAPI.showConfirm({
         title: isMerge ? clLocaleText("ui.merge-tag-3cb6b20e") : clLocaleText("ui.rename-tag-0e9be855"),
         message: isMerge ? clLocaleText("ui.merge-into-231439fe", { p0: (tag), p1: (finalName) }) : clLocaleText("ui.rename-to-77c9f750", { p0: (tag), p1: (finalName) }),
+        confirmLabel:clText('tags.operation.scope-update'), extraLabel:clText('tags.operation.scope-png'),
         danger: true,
         content: [
             { type: 'stats', items: stats },
-            { type: 'note', text: clLocaleText("ui.previous-tags-are-journaled-the-toolbar-7c96cb31") },
+            { type: 'note', text: clText('tags.operation.scope-follow') },
         ],
     });
     if (!ok) return;
 
-    const completed = await runBulkTagWrite({
+    await runBulkTagWrite({
+        references:ok === 'extra' ? [] : [{ from:tag, to:finalName }],
         label: isMerge ? clLocaleText("ui.merging-cd2bfbee") : clLocaleText("ui.renaming-0a47036d"),
         journalLabel: `${isMerge ? 'Merge' : 'Rename'} "${tag}" to "${finalName}"`,
         carriers,
         mutate: (tags) => collapseTarget(tags.map(t => asTagName(t) === tag ? finalName : t), finalName),
     });
-    if (completed) CoreAPI.renameActiveTagFilter(tag, finalName);
 }
 
 async function deleteTag(tag) {
@@ -337,66 +339,31 @@ async function deleteTag(tag) {
 
 const cardCount = (n) => `${n.toLocaleString()} ${n === 1 ? 'card' : 'cards'}`;
 
-// One rule per distinct lowered form covers every case variant (matching is case-insensitive)
-function addAliasRulesFor(variants, canonical) {
-    const rules = getRules();
-    const existing = new Set(rules.map(r => (r.match || '').trim().toLowerCase()).filter(Boolean));
-    // The engine trims replace values at compile, so store the trimmed form: a padded
-    // keeper would otherwise map future imports to a twin the merge just cleaned up
-    const cleanReplace = canonical.trim();
-    let added = 0, updated = 0;
-    for (const form of new Set(variants.map(v => v.name.trim().toLowerCase()))) {
-        if (existing.has(form)) {
-            // A pre-existing rule mapping this form ELSEWHERE would silently override the
-            // merge confirm's promise; the just-made explicit choice wins over the old rule
-            const rule = rules.find(r => (r.match || '').trim().toLowerCase() === form);
-            if (rule && (rule.replace || '').trim() !== cleanReplace) { rule.replace = cleanReplace; updated++; }
-            continue;
-        }
-        // The canonical's own form still earns a rule: it re-cases future imports of any variant
-        rules.push({ match: form, replace: cleanReplace });
-        existing.add(form);
-        added++;
-    }
-    if (added > 0 || updated > 0) {
-        saveRules(rules);
-        const parts = [];
-        if (added > 0) parts.push(`added ${added}`);
-        if (updated > 0) parts.push(`updated ${updated}`);
-        const msg = parts.join(' and ');
-        CoreAPI.showToast(clLocaleText("ui.import-rules-mapping-to-1ad58fda", { p0: (msg), p1: (canonical) }), 'success');
-    } else {
-        CoreAPI.showToast(clLocaleText("ui.a-matching-import-rule-already-exists-6d2d3021"), 'info');
-    }
-}
-
 async function mergeGroup(variants, canonical) {
     // Only chars carrying a non-canonical variant need a rewrite
     const others = variants.map(v => v.name).filter(n => n !== canonical);
     const carriers = findCarriers(others);
     const choice = await CoreAPI.showConfirm({
-        title: clLocaleText("ui.merge-case-duplicates-665c1746"),
+        title: clText('tags.operation.spelling'),
         message: clLocaleText("ui.merge-into-9d2ca1df", { p0: (others.map(n => `"${n}"`).join(', ')), p1: (canonical) }),
-        confirmLabel: clLocaleText("ui.merge-d932b654"),
-        extraLabel: clLocaleText("ui.merge-add-import-rule-93765b83"),
+        confirmLabel:clText('tags.operation.scope-update'), extraLabel:clText('tags.operation.scope-png'),
         danger: true,
         content: [
             { type: 'stats', items: [{ icon: 'fa-solid fa-tags', label: clLocaleText("ui.rewrites-b2d8096f"), value: cardCount(carriers.length) }] },
             { type: 'note', text: clLocaleText("ui.previous-tags-are-journaled-the-toolbar-7c96cb31") },
-            { type: 'text', text: `clLocaleText("ui.merge-add-import-rule-93765b83") also maps these variants to "${canonical}" on future imports.` },
+            { type: 'text', text:clText('tags.operation.scope-follow') },
         ],
     });
     if (!choice) return;
-    if (choice === 'extra') addAliasRulesFor(variants, canonical);
 
     const wanted = new Set(others);
-    const completed = await runBulkTagWrite({
+    await runBulkTagWrite({
+        references:choice === 'extra' ? [] : others.map(from => ({ from, to:canonical })),
         label: clLocaleText("ui.merging-cd2bfbee"),
         journalLabel: `Merge ${others.length} variant(s) into "${canonical}"`,
         carriers,
         mutate: (tags) => collapseTarget(tags.map(t => wanted.has(asTagName(t)) ? canonical : t), canonical),
     });
-    if (completed) others.forEach(v => CoreAPI.renameActiveTagFilter(v, canonical));
 }
 
 /**

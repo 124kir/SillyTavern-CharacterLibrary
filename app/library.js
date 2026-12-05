@@ -10226,6 +10226,62 @@ function reconcileTagFiltersWithAliases() {
     document.getElementById('searchInput')?.dispatchEvent(new Event('input'));
 }
 
+const activePngTagEdits = new Map();
+
+async function applyActivePngTagReferences(id, references, mode) {
+    const {rewriteTagRules} = await import('../modules/tag-references.js');
+    const before = {
+        popup:[...activeTagFilters],
+        advanced:charAdvFilterRules,
+        aliases:getSetting('tagAliasRules'),
+    };
+    if (!Array.isArray(before.aliases)) before.aliases = [];
+    const previous = activePngTagEdits.get(id);
+    const equal = (a,b) => JSON.stringify(a) === JSON.stringify(b);
+    let after;
+    if (mode === 'undo') {
+        if (!previous) return;
+        after = Object.fromEntries(Object.keys(before).map(key =>
+            [key, equal(before[key], previous.after[key]) ? previous.before[key] : before[key]]));
+        activePngTagEdits.delete(id);
+    } else {
+        if (previous) return;
+        const aliases = new Map(references.map(({from,to}) => [from.trim().toLowerCase(), to.trim()]));
+        const renamed = new Map(references.map(({from,to}) => [from,to]));
+        const popup = new Map(before.popup);
+        for (const [from,to] of renamed) {
+            if (!popup.has(from)) continue;
+            const state = popup.get(from);
+            if (popup.has(to) && popup.get(to) !== state) continue;
+            popup.delete(from);
+            popup.set(to, state);
+        }
+        // Explicit aliases are tried before broader import rules for the chosen spellings.
+        const exact = [...aliases].map(([match,replace]) => ({match,replace}));
+        const retained = before.aliases.filter(rule => !aliases.has(rule?.match?.trim().toLowerCase()))
+            .map(rule => {
+                const replacement = aliases.get(rule?.replace?.trim().toLowerCase());
+                return replacement === undefined ? rule : { ...rule, replace:replacement };
+            });
+        after = { popup:[...popup], advanced:rewriteTagRules(before.advanced, references), aliases:[...exact,...retained] };
+        activePngTagEdits.set(id, { before, after });
+        if (activePngTagEdits.size > 10) activePngTagEdits.delete(activePngTagEdits.keys().next().value);
+    }
+    activeTagFilters.clear();
+    for (const [tag, state] of after.popup) activeTagFilters.set(tag, state);
+    charAdvFilterRules = after.advanced;
+    if (!equal(before.aliases, after.aliases)) setSetting('tagAliasRules', after.aliases);
+    syncTagFilterPopupRows();
+    if (currentView !== 'chats') {
+        rerenderAdvFilterRows();
+        updateAdvFilterIndicator();
+        triggerAdvFilterSearch();
+    }
+    await loadFilterPresets(true);
+    rerenderAdvFilterPresets();
+}
+window.applyActivePngTagReferences = applyActivePngTagReferences;
+
 function getTags(char) {
     if (Array.isArray(char.tags)) return char.tags;
     if (char.data && Array.isArray(char.data.tags)) return char.data.tags;
@@ -16619,11 +16675,6 @@ const ADV_FILTER_PROVIDERS = [
 
 // ========== FILTER PRESETS ==========
 
-const FILTER_PRESETS_FILE = '_cl_filterpresets.json';
-let _filterPresetsData = null;
-let _filterPresetsSaving = false;
-let _filterPresetsSaveQueued = false;
-
 // UTF-8 string to base64 for Files-API JSON uploads. Plain fromCharCode loop, no chunking, so its safe at any size.
 function utf8ToBase64(str) {
     const bytes = new TextEncoder().encode(str);
@@ -16632,41 +16683,32 @@ function utf8ToBase64(str) {
     return btoa(bin);
 }
 
-async function loadFilterPresets() {
-    if (_filterPresetsData) return _filterPresetsData;
+let _filterPresetsData = null;
+
+async function getFilterPresetStorage() {
+    const {createPresetStorage} = await import('../modules/tag-references.js');
+    return createPresetStorage({ apiRequest }, { scope:window.getLibraryAnalysisContext?.()?.scope });
+}
+
+async function loadFilterPresets(force = false) {
+    if (_filterPresetsData && !force) return _filterPresetsData;
     try {
-        const resp = await fetch(`/user/files/${FILTER_PRESETS_FILE}`);
-        if (resp.ok) {
-            const text = await resp.text();
-            const data = text && text.trim() ? JSON.parse(text) : null;
-            if (data && data.version) {
-                _filterPresetsData = data;
-                if (!Array.isArray(_filterPresetsData.char)) _filterPresetsData.char = [];
-                if (!Array.isArray(_filterPresetsData.chat)) _filterPresetsData.chat = [];
-                return _filterPresetsData;
-            }
-        }
-    } catch (e) {
-        console.error('[FilterPresets] Load failed:', e.message);
+        _filterPresetsData = await (await getFilterPresetStorage()).read();
+    } catch (error) {
+        console.warn('[FilterPresets] Load failed:', error.message);
     }
-    _filterPresetsData = { version: 1, char: [], chat: [] };
     return _filterPresetsData;
 }
 
-async function saveFilterPresets() {
-    if (!_filterPresetsData) return;
-    if (_filterPresetsSaving) { _filterPresetsSaveQueued = true; return; }
-    _filterPresetsSaving = true;
+async function changeFilterPresets(mutate) {
     try {
-        const b64 = utf8ToBase64(JSON.stringify(_filterPresetsData));
-        const resp = await apiRequest('/files/upload', 'POST', { name: FILTER_PRESETS_FILE, data: b64 });
-        if (!resp.ok) throw new Error(resp.status);
-    } catch (e) {
-        console.error('[FilterPresets] Save failed:', e.message);
-        showToast((globalThis.clTranslateUi?.("ui.failed-to-save-filter-presets-d79800de") ?? 'Failed to save filter presets'), 'error');
-    } finally {
-        _filterPresetsSaving = false;
-        if (_filterPresetsSaveQueued) { _filterPresetsSaveQueued = false; saveFilterPresets(); }
+        const { result, value } = await (await getFilterPresetStorage()).change(mutate);
+        _filterPresetsData = value;
+        rerenderAdvFilterPresets();
+        return result;
+    } catch {
+        showToast(clTranslateUi("ui.failed-to-save-filter-presets-d79800de"), 'error');
+        return null;
     }
 }
 
@@ -16675,9 +16717,8 @@ function getFilterPresets() {
     return (_filterPresetsData || { char: [], chat: [] })[key] || [];
 }
 
-function _generateFilterPresetUid() {
+function _generateFilterPresetUid(existing = getFilterPresets()) {
     const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
-    const existing = getFilterPresets();
     let uid;
     do {
         uid = '';
@@ -16692,24 +16733,24 @@ async function saveCurrentAsFilterPreset(name) {
     const rules = getAdvFilterRules();
     const activeRules = rules.filter(r => ADV_FILTER_NO_VALUE_OPS.has(r.operator) || !!r.value);
     if (activeRules.length === 0) { showToast((globalThis.clTranslateUi?.("ui.no-active-filters-to-save") ?? 'No active filters to save'), 'warning'); return; }
-    await loadFilterPresets();
     const key = currentView === 'chats' ? 'chat' : 'char';
-    const nameLower = name.toLowerCase();
-    if (_filterPresetsData[key].some(p => p.name.toLowerCase() === nameLower)) {
-        showToast((globalThis.clTranslateUi?.("ui.a-preset-named-already-exists-9f704055", { p0: (name) }) ?? `A preset named "${name}" already exists`), 'warning');
-        return;
-    }
     const serialized = activeRules.map(({ field, operator, value }) => ({ field, operator, value }));
-    _filterPresetsData[key].push({ uid: _generateFilterPresetUid(), name, rules: serialized });
-    rerenderAdvFilterPresets();
+    const saved = await changeFilterPresets(data => {
+        if (data[key].some(preset => preset.name.toLowerCase() === name.toLowerCase())) return false;
+        data[key].push({ uid:_generateFilterPresetUid(data[key]), name, rules:serialized });
+        return true;
+    });
+    if (saved === false) {
+        showToast(clTranslateUi("ui.a-preset-named-already-exists-9f704055", { p0:name }), 'warning');
+    }
+    if (!saved) return;
     const input = document.getElementById('advFilterPresetNameInput');
     if (input) input.value = '';
-    saveFilterPresets();
     showToast((globalThis.clTranslateUi?.("ui.preset-saved-20568f7f", { p0: (name) }) ?? `Preset "${name}" saved`), 'success', 2000);
 }
 
 async function applyFilterPreset(uid, opts = {}) {
-    await loadFilterPresets();
+    await loadFilterPresets(true);
     const preset = getFilterPresets().find(p => p.uid === uid);
     if (!preset) return null;
     setAdvFilterRules(preset.rules.map(r => ({ ...r, id: advFilterNextId++ })));
@@ -16748,11 +16789,8 @@ function populateDefaultFilterPresetSelect(selectEl, currentValue) {
 }
 
 async function deleteFilterPreset(uid) {
-    await loadFilterPresets();
     const key = currentView === 'chats' ? 'chat' : 'char';
-    _filterPresetsData[key] = _filterPresetsData[key].filter(p => p.uid !== uid);
-    rerenderAdvFilterPresets();
-    saveFilterPresets();
+    await changeFilterPresets(data => { data[key] = data[key].filter(preset => preset.uid !== uid); });
 }
 
 function toggleAdvFilterPresetsPanel() {
@@ -16763,7 +16801,7 @@ function toggleAdvFilterPresetsPanel() {
 }
 
 function openAdvFilterPresetsPanel() {
-    loadFilterPresets().then(() => {
+    loadFilterPresets(true).then(() => {
         rerenderAdvFilterPresets();
         document.getElementById('advFilterPresetsPanel')?.classList.remove('hidden');
         document.getElementById('advFilterPresetsBtn')?.classList.add('active');

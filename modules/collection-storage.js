@@ -17,7 +17,7 @@ function validateDocument(data) {
 }
 
 /** Profile-scoped storage uses the helper's compare-and-swap endpoint. */
-export function createCollectionStorage(api, { fetchFile = fetch } = {}) {
-    const file = createSafeProfileFile(api, { name:FILE, empty:() => ({version:1,collections:[]}), validate:validateDocument, label:'collections', fetchFile });
+export function createCollectionStorage(api, { fetchFile = fetch, scope } = {}) {
+    const file = createSafeProfileFile(api, { name:FILE, empty:() => ({version:1,collections:[]}), validate:validateDocument, label:'collections', fetchFile, scope });
     return { read:file.read, async change(mutator) { return (await file.change(doc => mutator(doc.collections, doc))).result; } };
 }

@@ -4635,14 +4635,15 @@ function readTagRun(files, id) {
     const end = raw.lastIndexOf('\n') + 1;
     const events = raw.slice(0, end).split('\n').filter(Boolean).map(line => JSON.parse(line));
     const states = { apply:new Map(), undo:new Map() };
-    let mode = 'apply';
+    let mode = 'apply', references;
     const applyEvent = event => {
         if (event.mode === 'undo') mode = 'undo';
+        else if (event.references) references = event.references;
         else states[event.phase].set(event.index, event);
     };
     for (const event of events) applyEvent(event);
     return {
-        plan, states, get mode() { return mode; },
+        plan, states, get mode() { return mode; }, get references() { return references; },
         log(event) {
             if (end < raw.length && !this.repaired) {
                 replaceProfileFile(files, eventsName, raw.slice(0, end));
@@ -4669,7 +4670,8 @@ function summarizeTagRun(run) {
     const conflicts = count('conflict');
     const failed = count('failed') + count('writing');
     return { id:plan.id, label:plan.label, mode, total, changed, completed, conflicts, failed,
-        pending:total - completed - conflicts - failed, skipped:plan.skipped, unavailable:plan.unavailable ?? 0 };
+        pending:total - completed - conflicts - failed, skipped:plan.skipped, unavailable:plan.unavailable ?? 0,
+        references:plan.references, referencesPending:!!plan.references?.length && run.references !== mode };
 }
 
 function applyTagStep(run, index, mode, directory, codec) {
@@ -4721,7 +4723,7 @@ function applyTagStep(run, index, mode, directory, codec) {
 }
 
 async function libraryTagOperation(req, res) {
-    const { action, scope, avatars, id, label, entries, cursor = 0, mode, expected, skipped = 0, unavailable = 0 } = req.body ?? {};
+    const { action, scope, avatars, id, label, entries, cursor = 0, mode, expected, skipped = 0, unavailable = 0, references = [] } = req.body ?? {};
     try {
         const context = await getTagProfile(req);
         if (!context || scope && scope !== context.scope) return res.sendStatus(409);
@@ -4748,7 +4750,9 @@ async function libraryTagOperation(req, res) {
         if (action === 'create') {
             if (!Array.isArray(entries) || entries.length > TAG_PLAN_CAP || typeof label !== 'string' || label.length > 300
                 || !Number.isSafeInteger(skipped) || skipped < 0 || !Number.isSafeInteger(unavailable)
-                || unavailable < 0 || unavailable > skipped || !entries.every(item => record(item)
+                || unavailable < 0 || unavailable > skipped || !Array.isArray(references) || references.length > 128
+                || references.some(ref => !record(ref) || !safeTagList([ref.from,ref.to]) || !ref.from.trim() || !ref.to.trim())
+                || !entries.every(item => record(item)
                     && typeof item.avatar === 'string' && reviewAvatarSyntax.test(item.avatar)
                     && typeof item.revision === 'string' && revisionSyntax.test(item.revision)
                     && safeTagList(item.before) && safeTagList(item.after) && !sameTags(item.before, item.after))
@@ -4756,12 +4760,20 @@ async function libraryTagOperation(req, res) {
             if (readTagFile(files, TAG_LATEST, true) !== expected) return res.sendStatus(409);
             const filename = '_cl_tag_plan_' + id + '.json';
             if (readTagFile(files, filename, true) !== null) return res.sendStatus(409);
-            const data = JSON.stringify({ id, label, skipped, unavailable, entries:entries.map(({ avatar, revision, before, after }) =>
+            const data = JSON.stringify({ id, label, skipped, unavailable, references:references.map(({from,to}) => ({from,to})), entries:entries.map(({ avatar, revision, before, after }) =>
                 ({ avatar, revision, before, after })) });
             if (Buffer.byteLength(data) >= TAG_PLAN_LIMIT) return res.sendStatus(413);
             replaceProfileFile(files, filename, data);
             replaceProfileFile(files, TAG_LATEST, id);
             return res.json({ id });
+        }
+        if (action === 'references') {
+            const run = readTagRun(files, id);
+            const summary = summarizeTagRun(run);
+            if (mode !== run.mode || summary.pending || summary.failed || summary.conflicts
+                || mode === 'apply' && summary.unavailable) return res.sendStatus(409);
+            run.log({ references:mode });
+            return res.json({ run:summarizeTagRun(run) });
         }
         if (action !== 'step' || !['apply','undo'].includes(mode) || !Number.isSafeInteger(cursor) || cursor < 0) return res.sendStatus(400);
         const codec = await getCardPngCodec();
@@ -4781,12 +4793,13 @@ async function libraryTagOperation(req, res) {
 const LIBRARY_STORAGE_KEYS = new Map([
     ['_cl_smart_collections.json', 'collections'],
     ['_cl_saved_for_later.json', 'bookmarks'],
+    ['_cl_filterpresets.json', 'char'],
 ]);
 const LIBRARY_STORAGE_LIMIT = 2_000_000;
 const DUPLICATE_REVIEW_LIMIT = 8_000_000;
 
 function writeLibraryStorage(req, res, reviewGuard = null) {
-    const { expected, data } = req.body || {};
+    const { expected, data, scope } = req.body || {};
     const name = reviewGuard ? '_cl_duplicate_review.json' : req.body?.name;
     const key = reviewGuard ? 'reviews' : LIBRARY_STORAGE_KEYS.get(name);
     if (!key || !(expected === null || typeof expected === 'string') || typeof data !== 'string') {
@@ -4798,7 +4811,7 @@ function writeLibraryStorage(req, res, reviewGuard = null) {
     }
     let parsed;
     try { parsed = JSON.parse(data); } catch { /* handled by the schema check */ }
-    if (parsed?.version !== 1 || (reviewGuard ? !record(parsed[key]) || !record(parsed.primaries)
+    if (parsed?.version !== 1 || (name === '_cl_filterpresets.json' && !Array.isArray(parsed.chat)) || (reviewGuard ? !record(parsed[key]) || !record(parsed.primaries)
         || !record(parsed.quarantine) || !Array.isArray(parsed.rules) : !Array.isArray(parsed[key]))) {
         return res.status(400).json({ ok:false, error:'invalid data' });
     }
@@ -4807,6 +4820,7 @@ function writeLibraryStorage(req, res, reviewGuard = null) {
     if (!root || !files) return res.status(403).json({ ok:false, error:'profile unavailable' });
 
     try {
+        if (scope !== undefined && scope !== sha256(realpathSync.native(root))) return res.sendStatus(409);
         const dir = realpathSync(files);
         if (!lstatSync(root).isDirectory() || !lstatSync(files).isDirectory()
             || !_pathEq(dir, join(realpathSync(root), 'user', 'files'))) {

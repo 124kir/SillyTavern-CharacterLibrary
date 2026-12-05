@@ -630,3 +630,13 @@ if (process.env.CL_TAG_BENCH) {
         });
     }
 }
+
+test('preset CAS carries the same profile identity as the tag journal', async () => {
+    const p = tagProfile('preset-cas'), second = tagProfile('preset-cas-other');
+    const { scope } = (await request('post /library-tag-operation', p, { body:{ action:'status' } })).body;
+    const payload = { name:'_cl_filterpresets.json', expected:null, scope,
+        data:JSON.stringify({ version:1, char:[], chat:[] }) };
+    assert.equal((await request('post /library-storage-cas', second, { body:payload })).statusCode, 409);
+    assert.equal((await request('post /library-storage-cas', p, { body:payload })).statusCode, 200);
+    assert.equal((await request('post /library-storage-cas', p, { body:payload })).statusCode, 409);
+});
