@@ -13,7 +13,7 @@ Character Library makes large collections of SillyTavern character cards easier 
 
 ### Compared with upstream
 
-Source review compared upstream **7.2.4** from November 20, 2026 (`51fbd08`, cl-helper 1.12.2) with the fork’s development revision `e96079e` from December 5, 2026. This development branch starts from **7.13.1 with cl-helper 1.12.16**. Keep the two components at the same reviewed revision. [Upstream source and feature documentation](https://github.com/Sillyanonymous/SillyTavern-CharacterLibrary/tree/51fbd085fd78367e62ee2196f2c3c5439d5577d5)
+The direct comparison below records fork snapshot `e96079e` (7.13.1 with cl-helper 1.12.16) against upstream **7.2.4** from November 20, 2026 (`51fbd08`, cl-helper 1.12.2). These measurements describe that snapshot, not the current 7.14.0 candidate. The current Release Candidate is `d22f226` with cl-helper 1.12.17; use components from the same reviewed commit.
 
 | Workflow | Upstream 7.2.4 | Fork development revision |
 |---|---|---|
@@ -33,7 +33,7 @@ Run the harness with 4000 as the card count. Set CL_PERF_EXTENSION to the checke
 | First visible grid, repeat | 3.50 s | 0.90 s |
 | Decoded catalog payload | 79.94 MB | 3.79 MB |
 
-Within the fork, median repeat time to a ready gallery was **0.88 s in 7.11.5**, **0.88 s in 7.13.1**, and **0.90 s in the development revision**. The mixed workload with two profiles exceeded the 20% initial latency budget. Version 7.14.0 with cl-helper 1.12.17 is a Release Candidate for personal testing.
+Within the fork, median repeat time to a ready gallery was **0.88 s in 7.11.5**, **0.88 s in 7.13.1**, and **0.90 s in snapshot `e96079e`**. The mixed workload with two profiles exceeded the 20% initial latency budget. Version 7.14.0 with cl-helper 1.12.17 is a Release Candidate for personal testing.
 
 ### Setup and provider availability
 
@@ -54,7 +54,7 @@ Dedicated catalogs include Botbooru, Character Tavern, Chub, DataCat, JanitorAI,
 
 ### Сравнение с оригиналом
 
-Проверены исходники оригинальной версии **7.2.4** от 20 ноября 2026 года (`51fbd08`, cl-helper 1.12.2) и ревизии разработки форка `e96079e` от 5 декабря 2026 года. Ветка разработки основана на **7.13.1 с cl-helper 1.12.16**. Используйте компоненты из одного проверенного коммита. [Код и документация оригинала](https://github.com/Sillyanonymous/SillyTavern-CharacterLibrary/tree/51fbd085fd78367e62ee2196f2c3c5439d5577d5)
+Прямое сравнение ниже относится к снимку форка `e96079e` (7.13.1 с cl-helper 1.12.16) и оригиналу **7.2.4** от 20 ноября 2026 года (`51fbd08`, cl-helper 1.12.2). Эти измерения относятся к тому снимку, а не к текущему кандидату 7.14.0. Текущий Release Candidate — `d22f226` с cl-helper 1.12.17; используйте компоненты из одного проверенного коммита.
 
 | Сценарий | Оригинал 7.2.4 | Ревизия разработки форка |
 |---|---|---|
@@ -72,7 +72,7 @@ Windows, SillyTavern 1.19.1, Node 25.6.1 и Edge 158 через loopback. Для
 | Первый кадр галереи, повторное открытие | 3,50 с | 0,90 с |
 | Объём каталога после распаковки | 79,94 МБ | 3,79 МБ |
 
-Внутри форка медиана повторного открытия готовой галереи составила **0,88 с в 7.11.5**, **0,88 с в 7.13.1** и **0,90 с в ревизии разработки**. Под смешанной нагрузкой двух профилей превышен ориентир роста задержки в 20%. Версия 7.14.0 с cl-helper 1.12.17 имеет статус Release Candidate для личного тестирования.
+Внутри форка медиана повторного открытия готовой галереи составила **0,88 с в 7.11.5**, **0,88 с в 7.13.1** и **0,90 с в снимке `e96079e`**. Под смешанной нагрузкой двух профилей превышен ориентир роста задержки в 20%. Версия 7.14.0 с cl-helper 1.12.17 имеет статус Release Candidate для личного тестирования.
 
 ### Установка и доступность каталогов
 
