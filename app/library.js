@@ -9253,6 +9253,9 @@ function loadCharacterIndex(background = false) {
     return libraryIndexRequest;
 }
 
+window.getLibraryAnalysisContext = () => libraryIndexScope && libraryIndexRevision && libraryCatalogState !== 'recovering'
+    ? { scope: libraryIndexScope, revision: libraryIndexRevision } : null;
+
 window.prepareLibraryAnalysis = async () => {
     if (!libraryIndexRevision || !libraryIndexScope) return null;
     await loadCharacterIndex(true);
@@ -22044,20 +22047,24 @@ async function runBulkAutoLinkScan() {
             await hydrateCharacter(char);
             
             // Sort results by content similarity for better ordering in review UI
-            const sortedResults = sortResultsByContentSimilarity(searchResults, char);
+            const sortedResults = sortResultsByContentSimilarity(searchResults, char).map(result => {
+                const source = registry.probeLibrarySource?.(result.providerId, result);
+                const hasOtherOwner = source?.matches.some(match => match.avatar !== char.avatar);
+                return { ...result, sourceState: hasOtherOwner || source?.state === 'conflict' ? 'conflict' : 'candidate' };
+            });
             
             // Check for confident match
-            const confidentMatch = findConfidentMatch(char, sortedResults);
+            const confidentMatch = findConfidentMatch(char, sortedResults.filter(result => result.sourceState !== 'conflict'));
             
             if (confidentMatch) {
                 // Find the index of the confident match in sorted results
-                const confidentIdx = sortedResults.findIndex(r => r.fullPath === confidentMatch.fullPath);
+                const confidentIdx = sortedResults.indexOf(confidentMatch);
                 bulkAutoLinkResults.confident.push({
                     char,
                     bestMatch: confidentMatch,
                     options: sortedResults.slice(0, 5), // Store top 5 sorted by content similarity
                     selectedOption: confidentIdx >= 0 && confidentIdx < 5 ? confidentIdx : 0, // Pre-select the confident match
-                    selected: true
+                    selected: confidentIdx >= 0 && confidentIdx < 5
                 });
                 document.getElementById('bulkAutoLinkConfidentCount').textContent = bulkAutoLinkResults.confident.length;
             } else {
@@ -22395,7 +22402,7 @@ function renderBulkAutoLinkConfidentList() {
                     <img src="${optAvatarUrl}" alt="" onerror="this.src='data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect fill=%22%23333%22 width=%22100%22 height=%22100%22/></svg>'">
                     <div class="bulk-auto-link-option-info">
                         <span class="bulk-auto-link-option-name">${escapeHtml(opt.name || opt.fullPath.split('/').pop())}${isConfidentMatch ? " <span data-cl-i18n-text=\"ui.exact-match-8068f29a\" class=\"confident-badge\">Exact Match</span>" : ''}</span>
-                        <span class="bulk-auto-link-option-path">${escapeHtml(opt.fullPath)} · ${escapeHtml(optProvider?.name || opt.providerId)}</span>
+                        <span class="bulk-auto-link-option-path">${escapeHtml(opt.fullPath)} · ${escapeHtml(optProvider?.name || opt.providerId)}${opt.sourceState === 'conflict' ? ' · ' + escapeHtml(globalThis.clTranslateUi?.('smart.match.sourceConflict') || 'Conflicting source identifiers') : ''}</span>
                     </div>
                     <span class="bulk-auto-link-option-stats"><i class="fa-solid fa-star"></i> ${rating} | <i class="fa-solid fa-heart"></i> ${stars}</span>
                 </div>
@@ -22421,7 +22428,7 @@ function renderBulkAutoLinkConfidentList() {
                             <span class="bulk-auto-link-item-remote-path">${escapeHtml(selectedOpt.fullPath)}</span>
                         </div>
                     </div>
-                    <span data-cl-i18n-text="ui.exact-match-8068f29a" class="bulk-auto-link-item-confidence high">Exact Match</span>
+                    <span data-cl-i18n-text="smart.match.possible" class="bulk-auto-link-item-confidence high">Possible match</span>
                     <i class="fa-solid fa-chevron-down expand-icon"></i>
                 </div>
                 <div class="bulk-auto-link-item-options">
@@ -22461,7 +22468,7 @@ function renderBulkAutoLinkUncertainList() {
                     <img src="${optAvatarUrl}" alt="" onerror="this.src='data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect fill=%22%23333%22 width=%22100%22 height=%22100%22/></svg>'">
                     <div class="bulk-auto-link-option-info">
                         <span class="bulk-auto-link-option-name">${escapeHtml(opt.name || opt.fullPath.split('/').pop())}</span>
-                        <span class="bulk-auto-link-option-path">${escapeHtml(opt.fullPath)} · ${escapeHtml(optProvider?.name || opt.providerId)}</span>
+                        <span class="bulk-auto-link-option-path">${escapeHtml(opt.fullPath)} · ${escapeHtml(optProvider?.name || opt.providerId)}${opt.sourceState === 'conflict' ? ' · ' + escapeHtml(globalThis.clTranslateUi?.('smart.match.sourceConflict') || 'Conflicting source identifiers') : ''}</span>
                     </div>
                     <span class="bulk-auto-link-option-stats"><i class="fa-solid fa-star"></i> ${rating} | <i class="fa-solid fa-heart"></i> ${stars}</span>
                 </div>
@@ -27173,28 +27180,39 @@ function checkCharacterForDuplicates(newChar, linkIndex) {
 async function checkCharacterForDuplicatesAsync(newChar, { includeContentCandidates = false } = {}) {
     if (newChar.fields) {
         const { sourceKey } = await import('../modules/providers/smart-import.js');
-        const provider = window.ProviderRegistry?.getProvider(newChar.provider);
+        const { lookupImportFieldMatches } = await import('../modules/library-fingerprints.js');
+        const indexed = await lookupImportFieldMatches(newChar.fields);
+        const registry = window.ProviderRegistry;
+        const provider = registry?.getProvider(newChar.provider);
         const key = sourceKey(newChar.provider, newChar.link);
+        const probe = registry?.probeLibrarySource?.(newChar.provider, newChar.link);
+        const exactAvatars = probe && new Set(probe.matches.map(match => match.avatar));
+        const conflicts = new Set(probe?.conflicts.map(match => match.avatar));
         const visibleText = Object.fromEntries(Object.entries(newChar.fields).filter(([, value]) => typeof value === 'string'));
         const onlineName = normalizeCharName(visibleText.name || '');
         const onlineAuthor = (visibleText.creator || '').toLowerCase().trim();
         const matches = [];
         for (const char of allCharacters) {
             if (!char) continue;
-            const exactSource = !!key && sourceKey(newChar.provider, provider?.getLinkInfo(char)) === key;
+            const exactSource = exactAvatars ? exactAvatars.has(char.avatar)
+                : !!key && !char.stale && sourceKey(newChar.provider, provider?.getLinkInfo(char)) === key;
+            const conflict = conflicts.has(char.avatar);
+            const indexedFields = char.stale ? undefined : indexed.get(char.avatar);
             const sameName = onlineName.length >= 2 && onlineName === normalizeCharName(getCharField(char, 'name'));
             const sameAuthor = !!onlineAuthor && onlineAuthor === getCharField(char, 'creator').toLowerCase().trim();
             const similarity = exactSource ? { score:100 } : calculateCharacterSimilarity(visibleText, char);
             const shortlist = includeContentCandidates && char._slim
                 && (similarity.breakdown?.name >= 13 || similarity.breakdown?.creator === 15);
-            if (!exactSource && !sameName && !similarity.confidence && !shortlist) continue;
-            const candidate = { ...similarity, char, exactSource };
+            if (!exactSource && !conflict && !indexedFields && !sameName && !similarity.confidence && !shortlist) continue;
+            const sourceState = exactSource ? 'confirmed' : conflict ? 'conflict' : char.stale ? 'unknown' : 'candidate';
+            const candidate = { ...similarity, char, exactSource, sourceState, indexedFields };
             if (sameName && !similarity.matchReason) candidate.matchReason = sameAuthor ? 'Same name and author' : 'Same name';
             matches.push(candidate);
         }
         const nameScore = candidate => candidate.breakdown?.name ?? 0;
         return matches.sort((a, b) => Number(b.exactSource) - Number(a.exactSource)
-            || b.score - a.score || nameScore(b) - nameScore(a));
+            || Number(b.sourceState === 'conflict') - Number(a.sourceState === 'conflict')
+            || (b.indexedFields?.length ?? 0) - (a.indexedFields?.length ?? 0) || b.score - a.score || nameScore(b) - nameScore(a));
     }
 
     const syncMatches = checkCharacterForDuplicates(newChar);
@@ -28613,7 +28631,7 @@ on('closeCharDuplicatesModalBtn', 'click', () => closeCharDuplicatesModal());
 // PRE-IMPORT DUPLICATE CHECK
 // ========================================
 
-function syncSmartImportLink(stored, providerId) {
+function syncSmartImportLink(stored, providerId, revision) {
     const avatar = stored.avatar;
     const metadata = stored.data?.extensions?.[providerId] ?? stored.extensions?.[providerId];
     const records = new Set([
@@ -28634,7 +28652,7 @@ function syncSmartImportLink(stored, providerId) {
         if (metadata !== undefined) cached[providerId] = structuredClone(metadata);
         else delete cached[providerId];
     }
-    window.ProviderRegistry?.updateLibrarySourceCard?.({ ...getCharacterByAvatar(avatar), ...stored, _sourceRevision: null });
+    window.ProviderRegistry?.updateLibrarySourceCard?.({ ...getCharacterByAvatar(avatar), ...stored, _sourceRevision: revision, stale: false, catalogState: 'current' });
     refreshSourcePresence(true);
     if (activeChar?.avatar === avatar) updateProviderLinkIndicator(activeChar);
 }

@@ -33,7 +33,12 @@ async function spicy({ fetch = async () => Response.json(base), globals, utility
             'modules/providers/provider-utils.js': {
                 fetchWithProxy: fetch, assignGalleryId() {}, saveGalleryImage() {}, resolveGalleryMediaName() {},
                 importFromPng: async args => { uploads.push(plain(args.characterCard)); return { success: true, fileName: 'fixture.png' }; },
-                finishBrowseImport: async args => { args.markImported(); args.closePreview(); },
+                finishBrowseImport: async args => {
+                    const saved = { avatar: args.avatarFileName, ...uploads.at(-1) };
+                    locals.push(saved);
+                    args.view.addCharToLookup(saved);
+                    args.markImported(); args.closePreview();
+                },
                 normalizeBrowseName: value => value.toLowerCase(), isMobileMode: () => false,
                 scrollBrowseListTop() {}, slugify: value => value,
                 ...utility,

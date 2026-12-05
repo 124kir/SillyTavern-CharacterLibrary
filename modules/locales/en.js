@@ -14,6 +14,8 @@ export default {
     "ui.catalog-recovering": "Library needs to be checked again",
     "library.analysis.partial": "Some checks remain unconfirmed for {count} cards.",
     "library.analysis.unavailable": "The current library analysis is unavailable. Run the scan again.",
+    "smart.match.sourceConflict": "Conflicting source identifiers",
+    "smart.match.indexedFields": "Identical text in fields: {fields}",
     "smart.content.title": "Checking card content",
     "smart.content.progress": "Checking local cards: {done} / {total}",
     "smart.content.unavailable": "The catalog has not provided enough card text to compare.",

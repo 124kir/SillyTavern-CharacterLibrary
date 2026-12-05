@@ -46,11 +46,12 @@ export async function findImportCandidates(online, { fullContent = false } = {})
     const available = fields.some(key => normalized(online.fields?.[key]).length >= 60);
     const candidates = await CoreAPI.checkCharacterForDuplicatesAsync(online, { includeContentCandidates:fullContent && available });
     if (!fullContent) {
-        return candidates.map(candidate => candidate.exactSource || matchingContent(online.fields, candidate.char).length
+        return candidates.map(candidate => candidate.exactSource || candidate.sourceState === 'conflict' || candidate.indexedFields?.length || matchingContent(online.fields, candidate.char).length
             ? candidate : { ...candidate, unverified:true });
     }
 
-    const matches = candidates.filter(candidate => candidate.exactSource);
+    const evidence = candidate => candidate.exactSource || candidate.sourceState === 'conflict' || candidate.indexedFields?.length;
+    const matches = candidates.filter(evidence);
     if (!available) {
         if (!matches.length) CoreAPI.showToast(t('smart.content.unavailable'), 'warning', 8000);
         return matches;
@@ -58,7 +59,7 @@ export async function findImportCandidates(online, { fullContent = false } = {})
 
     const shortlist = [];
     for (const candidate of candidates) {
-        if (candidate.exactSource) continue;
+        if (evidence(candidate)) continue;
         if (candidate.char._slim) {
             if (shortlist.length < MAX_CONTENT_READS && candidate.char.avatar) shortlist.push(candidate);
         } else {

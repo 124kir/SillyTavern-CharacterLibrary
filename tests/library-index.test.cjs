@@ -432,6 +432,11 @@ test('fingerprints follow confirmed revisions and recover from partial failure, 
     assert.equal(snapshot.rows[1].state, 'unconfirmed');
     assert.equal(snapshot.rows[0].fileHash, createHash('sha256').update(original).digest('hex'));
     assert.equal(snapshot.rows[0].stamp, undefined);
+    const probe = 'post /library-import-candidates';
+    const query = { body: { revision, fields: { description: snapshot.rows[0].review.fields.description } } };
+    assert.equal((await request(probe, foreign, query)).statusCode, 409);
+    const matches = (await request(probe, p, query)).body.matches;
+    assert.deepEqual(matches, [{ avatar: 'a.png', revision: snapshot.rows[0].fileHash, fields: ['description'] }]);
     snapshot = (await fingerprints(p, revision)).body;
     assert.equal(snapshot.computed, 1);
     assert.equal(snapshot.reused, 1);

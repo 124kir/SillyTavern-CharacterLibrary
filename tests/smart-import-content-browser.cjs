@@ -23,7 +23,7 @@ const online = { provider:'botbooru', fields:{ name:'Same name, different conten
             return page.evaluate(async input => {
                 const { findImportCandidates } = await import('../modules/providers/smart-import-content.js');
                 const found = await findImportCandidates(input, { fullContent:true });
-                return found?.map(item => ({ avatar:item.char.avatar, reason:item.matchReason, exact:item.exactSource })) ?? null;
+                return found?.map(item => ({ avatar:item.char.avatar, reason:item.matchReason, exact:item.exactSource, indexed:item.indexedFields })) ?? null;
             }, card);
         }
         const found = await search(online);
@@ -48,6 +48,13 @@ const online = { provider:'botbooru', fields:{ name:'Same name, different conten
         await page.getByText(/Could not read 2 local cards/).waitFor();
         await page.unroute('**/characters/**', missing);
 
+        await page.evaluate(async () => {
+            const index = await import('../modules/library-fingerprints.js');
+            const context = await index.prepareLibraryAnalysis();
+            await index.loadLibraryFingerprints(context, 'review');
+        });
+        const warm = await search({ ...online, fields: { name: 'Renamed in catalog', description } });
+        assert.deepEqual(warm.map(item => [item.avatar, item.indexed]), [[match, ['description']]]);
         assert.deepEqual(await search({ ...online, fields:{ name:'unknown' } }), []);
         await page.getByText(/has not provided enough card text/).waitFor();
         assert.deepEqual(errors, []);

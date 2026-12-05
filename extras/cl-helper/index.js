@@ -5249,6 +5249,47 @@ async function libraryFingerprintRoute(req, res) {
     });
 }
 
+
+async function libraryImportCandidates(req, res) {
+    res.set('Cache-Control', 'private, no-store');
+    const directories = await getCharacterProfile(req);
+    if (!directories) return res.sendStatus(403);
+    const { revision, fields } = req.body ?? {};
+    if (typeof revision !== 'string' || !revisionSyntax.test(revision) || !record(fields)) return res.sendStatus(400);
+    const queries = Object.entries(fields);
+    if (!queries.length || queries.length > 10 || !queries.every(([field, hash]) =>
+        /^[a-z_]{1,32}$/.test(field) && typeof hash === 'string' && revisionSyntax.test(hash))) return res.sendStatus(400);
+    const state = libraryIndexes.get(directories.profile);
+    const snapshot = state?.fingerprints;
+    if (state?.recovering || state?.revision !== revision || snapshot?.revision !== revision) return res.sendStatus(409);
+
+    if (!snapshot.fieldPostings) {
+        const postings = new Map();
+        for (const row of snapshot.rows) {
+            if (row.state) continue;
+            for (const [field, hash] of Object.entries(row.review.fields ?? {})) {
+                const key = field + ':' + hash;
+                if (!postings.has(key)) postings.set(key, []);
+                postings.get(key).push(row);
+            }
+        }
+        snapshot.fieldPostings = postings;
+    }
+    const candidates = new Map();
+    for (const [field, hash] of queries) {
+        const rows = snapshot.fieldPostings.get(field + ':' + hash) ?? [];
+        // Common text templates are too broad to be useful on their own.
+        if (rows.length > 128) continue;
+        for (const { avatar, fileHash } of rows) {
+            if (!candidates.has(avatar)) candidates.set(avatar, { avatar, revision: fileHash, fields: [] });
+            candidates.get(avatar).fields.push(field);
+        }
+    }
+    const matches = [...candidates.values()].sort((a, b) => b.fields.length - a.fields.length ||
+        (a.avatar < b.avatar ? -1 : a.avatar > b.avatar ? 1 : 0));
+    return res.json({ scope: sha256(directories.profile), revision, matches: matches.slice(0, 32) });
+}
+
 async function libraryIndexStatus(req, res) {
     res.set('Cache-Control', 'private, no-store');
     const directories = await getCharacterProfile(req);
@@ -5557,6 +5598,7 @@ export async function init(router) {
     router.get('/library-index', libraryIndexRoute);
     router.get('/library-index-status', libraryIndexStatus);
     router.post('/library-fingerprints', libraryFingerprintRoute);
+    router.post('/library-import-candidates', libraryImportCandidates);
     router.post('/library-active-chats', libraryActiveChats);
     router.post('/library-storage-cas', (req, res) => writeLibraryStorage(req, res));
     router.post('/duplicate-review-cas', writeDuplicateReview);

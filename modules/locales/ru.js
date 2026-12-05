@@ -14,6 +14,8 @@ export default {
     "ui.catalog-recovering": "Каталог требует повторной сверки",
     "library.analysis.partial": "У {count} карточек есть неподтверждённые проверки.",
     "library.analysis.unavailable": "Текущий анализ библиотеки недоступен. Запустите проверку ещё раз.",
+    "smart.match.sourceConflict": "Идентификаторы источника противоречат друг другу",
+    "smart.match.indexedFields": "Точный текст совпал в полях: {fields}",
     "smart.content.title": "Проверка содержимого карточек",
     "smart.content.progress": "Проверено локальных карточек: {done} / {total}",
     "smart.content.unavailable": "Каталог не предоставил достаточно текста карточки для сравнения.",

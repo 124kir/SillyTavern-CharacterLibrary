@@ -1,3 +1,4 @@
+import { duplicateDigest, reviewFieldHashes } from '../extras/cl-helper/fingerprint-algorithms.js';
 import CoreAPI from './core-api.js';
 import { t } from './i18n.js';
 import { CL_HELPER_PLUGIN_BASE } from './providers/provider-utils.js';
@@ -39,4 +40,20 @@ export async function loadLibraryFingerprints(context, view, signal, onProgress 
 
 export function isLibraryAnalysisCurrent(context) {
     return !context || globalThis.isLibraryAnalysisCurrent?.(context) === true;
+}
+
+export async function lookupImportFieldMatches(fields) {
+    const context = globalThis.getLibraryAnalysisContext?.();
+    if (!context) return new Map();
+    try {
+        const hashes = await reviewFieldHashes(fields, duplicateDigest, 60);
+        if (!Object.keys(hashes).length) return new Map();
+        const response = await CoreAPI.apiRequest(CL_HELPER_PLUGIN_BASE + '/library-import-candidates', 'POST',
+            { revision: context.revision, fields: hashes }, { cache: 'no-store', signal: AbortSignal.timeout(2500) });
+        if (!response?.ok) return new Map();
+        const result = await response.json();
+        if (result.scope !== context.scope || result.revision !== context.revision || !isLibraryAnalysisCurrent(context) ||
+            !Array.isArray(result.matches)) return new Map();
+        return new Map(result.matches.map(match => [match.avatar, match.fields]));
+    } catch { return new Map(); }
 }

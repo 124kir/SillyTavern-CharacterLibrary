@@ -201,6 +201,7 @@ test('helper self-update rejects upstream and mismatched release bundles', async
     }
     writeFileSync(join(extension, 'manifest.json'), JSON.stringify({ version:pkg.characterLibraryVersion }));
     writeFileSync(join(helper, 'package.json'), JSON.stringify(pkg));
+    writeFileSync(join(helper, 'fingerprint-algorithms.js'), 'export {};');
     writeFileSync(join(helper, 'index.js'), Buffer.from([0]));
     const response = await request('post /self-update', { user:admin });
     assert.equal(response.code, 400);

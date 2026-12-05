@@ -86,6 +86,16 @@ function shingles(texts) {
     return Uint32Array.from([...keys].sort((a, b) => a - b).slice(0, 96));
 }
 
+export async function reviewFieldHashes(data, digest = duplicateDigest, minimumLength = 35) {
+    const entries = await Promise.all(definitionFields.flatMap(key => {
+        const value = data[key];
+        const text = Array.isArray(value) ? value.join('\n') : value;
+        return typeof text === 'string' && text.trim().length >= minimumLength && words(text.slice(0, 12_000)).length >= 5
+            ? [digest(canonicalJson(value)).then(hash => [key, hash])] : [];
+    }));
+    return Object.fromEntries(entries);
+}
+
 export async function summarizeReviewCard(item, {
     card, fileHash, cardHash, modified = 0, links = [], playlistIds = [], tags = [],
     includeSimilar = true, estimateTokens = () => 0, digest = duplicateDigest,
@@ -112,12 +122,7 @@ export async function summarizeReviewCard(item, {
     const textFields = [...values.slice(0, 7), ...values[7], ...values[8], note?.prompt].filter(value => typeof value === 'string' && present(value));
     const enough = textFields.some(text => words(text.slice(0, 12_000)).length >= 4 && text.trim().length >= 24)
         || !!data.character_book?.entries?.some?.(entry => typeof entry?.content === 'string' && entry.content.trim().length >= 24);
-    const fields = Object.fromEntries(await Promise.all(includeSimilar ? definitionFields.flatMap((key, i) => {
-        const value = values[i];
-        const text = Array.isArray(value) ? value.join('\n') : value;
-        return typeof text === 'string' && text.trim().length >= 35 && words(text.slice(0, 12_000)).length >= 5
-            ? [digest(canonicalJson(value)).then(hash => [key, hash])] : [];
-    }) : []));
+    const fields = includeSimilar ? await reviewFieldHashes(data, digest) : {};
     const sources = [...new Set(links.map(link => JSON.stringify([link.provider, link.id])))].sort();
     const author = normal(data.creator).replace(/[\s_-]/g, '');
     const version = typeof data.character_version === 'string' ? data.character_version.trim() : '';

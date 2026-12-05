@@ -1,4 +1,4 @@
-import { sourceKey } from './library-source-index.js';
+import { createLibrarySourceIndex, sourceKey } from './library-source-index.js';
 export { sourceKey };
 import { absent, fields, localFields, tokenGroups, tokenText } from '../../extras/cl-helper/fingerprint-algorithms.js';
 export { estimateCardTokens } from '../../extras/cl-helper/fingerprint-algorithms.js';
@@ -161,6 +161,8 @@ export async function localTokenCounts(local, online, signal) {
 
 export function candidateReason(candidate, online, local = candidate.char) {
     if (candidate.exactSource) return t('smart.match.exact');
+    if (candidate.sourceState === 'conflict') return t('smart.match.sourceConflict');
+    if (candidate.indexedFields?.length) return t('smart.match.indexedFields', { fields: candidate.indexedFields.map(fieldLabel).join(', ') });
     if (candidate.unverified) return t('smart.match.unverified');
     if (!local._slim) {
         const data = localFields(local);
@@ -199,7 +201,12 @@ function linkState(card, online, registry) {
     const namespace = card.data?.extensions || card.extensions;
     const links = providers.map(source => ({ source, link:source.getLinkInfo(card) }));
     const existing = links.find(entry => entry.link);
-    if (links.some(({ source, link }) => source === provider && sourceKey(source.id, link) === expected && expected)) {
+    if (expected && provider && links.some(({ source, link }) => source === provider && sourceKey(source.id, link) === expected)) {
+        const index = createLibrarySourceIndex(() => [provider]);
+        index.upsert(card);
+        if (index.probe(provider, online.link).state === 'conflict') {
+            return { status: 'conflict', label: t('smart.match.sourceConflict'), provider };
+        }
         return { status:'linked', label:t("ui.already-linked"), provider };
     }
     const unknown = [namespace, card.extensions].some(ext => ext && providers.some(source => {
@@ -437,8 +444,8 @@ export async function reviewSmartImport(online, candidates, options = {}) {
             renderTokens(tokenContent, totals);
         };
         const paintRows = () => renderFields(differences, rows || [], filter.checked, updateSelection);
-        const publishConfirmedLink = card => {
-            try { options.onLink?.(card, online.provider); }
+        const publishConfirmedLink = (card, revision) => {
+            try { options.onLink?.(card, online.provider, revision); }
             catch (error) { console.warn('[Smart Import] Saved link could not be displayed immediately.', error); }
         };
         filter.onchange = paintRows;
@@ -476,7 +483,7 @@ export async function reviewSmartImport(online, candidates, options = {}) {
                 if (seq !== generation || !dialog.open) return;
                 saved = snapshot;
                 const state = tokensAndFields(saved.card);
-                if (state.status === 'linked') publishConfirmedLink(saved.card);
+                if (state.status === 'linked') publishConfirmedLink(saved.card, saved.revision);
                 const counts = await localTokenCounts(saved.card, online, controller.signal).catch(() => null);
                 if (counts && seq === generation && dialog.open) {
                     saved.counts = counts;
@@ -521,7 +528,7 @@ export async function reviewSmartImport(online, candidates, options = {}) {
             status.textContent = t("ui.saving-source-link");
             try {
                 const result = await linkExistingCard(saved, online, registry);
-                publishConfirmedLink(result.card);
+                publishConfirmedLink(result.card, result.revision);
                 CoreAPI.showToast(result.choice === 'linked' ? t("ui.source-linked") : t("ui.already-linked"), 'success');
                 finish(result.choice);
             } catch (error) {
