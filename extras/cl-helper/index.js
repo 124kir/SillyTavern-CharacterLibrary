@@ -4466,6 +4466,117 @@ async function recoverLockedDefinition(page, token, detail, report = () => {}, c
 }
 
 
+
+const IMPORT_JOURNAL = '_cl_import_journal.json';
+const IMPORT_JOURNAL_BACKUP = '_cl_import_journal_recovery.json';
+const IMPORT_JOURNAL_LIMIT = 256_000;
+const IMPORT_JOURNAL_CAPACITY = 200;
+const IMPORT_HISTORY_AGE = 30 * 24 * 60 * 60 * 1000;
+const importPhases = new Set([
+    'waiting', 'fetching', 'checking', 'reviewing', 'preparing', 'writing', 'written', 'linked',
+    'media', 'partial', 'media-completed', 'completed', 'skipped', 'cancelled', 'failed', 'updated',
+]);
+const importFinished = new Set(['completed', 'media-completed', 'skipped', 'cancelled', 'updated', 'linked']);
+const importUuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+
+function validImportJob(job) {
+    if (!record(job) || Object.keys(job).some(key => !['id','source','provider','phase','attempt','avatar','revision','updated'].includes(key))) return false;
+    const { id, source, provider, phase, attempt, avatar, revision, updated } = job;
+    const validSource = typeof source === 'string' && (
+        provider === 'botbooru' && /^\d{1,20}$/.test(source)
+        || provider === 'spicychat' && /^[a-z0-9_-]{4,128}$/i.test(source)
+        || provider === 'chartavern' && /^[\p{L}\p{N}_~-][\p{L}\p{N}._~-]{0,199}\/[\p{L}\p{N}_~-][\p{L}\p{N}._~-]{0,199}$/u.test(source)
+    );
+    return validSource && typeof id === 'string' && importUuid.test(id) && importPhases.has(phase)
+        && (attempt === null || typeof attempt === 'string' && importUuid.test(attempt))
+        && (avatar === null || typeof avatar === 'string' && reviewAvatarSyntax.test(avatar))
+        && (revision === null || typeof revision === 'string' && revisionSyntax.test(revision))
+        && Number.isSafeInteger(updated) && updated > 0;
+}
+
+function readImportJournalCopy(dir, name) {
+    const target = join(dir, name);
+    let info;
+    try { info = lstatSync(target); } catch (error) {
+        if (error.code === 'ENOENT') return null;
+        throw error;
+    }
+    if (!info.isFile() || info.nlink !== 1 || info.size > IMPORT_JOURNAL_LIMIT) throw new Error('Invalid import journal file');
+    const raw = readFileSync(target, 'utf8');
+    try {
+        const { data, hash } = JSON.parse(raw);
+        if (typeof data !== 'string' || sha256(data) !== hash) return { invalid:true };
+        const value = JSON.parse(data);
+        if (!Array.isArray(value.jobs) || value.version !== 1 || !value.jobs.every(validImportJob)) return { invalid:true };
+        return { raw, value, hash };
+    } catch { return { invalid:true }; }
+}
+
+async function importJournalRoute(req, res) {
+    const { root, files } = req.user?.directories || {};
+    if (!root || !files) return res.sendStatus(403);
+    try {
+        const [profile, dir] = await Promise.all([realpath(root), realpath(files)]);
+        if (!lstatSync(root).isDirectory() || !lstatSync(files).isDirectory()
+            || !_pathEq(dir, join(profile, 'user', 'files'))) return res.sendStatus(403);
+        const scope = sha256(profile);
+        const writing = req.method === 'POST';
+        if (writing && req.body?.scope !== scope) return res.sendStatus(409);
+
+        const primary = readImportJournalCopy(dir, IMPORT_JOURNAL);
+        const backup = primary?.value ? null : readImportJournalCopy(dir, IMPORT_JOURNAL_BACKUP);
+        const current = primary?.value ? primary : backup?.value ? backup : null;
+        if (!current && (primary || backup)) return res.status(422).json({ error:'Import journal copies are damaged' });
+        const version = current?.hash ?? null;
+        const jobs = (current?.value.jobs ?? []).filter(job =>
+            !importFinished.has(job.phase) || job.updated >= Date.now() - IMPORT_HISTORY_AGE);
+        res.set('Cache-Control', 'no-store');
+        if (!writing) return res.json({ scope, version, jobs, recovered:!!backup?.value });
+
+        const next = req.body?.jobs;
+        if (req.body.version !== version) return res.sendStatus(409);
+        if (!Array.isArray(next) || next.length > IMPORT_JOURNAL_CAPACITY || !next.every(validImportJob)
+            || new Set(next.map(job => job.id)).size !== next.length
+            || new Set(next.map(job => job.provider + ':' + job.source)).size !== next.length) return res.sendStatus(400);
+        const data = JSON.stringify({ version:1, jobs:next });
+        const hash = sha256(data);
+        const raw = JSON.stringify({ data, hash });
+        if (Buffer.byteLength(raw) > IMPORT_JOURNAL_LIMIT) return res.sendStatus(413);
+        // Keep at least one checked copy throughout replacement. An acknowledged
+        // checkpoint has reached both files before the browser can start a write.
+        if (backup?.value) replaceProfileFile(dir, IMPORT_JOURNAL, backup.raw);
+        replaceProfileFile(dir, IMPORT_JOURNAL_BACKUP, raw);
+        replaceProfileFile(dir, IMPORT_JOURNAL, raw);
+        return res.json({ scope, version:hash, jobs:next });
+    } catch {
+        return res.status(503).json({ error:'Import journal unavailable' });
+    }
+}
+
+async function importProofRoute(req, res) {
+    const { scope, avatar, operation } = req.body || {};
+    if (typeof avatar !== 'string' || !reviewAvatarSyntax.test(avatar)
+        || typeof operation !== 'string' || !importUuid.test(operation)) return res.sendStatus(400);
+    const directories = await getCharacterProfile(req);
+    if (!directories || sha256(directories.profile) !== scope) return res.sendStatus(409);
+    try {
+        const proof = await withLibraryResource(directories.profile, async () => {
+            const codec = await getCardPngCodec();
+            const file = join(directories.dir, avatar);
+            const bytes = await readProfileFile(file, await lstat(file, { bigint:true }), CARD_LIMIT);
+            const { card } = cardPngData(bytes, codec);
+            return {
+                matches: card.data.extensions?.character_library_import_id === operation,
+                revision:sha256(bytes),
+            };
+        });
+        res.set('Cache-Control', 'no-store');
+        return res.json(proof);
+    } catch {
+        return res.sendStatus(503);
+    }
+}
+
 const LIBRARY_STORAGE_KEYS = new Map([
     ['_cl_smart_collections.json', 'collections'],
     ['_cl_saved_for_later.json', 'bookmarks'],
@@ -5635,6 +5746,9 @@ export async function init(router) {
     router.post('/library-fingerprints', libraryFingerprintRoute);
     router.post('/library-import-candidates', libraryImportCandidates);
     router.post('/library-active-chats', libraryActiveChats);
+    router.get('/library-import-journal', importJournalRoute);
+    router.post('/library-import-journal', importJournalRoute);
+    router.post('/library-import-proof', importProofRoute);
     router.post('/library-storage-cas', (req, res) => writeLibraryStorage(req, res));
     router.post('/duplicate-review-cas', writeDuplicateReview);
     router.post('/character-link', characterLinkRoute);

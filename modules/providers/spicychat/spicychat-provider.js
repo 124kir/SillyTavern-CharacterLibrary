@@ -738,7 +738,7 @@ class SpicyChatProvider extends ProviderBase {
                 characterName: detail.name,
                 providerCharId: detail.id,
                 fullPath: detail.id,
-                avatarUrl: detail.avatar, publicFields:spicyPublicCardFields(raw, detail), api: this.api, beforeWrite: options.beforeWrite, onWriteStart: options.onWriteStart, writeTimeout: options.writeTimeout,
+                avatarUrl: detail.avatar, publicFields:spicyPublicCardFields(raw, detail), api: this.api, beforeWrite: options.beforeWrite, onWriteStart: options.onWriteStart, onCardWritten: options.onCardWritten, operationId: options.operationId, writeTimeout: options.writeTimeout,
             });
         } catch (error) {
             console.error('[SpicyChat] Import error:', error);

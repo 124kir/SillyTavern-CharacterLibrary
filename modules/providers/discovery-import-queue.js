@@ -19,10 +19,10 @@ export class DiscoveryImportQueue {
         this.wait = wait;
     }
 
-    add(item) {
+    add(item, saved = {}) {
         const key = keyOf(item);
         if (this.jobs.length >= MAX_JOBS || this.jobs.some(job => job.key === key)) return false;
-        this.jobs.push({ ...createLibraryJob({ id:key, owner:this.owner(), type:'discovery-import' }), key, item, message:'' });
+        this.jobs.push({ ...createLibraryJob({ id:key, owner:this.owner(), type:'discovery-import', ...saved }), key, item, message:'' });
         this.onChange();
         return true;
     }

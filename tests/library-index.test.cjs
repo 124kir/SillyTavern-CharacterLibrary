@@ -65,7 +65,7 @@ before(async () => {
     await init(router);
 });
 
-async function request(route, directories, { params = {}, query = {}, body, headers = {} } = {}) {
+async function request(route, directories, { params = {}, query = {}, body, headers = {}, method } = {}) {
     const result = {
         statusCode: 200, headers: {},
         status(code) { this.statusCode = code; return this; },
@@ -75,7 +75,7 @@ async function request(route, directories, { params = {}, query = {}, body, head
         sendStatus(code) { return this.status(code).send(); },
         json(body) { return this.send(body); },
     };
-    await routes.get(route)({ user: directories && { directories }, params, query, body, headers }, result);
+    await routes.get(route)({ user: directories && { directories }, params, query, body, headers, method }, result);
     return result;
 }
 
@@ -501,4 +501,47 @@ test('fingerprints follow confirmed revisions and recover from partial failure, 
         assert.equal(snapshot.computed, 2);
         assert.ok(snapshot.persistent);
     }
+});
+
+test('journal checkpoints survive a new reader, recover a damaged copy, and isolate profile state', async () => {
+    const first = profile('import-first');
+    const second = profile('import-second');
+    for (const directories of [first, second]) {
+        directories.files = join(directories.root, 'user', 'files');
+        fs.mkdirSync(directories.files);
+    }
+    const get = directories => request('get /library-import-journal', directories, { method:'GET' });
+    const post = (directories, body) => request('post /library-import-journal', directories, { method:'POST', body });
+    const firstState = (await get(first)).body;
+    const secondState = (await get(second)).body;
+    assert.notEqual(firstState.scope, secondState.scope);
+    const id = '0853a233-9670-4402-934b-497b38c040a2';
+    const job = { id, provider:'chartavern', source:'synthetic/example', phase:'waiting',
+        attempt:null, avatar:null, revision:null, updated:Date.now() };
+    assert.equal((await post(first, { ...firstState, jobs:[{ ...job, url:'https://synthetic.invalid/?token=test' }] })).statusCode, 400);
+    assert.equal((await post(first, { ...firstState, jobs:[job] })).statusCode, 200);
+    assert.equal((await post(first, { ...firstState, jobs:[] })).statusCode, 409);
+    assert.equal((await post(second, { ...firstState, jobs:[job] })).statusCode, 409);
+    assert.deepEqual((await get(second)).body.jobs, []);
+    const currentJob = (await get(first)).body;
+    const working = { ...job, attempt:'8f51f03c-ae73-468c-95c3-96ef70082ee2', phase:'writing' };
+    assert.equal((await post(first, { ...currentJob, jobs:[working] })).statusCode, 200);
+    const journal = join(first.files, '_cl_import_journal.json');
+    fs.writeFileSync(journal, '{simulated corruption');
+    const recovered = (await get(first)).body;
+    assert.equal(recovered.recovered, true);
+    assert.deepEqual(recovered.jobs, [working]);
+    assert.equal((await post(first, { ...recovered, jobs:[{ ...working, phase:'written', avatar:'Proof.png' }] })).statusCode, 200);
+    assert.equal((await get(first)).body.recovered, false);
+    const cardPath = join(first.characters, 'Proof.png');
+    save(first, 'Proof.png', card('Proof', { extensions:{ character_library_import_id:id } }));
+    const proof = () => request('post /library-import-proof', first, { body:{ scope:firstState.scope, operation:id, avatar:'Proof.png' } });
+    assert.deepEqual((await proof()).body, { matches:true, revision:createHash('sha256').update(fs.readFileSync(cardPath)).digest('hex') });
+    blockedOpen = { suffix:'Proof.png', code:'EIO' };
+    assert.equal((await proof()).statusCode, 503);
+    fs.writeFileSync(join(first.files, '_cl_import_journal_recovery.json'), '{simulated corruption');
+    fs.writeFileSync(journal, '{simulated corruption');
+    assert.equal((await get(first)).statusCode, 422);
+    assert.equal((await post(first, { ...recovered, jobs:[] })).statusCode, 422);
+    assert.equal(fs.readFileSync(journal, 'utf8'), '{simulated corruption');
 });

@@ -158,7 +158,9 @@ async function desktop(browser, ctPng) {
     await uncertain.or(page.locator('#preImportDuplicateModal.visible')).first().waitFor(timeout);
     if (await page.locator('#preImportDuplicateModal.visible').isVisible()) await page.locator('#preImportAnyway').click();
     await uncertain.getByText('Write could not be confirmed',{exact:false}).waitFor(timeout);
-    assert.equal(await uncertain.getByRole('button').count(),0);
+    assert.equal(await uncertain.getByRole('button',{name:'Requeue'}).count(),0);
+    await uncertain.getByRole('button',{name:'Check saved card'}).click();
+    await uncertain.getByText('The saved card and its source could not be confirmed.',{exact:false}).waitFor(timeout);
     assert.equal(uncertainWrites,1);
     await page.locator('#discoveryImportQueue summary').scrollIntoViewIfNeeded();
     await page.screenshot({path:path.join(here,'75-import-queue.png'),animations:'disabled'});

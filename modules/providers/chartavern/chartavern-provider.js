@@ -659,7 +659,7 @@ class ChartavernProvider extends ProviderBase {
                 providerCharId: cardData?.id || hitData?.id || null,
                 fullPath: path,
                 avatarUrl: getAvatarUrl(path),
-                api, publicFields, beforeWrite: options.beforeWrite, onWriteStart: options.onWriteStart, writeTimeout: options.writeTimeout,
+                api, publicFields, beforeWrite: options.beforeWrite, onWriteStart: options.onWriteStart, onCardWritten: options.onCardWritten, operationId: options.operationId, writeTimeout: options.writeTimeout,
             });
         } catch (error) {
             console.error(`[ChartavernProvider] importCharacter failed for ${path}:`, error);

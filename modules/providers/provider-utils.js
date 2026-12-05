@@ -780,7 +780,7 @@ export async function importFromPng({
     providerCharId = null,
     fullPath = null,
     avatarUrl = null,
-    api, beforeWrite, onWriteStart, writeTimeout, publicFields
+    api, beforeWrite, onWriteStart, onCardWritten, operationId, writeTimeout, publicFields
 }) {
     if (characterCard?.data?.name && characterCard.data.name.length > 128) {
         characterCard.data.name = characterCard.data.name.substring(0, 128).trimEnd();
@@ -789,6 +789,11 @@ export async function importFromPng({
     // Import Rules ruleset fires here so every provider path gets it (browse, URL paste, CD)
     if (Array.isArray(characterCard?.data?.tags)) {
         characterCard.data.tags = CoreAPI.applyTagAliases(characterCard.data.tags);
+    }
+
+    if (operationId) {
+        characterCard.data.extensions ??= {};
+        characterCard.data.extensions.character_library_import_id = operationId;
     }
 
     const safeName = fileName.replace(/[^a-zA-Z0-9_.-]/g, '_');
@@ -813,7 +818,7 @@ export async function importFromPng({
 
     if (beforeWrite) await beforeWrite(characterCard.data, { publicFields, avatarUrl });
     const csrfToken = api.getCSRFToken?.();
-    onWriteStart?.();
+    await onWriteStart?.();
     const importResponse = await fetch('/api/characters/import', {
         method: 'POST',
         headers: { 'X-CSRF-Token': csrfToken },
@@ -829,6 +834,7 @@ export async function importFromPng({
     try { result = JSON.parse(responseText); }
     catch { throw new Error(`Invalid JSON response: ${responseText}`); }
     if (result.error) throw new Error('Import failed: Server returned error');
+    if (result.file_name) await onCardWritten?.(ensurePngExt(result.file_name));
 
     // ST's V2 import path runs data.name through sanitize-filename, replacing
     // path-illegal chars like '|' (creators use them as separators) with '_'.

@@ -3,6 +3,7 @@ import { bindText, t } from '../i18n.js';
 import { createDiscoveryAdapters, discoveryAvatar } from './discovery-adapters.js';
 import { DiscoverySearch, DISCOVERY_LIMIT, withDiscoveryDeadline } from './discovery-search.js';
 import { DiscoveryImportQueue } from './discovery-import-queue.js';
+import { createImportJournal, importJobState } from './import-journal.js';
 import { FinderView } from './finder-view.js';
 import { loadBookmarks, toggleBookmark, getCachedBookmarks } from '../saved-for-later.js';
 import { generateSideBySideDiff } from '../card-updates.js';
@@ -57,8 +58,9 @@ export class DiscoveryView {
         this.sources = createDiscoveryAdapters(providers, api);
         this.byId = new Map(this.sources.map(source => [source.id, source]));
         this.search = new DiscoverySearch(this.sources, { onChange: () => this.paintResults() });
+        this.journal = createImportJournal(api);
         this.queue = new DiscoveryImportQueue({
-            owner: () => window.getLibraryAnalysisContext?.()?.scope ?? null,
+            owner: () => window.getLibraryAnalysisContext?.()?.scope ?? this.importScope ?? null,
             run: (item, onWriteStart, context) => this.import(item, onWriteStart, context),
             onChange: () => { this.paintQueue(); this.paintResults(); this.refreshPreviewImport(); },
         });
@@ -98,6 +100,7 @@ export class DiscoveryView {
         this.indexLibrary();
         this.updateLanguage();
         void this.readBookmarks();
+        void this.restoreImports();
     }
 
     deactivate() {
@@ -410,10 +413,137 @@ export class DiscoveryView {
         return card;
     }
 
-    addToQueue(item) {
-        const added = this.queue.add(item);
-        if (!added) this.api.showToast(t("ui.the-queue-is-full-or-already-contains"), 'warning');
-        return added;
+    async cancelImports() {
+        const queued = this.queue.jobs.filter(job => job.state === 'queued');
+        this.queue.cancelRemaining();
+        try {
+            for (const job of queued) await this.journal.cancelWaiting(job.owner, job.id);
+        } catch {
+            this.queueError = t('discovery.journal.unavailable');
+            this.paintQueue();
+        }
+    }
+
+    async restoreImports() {
+        try {
+            const state = await this.journal.read();
+            if (!this.active) return;
+            this.importScope = state.scope;
+            this.queue.jobs = this.queue.jobs.filter(job => job.owner === state.scope);
+            for (const entry of [...state.jobs].reverse().sort((a,b) => Number(a.phase === 'completed') - Number(b.phase === 'completed'))) {
+                const source = this.byId.get(entry.provider);
+                if (!source || ['media-completed','skipped','updated','linked','cancelled'].includes(entry.phase)) continue;
+                this.queue.add({ provider:entry.provider, id:entry.source, name:entry.source, raw:{} },
+                    { id:entry.id, owner:state.scope, state:importJobState(entry.phase) });
+            }
+            this.queueError = state.recovered ? t('discovery.journal.recovered') : '';
+        } catch {
+            this.queueError = t('discovery.journal.unavailable');
+        }
+        this.paintQueue();
+        this.paintResults();
+    }
+
+    async addToQueue(item) {
+        try {
+            if (this.queue.jobs.length >= 50) throw new Error('Queue full');
+            const state = await this.journal.read(this.importScope);
+            this.importScope = state.scope;
+            const entry = await this.journal.enqueue(state.scope, item);
+            if (!this.queue.add(item, { id:entry.id, owner:state.scope,
+                state:entry.phase === 'waiting' || entry.phase === 'cancelled' ? 'queued' : importJobState(entry.phase) })) {
+                this.api.showToast(t('ui.the-queue-is-full-or-already-contains'), 'warning');
+            }
+        } catch {
+            this.api.showToast(t('discovery.journal.unavailable'), 'warning');
+        }
+    }
+
+    sourceProbe(item) {
+        const link = item.provider === 'chartavern' ? { fullPath:item.id } : { id:item.id };
+        return globalThis.ProviderRegistry?.probeLibrarySource?.(item.provider, link);
+    }
+
+    async verifyImport(item, entry, owner) {
+        const source = this.sourceProbe(item);
+        if (!source || source.conflicts.length || source.matches.length !== 1) return null;
+        const avatar = source.matches[0].avatar;
+        if (entry.avatar && avatar !== entry.avatar) return null;
+        const response = await this.api.apiRequest('/plugins/cl-helper/library-import-proof', 'POST',
+            { scope:owner, operation:entry.id, avatar });
+        if (!response?.ok) return null;
+        const proof = await response.json();
+        if (!proof.matches) return null;
+        return { avatar, revision:proof.revision };
+    }
+
+    async reconcileImport(job) {
+        if (job.busy) return;
+        job.busy = true;
+        this.paintQueue();
+        try {
+            const { jobs } = await this.journal.read(job.owner);
+            const entry = jobs.find(row => row.id === job.id);
+            if (!entry || !['writing','written','completed','media','partial'].includes(entry.phase)) {
+                throw new Error('This write cannot be reconciled automatically');
+            }
+            await this.api.refreshCharacters(true);
+            const proof = await this.verifyImport(job.item, entry, job.owner);
+            if (!proof) throw new Error('Could not confirm the saved card');
+            if (['writing','written'].includes(entry.phase)) {
+                await this.journal.reconcile(job.owner, job.id, entry.attempt, entry.phase, proof.revision, proof.avatar);
+            }
+            job.state = ['media','partial'].includes(entry.phase) ? 'partial' : 'imported';
+            job.message = '';
+        } catch {
+            job.message = t('discovery.journal.unconfirmed');
+        } finally {
+            job.busy = false;
+            this.paintQueue();
+        }
+    }
+
+    async downloadImportMedia(job) {
+        if (job.busy) return;
+        job.busy = true;
+        this.paintQueue();
+        try {
+            const locks = globalThis.navigator?.locks;
+            if (!locks) throw new Error('Media lock unavailable');
+            await locks.request('character-library:import-media:' + job.owner, { ifAvailable:true }, async lock => {
+                if (!lock) throw new Error('Media download already running');
+                const { jobs } = await this.journal.read(job.owner);
+                const entry = jobs.find(row => row.id === job.id);
+                if (!entry || !['completed','media','partial'].includes(entry.phase)) throw new Error('Import media unavailable');
+                await this.api.refreshCharacters(true);
+                const proof = await this.verifyImport(job.item, entry, job.owner);
+                if (!proof || proof.revision !== entry.revision) throw new Error('Saved card changed');
+                const char = this.api.getAllCharacters().find(candidate => candidate.avatar === proof.avatar);
+                if (!char) throw new Error('Confirmed card unavailable');
+                if (entry.phase === 'completed' && job.mediaDone) return;
+                await this.journal.media(job.owner, job.id, entry.attempt, 'media');
+                const controller = new AbortController();
+                job.mediaController = controller;
+                job.state = 'partial';
+                job.message = t('discovery.journal.media-running');
+                this.paintQueue();
+                const result = await this.api.downloadCharacterMedia(char, this.api.getGalleryFolderName(char), {
+                    phases:['embedded','providerGallery','extGallery'], lorebookUrls:[],
+                    signal:controller.signal,
+                });
+                const done = result && !result.aborted && !result.incomplete && !result.totals?.errors;
+                await this.journal.media(job.owner, job.id, entry.attempt, done ? 'media-completed' : 'partial');
+                job.state = done ? 'imported' : 'partial';
+                job.mediaDone = !!done;
+                job.message = done ? t('discovery.journal.media-done') : t('discovery.journal.media-partial');
+            });
+        } catch {
+            job.message = t('discovery.journal.media-partial');
+        } finally {
+            job.mediaController = null;
+            job.busy = false;
+            this.paintQueue();
+        }
     }
 
     selectComparison(item) {
@@ -592,7 +722,7 @@ export class DiscoveryView {
         this.queueEl.querySelector('[data-queue-actions]').replaceChildren(
             button(queue.paused ? t('discovery.queue.resume') : t('discovery.queue.start'), () => queue.start(), (!queue.paused && queue.running) || !remaining, 'queue-start'),
             button(t('discovery.queue.pause'), () => queue.pause(), !queue.running || queue.paused),
-            button(t('discovery.queue.cancel'), () => queue.cancelRemaining(), !remaining && !queue.running),
+            button(t('discovery.queue.cancel'), () => this.cancelImports(), !remaining && !queue.running),
             button(t('discovery.queue.clear'), () => queue.clearFinished(), !queue.jobs.some(job => ['failed','imported','linked','updated','skipped','cancelled'].includes(job.state))),
         );
         const list = this.queueEl.querySelector('[data-queue-jobs]');
@@ -602,6 +732,16 @@ export class DiscoveryView {
             line.append(el('strong', job.item.name), el('span', this.byId.get(job.item.provider).name + ' · ' +
                 t('discovery.job.' + job.state)));
             if (job.message) line.append(el('span', job.message));
+            if (job.state === 'uncertain') {
+                line.append(button(t('discovery.journal.verify'), () => this.reconcileImport(job), job.busy, job.key + '-verify'));
+            }
+            if ((job.state === 'imported' || job.state === 'partial') && !job.mediaDone) {
+                line.append(button(t(job.state === 'partial' ? 'discovery.journal.media-resume' : 'discovery.journal.media-start'),
+                    () => this.downloadImportMedia(job), job.busy, job.key + '-media'));
+            }
+            if (job.mediaController) {
+                line.append(button(t('discovery.queue.cancel'), () => job.mediaController?.abort(), false, job.key + '-media-cancel'));
+            }
             if (job.state === 'failed') {
                 const wait = (job.retryAt || 0) > Date.now();
                 line.append(button(wait ? (clLocaleText("ui.retry-after-eb02d4f5") + " ") + new Date(job.retryAt).toLocaleTimeString() : t('discovery.queue.retry'), () => queue.retry(job), wait, job.key + '-retry'));
@@ -609,7 +749,7 @@ export class DiscoveryView {
             return line;
         }));
         this.queueEl.querySelector('[data-queue-status]').textContent = queue.running
-            ? (queue.paused ? t('discovery.queue.paused') : t('discovery.queue.running')) : '';
+            ? (queue.paused ? t('discovery.queue.paused') : t('discovery.queue.running')) : this.queueError || '';
         if (focused && !this.panel.contains(document.activeElement)) this.restoreFocus(focused);
         this.scheduleWake();
     }
@@ -622,58 +762,107 @@ export class DiscoveryView {
             Math.min(2147483647, Math.min(...times) - now + 20));
     }
 
-    async import(item, onWriteStart, { signal } = {}) {
-        this.indexLibrary();
-        if (this.isOwned(item)) return { state:'skipped', message:clLocaleText("ui.already-in-your-library-1fcd2dcf") };
-        const source = this.byId.get(item.provider);
+    async import(item, onWriteStart, { signal, job } = {}) {
+        const owner = job.owner;
+        const initial = await this.journal.begin(owner, job.id);
+        let phase = initial.phase;
+        let avatar;
         let decision;
+        const checkpoint = async (next, evidence) => {
+            await this.journal.checkpoint(owner, job.id, initial.attempt, next, evidence);
+            phase = next;
+            job.progress.phase = next;
+            this.paintQueue();
+        };
+        const finish = async (state, message) => {
+            await checkpoint(state);
+            return { state, message };
+        };
+        const already = () => this.isOwned(item);
+        const ensureSourceAvailable = () => {
+            const probe = this.sourceProbe(item);
+            if (probe && (probe.conflicts.length || probe.state === 'unknown')) throw new Error(t('discovery.journal.source-conflict'));
+        };
+
+        // A cancelled or unconfirmed write is never reissued by a download retry.
         const controller = new AbortController();
-        // Bound remote downloads. Once the upload starts, let ST finish and verify
-        // the write instead of treating cancellation as rollback.
         const timer = setTimeout(() => controller.abort(new DOMException('Download timed out', 'TimeoutError')), 90000);
         const downloadSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
-        let result;
         try {
-            result = await source.provider.importCharacter(item.id, item.raw, {
-                discovery: true, signal: downloadSignal,
+            await this.api.refreshCharacters(true);
+            downloadSignal.throwIfAborted();
+            this.indexLibrary();
+            ensureSourceAvailable();
+            if (already()) return await finish('skipped', t("ui.already-in-your-library-1fcd2dcf"));
+            const source = this.byId.get(item.provider);
+            const result = await source.provider.importCharacter(item.id, item.raw, {
+                discovery:true, signal:downloadSignal, operationId:job.id,
                 beforeWrite: async (data, prepared = {}) => {
                     clearTimeout(timer);
                     downloadSignal.throwIfAborted();
+                    await checkpoint('checking');
                     this.indexLibrary();
-                    if (this.isOwned(item)) decision = { state:'skipped', message:clLocaleText("ui.already-linked-664a1012") };
-                    if (!decision) {
-                        const metadata = data.extensions?.[item.provider];
-                        const online = this.smartCard(item, prepared.publicFields, prepared.avatarUrl, metadata, item.provider === 'chartavern' && !!prepared.publicFields);
-                        const { findImportCandidates } = await import('./smart-import-content.js');
-                        const found = await findImportCandidates(online);
-                        if (!found) decision = { state:'skipped', message:t('ui.duplicate-review-cancelled-6d4aed29') };
-                        if (found?.length) {
-                            const { choice } = await this.api.showPreImportDuplicateWarning(online, found);
-                            if (choice === 'linked') decision = { state:'linked', message:clLocaleText("ui.source-linked-to-the-selected-local-5bcbf4b7") };
-                            else if (choice === 'updated') decision = { state:'updated', message:clLocaleText("ui.selected-local-fields-updated-f00a6fed") };
-                            else if (choice !== 'import') decision = { state:'skipped', message:choice === 'already-linked'
-                                ? clLocaleText("ui.already-linked-664a1012") : t("ui.duplicate-review-cancelled-6d4aed29") };
-                        }
+                    ensureSourceAvailable();
+                    if (already()) {
+                        decision = { state:'skipped', message:t("ui.already-linked-664a1012") };
+                        throw new Error(decision.message);
+                    }
+                    const metadata = data.extensions?.[item.provider];
+                    const online = this.smartCard(item, prepared.publicFields, prepared.avatarUrl, metadata,
+                        item.provider === 'chartavern' && !!prepared.publicFields);
+                    const { findImportCandidates } = await import('./smart-import-content.js');
+                    const found = await findImportCandidates(online);
+                    if (!found) decision = { state:'skipped', message:t('ui.duplicate-review-cancelled-6d4aed29') };
+                    if (found?.length) {
+                        downloadSignal.throwIfAborted();
+                        await checkpoint('reviewing');
+                        const { choice } = await this.api.showPreImportDuplicateWarning(online, found);
+                        if (choice === 'linked') decision = { state:'linked', message:t("ui.source-linked-to-the-selected-local-5bcbf4b7") };
+                        else if (choice === 'updated') decision = { state:'updated', message:t("ui.selected-local-fields-updated-f00a6fed") };
+                        else if (choice !== 'import') decision = { state:'skipped', message:choice === 'already-linked'
+                            ? t("ui.already-linked-664a1012") : t("ui.duplicate-review-cancelled-6d4aed29") };
                     }
                     if (decision) throw new Error(decision.message);
+                    downloadSignal.throwIfAborted();
+                    await checkpoint('preparing');
+                    await this.api.refreshCharacters(true);
                     this.indexLibrary();
-                    if (this.isOwned(item)) {
-                        decision = { state:'skipped', message:clLocaleText("ui.already-linked-664a1012") };
+                    ensureSourceAvailable();
+                    if (already()) {
+                        decision = { state:'skipped', message:t("ui.already-linked-664a1012") };
                         throw new Error(decision.message);
                     }
                 },
-                onWriteStart, writeTimeout: 30000,
+                onWriteStart: async () => {
+                    onWriteStart();
+                    await checkpoint('writing');
+                },
+                onCardWritten: async fileName => {
+                    avatar = fileName;
+                    await checkpoint('written', { avatar });
+                },
+                writeTimeout:30000,
             });
+            if (decision) return await finish(decision.state, decision.message);
+            if (!result?.success) {
+                if (phase === 'writing' || phase === 'written' || phase === 'reviewing') {
+                    return { state:'uncertain', message:t('discovery.journal.unconfirmed') };
+                }
+                await checkpoint(downloadSignal.aborted && signal?.aborted ? 'cancelled' : 'failed');
+                return { state:'failed', message:describeError(result?.error, result?.status),
+                    status:result?.status, retryAfter:result?.retryAfter };
+            }
+            await this.api.fetchAndAddCharacter(result.fileName, { signal:AbortSignal.timeout(15000) });
+            this.invalidateBrowseLookup();
+            this.indexLibrary();
+            const proof = await this.verifyImport(item, { id:job.id, avatar }, owner);
+            if (!proof) return { state:'uncertain', message:t('discovery.journal.unconfirmed') };
+            await checkpoint('completed', proof);
+            return { state:'imported' };
+        } catch (error) {
+            if (['writing','written','reviewing'].includes(phase)) return { state:'uncertain', message:t('discovery.journal.unconfirmed') };
+            await checkpoint(signal?.aborted ? 'cancelled' : 'failed');
+            return { state:signal?.aborted ? 'cancelled' : 'failed', message:error.message };
         } finally { clearTimeout(timer); }
-        if (decision) return decision;
-        if (!result?.success) return {
-            state:'failed', message:describeError(result?.error, result?.status),
-            status:result?.status, retryAfter:result?.retryAfter,
-        };
-        const added = await this.api.fetchAndAddCharacter(result.fileName, { signal: AbortSignal.timeout(15000) });
-        this.invalidateBrowseLookup();
-        this.indexLibrary();
-        if (!added || !this.isOwned(item)) return { state:'uncertain', message:clLocaleText("ui.check-the-library-before-importing-this-3de14506") };
-        return { state:'imported' };
     }
 }
