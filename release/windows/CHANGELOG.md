@@ -2,6 +2,9 @@
 
 | Version | English | Русский |
 | --- | --- | --- |
+| 7.11.5 | Index metadata in large PNG cards. Includes cl-helper 1.12.13. | Large PNG catalog support. |
+| 7.11.4 | Add profile-scoped catalog status counts. Includes cl-helper 1.12.12. | Profile-scoped catalog status counts. |
+| 7.11.3 | Load the gallery independently of chat activity. Includes cl-helper 1.12.11. | Галерея открывается независимо от дат чатов. В комплекте cl-helper 1.12.11. |
 | 7.11.2 | Performance and reliability candidate. Includes cl-helper 1.12.10. | Кандидат с исправлениями производительности и надёжности. В комплекте cl-helper 1.12.10. |
 | 7.11.1 | Compact profile catalog, incremental PNG reconciliation and bounded thumbnail generation. Includes cl-helper 1.12.9. | Компактный профильный каталог, инкрементальная сверка PNG и ограниченная генерация миниатюр. В комплекте cl-helper 1.12.9. |
 | 7.11.0 | Duplicate review, responsive dialogs, keyboard navigation and comparison polish. | Проверка дубликатов, адаптивность диалогов, клавиатурная навигация и сравнение карточек. |

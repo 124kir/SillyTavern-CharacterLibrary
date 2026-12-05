@@ -129,7 +129,7 @@ function Read-ClPackage {
     }
     if ($metadata.sourceCommit -cnotmatch '^[0-9a-f]{40}$' -or $metadata.hostVersion -cne '1.19.1' -or
         $extensionVersion -ne [version]$metadata.extensionVersion -or $helperVersion -ne [version]$metadata.helperVersion -or
-        $extensionVersion -ne [version]'7.11.2' -or $helperVersion -ne [version]'1.12.10' -or
+        $extensionVersion -ne [version]'7.11.5' -or $helperVersion -ne [version]'1.12.13' -or
         (Read-ClJson (Join-Path $helperSource 'package.json')).engines.node -cne ('>=' + $metadata.minimumNode)) {
         throw 'Unsupported or inconsistent component versions'
     }

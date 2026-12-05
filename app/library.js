@@ -9120,6 +9120,41 @@ let libraryIndexSyncStarted = false;
 let libraryBootFinished = false;
 let libraryCatalogState = 'loading';
 let libraryChatDates;
+let libraryChatDatesRequest;
+
+function loadDeferredChatDates(scope, revision) {
+    if (libraryChatDatesRequest?.scope === scope && libraryChatDatesRequest.revision === revision) return;
+    const request = { scope, revision };
+    libraryChatDatesRequest = request;
+    const isCurrent = () => libraryChatDatesRequest === request &&
+        libraryIndexScope === scope && libraryIndexRevision === revision;
+    void (async () => {
+        let dates = null;
+        try {
+            const response = await apiRequest('/plugins/cl-helper/library-index?view=chats&since=' + revision, 'GET', null, {
+                cache: 'no-store', signal: AbortSignal.timeout?.(90_000),
+            });
+            if (response.status === 409) return;
+            if (response.ok) {
+                const result = await response.json();
+                if (!isCurrent()) return;
+                if (result.scope === scope && result.revision === revision) dates = result.chatDates ?? null;
+            }
+        } catch (error) {
+            debugLog('[Character Library] Chat activity unavailable:', error.message);
+        } finally {
+            if (libraryChatDatesRequest === request) libraryChatDatesRequest = null;
+        }
+        if (libraryChatDatesRequest || libraryIndexScope !== scope || libraryIndexRevision !== revision) return;
+        const changed = refreshLibraryChatDates(dates);
+        for (const char of allCharacters) {
+            if (!changed.has(char.avatar)) continue;
+            char.date_last_chat = indexedChatDate(char.avatar);
+            updateLastChatKey(char);
+        }
+        if (changed.size && (getCurrentView() || 'characters') === 'characters') performSearch();
+    })();
+}
 let libraryRescanRequested = false;
 
 function publishLibraryReady() {
@@ -9194,7 +9229,7 @@ function loadCharacterIndex() {
 async function refreshCharacterIndex() {
     try {
         const requested = libraryIndexRevision;
-        const query = requested ? '?since=' + encodeURIComponent(requested) : '';
+        const query = '?view=cards' + (requested ? '&since=' + encodeURIComponent(requested) : '');
         const response = await apiRequest('/plugins/cl-helper/library-index' + query, 'GET', null, {
             cache: 'no-store', signal: AbortSignal.timeout?.(90_000),
         });
@@ -9206,7 +9241,8 @@ async function refreshCharacterIndex() {
         if (result?.version !== 2 || !/^[a-f0-9]{64}$/.test(result.revision)) throw new Error('Invalid catalog');
         if (!/^[a-f0-9]{64}$/.test(result.scope)) throw new Error('Invalid catalog scope');
         const sameProfile = libraryIndexScope === result.scope;
-        const updatedDates = refreshLibraryChatDates(result.chatDates ?? null);
+        const updatedDates = result.deferredChatDates && sameProfile ? new Set()
+            : refreshLibraryChatDates(result.chatDates ?? null);
         const partial = result.recovering || result.rejected > 0;
         const updateDates = char => {
             if (updatedDates.has(char.avatar)) {
@@ -9249,9 +9285,9 @@ async function refreshCharacterIndex() {
         libraryIndexRevision = result.revision;
         libraryIndexScope = result.scope;
         if (result.missing > 0 && result.revision !== requested) libraryRescanRequested = true;
-        const chatMetadataIncomplete = !libraryChatDates || Object.values(libraryChatDates).includes(null);
         setLibraryCatalogStatus(result.recovering ? 'recovering' : result.stale > 0 ? 'stale'
-            : partial || chatMetadataIncomplete ? 'partial' : result.persistent ? 'current' : 'memory');
+            : partial ? 'partial' : result.persistent ? 'current' : 'memory');
+        if (result.deferredChatDates) loadDeferredChatDates(result.scope, result.revision);
         _needsCharacterRefresh = false;
         if (!libraryIndexSyncStarted) {
             libraryIndexSyncStarted = true;

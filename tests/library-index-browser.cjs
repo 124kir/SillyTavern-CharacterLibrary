@@ -4,6 +4,10 @@
 const { start, base, app, context, launch, seed, data, fs, path, assert } = require('./stand74.cjs');
 
 const catalog = '/api/plugins/cl-helper/library-index';
+const isCatalog = url => {
+    const target = new URL(url);
+    return target.pathname === catalog && target.searchParams.get('view') !== 'chats';
+};
 const hostList = '/api/characters/all';
 const hostRead = '/api/characters/get';
 
@@ -17,7 +21,7 @@ async function open(c, token) {
 }
 
 async function synchronize(page) {
-    const next = page.waitForResponse(response => new URL(response.url()).pathname === catalog);
+    const next = page.waitForResponse(response => isCatalog(response.url()));
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     return (await next).json();
 }
@@ -31,7 +35,32 @@ async function synchronize(page) {
         const first = await seed(c, 'Synthetic Indexed Entry', { chub: { full_path: 'fixture/indexed-entry' } });
         const keep = await seed(c, 'Synthetic Indexed Keep');
         const headers = { 'X-CSRF-Token': (await (await c.request.get(base + '/csrf-token')).json()).token };
-        const { page, seen } = await open(c, headers['X-CSRF-Token']);
+        const chatPath = path.join(data, 'chats', first.slice(0, -4));
+        fs.writeFileSync(chatPath, 'Synthetic unavailable chat directory');
+        let releaseDates;
+        const blockedDates = new Promise(resolve => { releaseDates = resolve; });
+        const chatRequest = url => url.pathname === catalog && url.searchParams.get('view') === 'chats';
+        await c.route(chatRequest, async route => {
+            const response = await route.fetch();
+            assert.equal((await response.json()).chatDates[first], null);
+            await blockedDates;
+            await route.fulfill({ response });
+        });
+        let initial;
+        try {
+            initial = await open(c, headers['X-CSRF-Token']);
+            assert.equal(await initial.page.evaluate(() => window.getAllCharacters().length), 2);
+            const dates = initial.page.waitForResponse(response => new URL(response.url()).searchParams.get('view') === 'chats');
+            releaseDates();
+            await dates;
+            await initial.page.waitForFunction(() => window.clLibraryReady &&
+                ['current', 'memory'].includes(window.getLibraryCatalogState()));
+        } finally {
+            releaseDates();
+            await c.unroute(chatRequest);
+            fs.unlinkSync(chatPath);
+        }
+        const { page, seen } = initial;
         assert(seen.includes(catalog));
         assert(!seen.includes(hostList));
         assert(!seen.includes(hostRead));
@@ -43,7 +72,7 @@ async function synchronize(page) {
         const captured = new Promise(resolve => { captureResponse = resolve; });
         let intercept = true;
         await page.route('**/api/plugins/cl-helper/library-index*', async route => {
-            if (!intercept) return route.continue();
+            if (!intercept || !isCatalog(route.request().url())) return route.continue();
             intercept = false;
             const response = await route.fetch();
             captureResponse();
@@ -52,7 +81,7 @@ async function synchronize(page) {
         });
         let lateAvatar;
         try {
-            const request = page.waitForRequest(req => new URL(req.url()).pathname === catalog);
+            const request = page.waitForRequest(req => isCatalog(req.url()));
             await page.evaluate(() => window.dispatchEvent(new Event('focus')));
             await request;
             await captured;

@@ -1,4 +1,8 @@
-# Character Library 7.11.2 — Performance & Reliability Fix
+# Character Library 7.11.5 — Large PNG Catalog Fix
+
+Large PNG cards are indexed using bounded metadata reads. The gallery loads before chat activity is checked. An unavailable chat date stays unknown and does not mark the card catalog incomplete. Includes cl-helper 1.12.13.
+
+## Previous release
 
 ## English
 

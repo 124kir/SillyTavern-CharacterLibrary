@@ -65,16 +65,17 @@ before(async () => {
     await init(router);
 });
 
-async function request(route, directories, { params = {}, query = {} } = {}) {
+async function request(route, directories, { params = {}, query = {}, body } = {}) {
     const result = {
         statusCode: 200, headers: {},
         status(code) { this.statusCode = code; return this; },
         set(name, value) { this.headers[name] = value; return this; },
         type(name) { return this.set('Content-Type', name); },
         send(body) { this.body = body; return this; },
+        sendStatus(code) { return this.status(code).send(); },
         json(body) { return this.send(body); },
     };
-    await routes.get(route)({ user: directories && { directories }, params, query }, result);
+    await routes.get(route)({ user: directories && { directories }, params, query, body }, result);
     return result;
 }
 
@@ -289,6 +290,13 @@ test('temporary read errors neither remove an existing row nor silently drop a n
         blockedOpen = { suffix: join('fault-read', 'characters', avatar), code };
         const failed = await request(current, p, { query: { since: result.body.revision } });
         assert.equal(blockedOpen, null);
+        const status = await request('get /library-index-status', p);
+        assert.equal(status.statusCode, 200);
+        assert.equal(status.body.unavailable, 1);
+        assert.equal(status.body.unavailableReasons[code === 'EBUSY' ? 'busy' : 'accessDenied'], 1);
+        assert.deepEqual(Object.keys(status.body).sort(), ['damaged', 'missing', 'unavailable', 'unavailableReasons']);
+        assert.equal((await request('get /library-index-status', profile('other-status'))).statusCode, 204);
+        assert.equal((await request('get /library-index-status', null)).statusCode, 403);
         assert.equal(failed.body.unavailable, 1);
         assert.equal(failed.body.stale, stale);
         assert.deepEqual(failed.body.removed, []);
@@ -297,4 +305,32 @@ test('temporary read errors neither remove an existing row nor silently drop a n
         assert.equal(result.body.rejected, 0);
         assert.equal(result.body.upserts[0].name, code);
     }
+});
+
+test('catalog reads V3 metadata in a large PNG without rewriting the image', async () => {
+    const p = profile('oversized-png');
+    const original = writePng(png, JSON.stringify({ ...card('Large card'), chat: 'Synthetic active chat' }));
+    const prefix = Buffer.alloc(8);
+    const padding = Buffer.alloc(33 * 1024 * 1024);
+    prefix.writeUInt32BE(padding.length);
+    prefix.write('paDd', 4);
+    const { crc32 } = require('node:zlib');
+    const checksum = Buffer.alloc(4);
+    checksum.writeUInt32BE(crc32(padding, crc32(prefix.subarray(4))));
+    const filename = join(p.characters, 'large.png');
+    const bytes = Buffer.concat([original.subarray(0, 33), prefix, padding, checksum, original.subarray(33)]);
+    const digest = data => createHash('sha256').update(data).digest('hex');
+    fs.writeFileSync(filename, bytes);
+    const result = await request(current, p, { query: { view: 'cards' } });
+    assert.equal(result.body.rejected, 0);
+    assert.equal(result.body.rows[0].name, 'Large card');
+    const details = await request('post /library-active-chats', p, { body: { avatars: ['large.png'] } });
+    assert.equal(details.body['large.png'], 'Synthetic active chat');
+    assert.equal(digest(fs.readFileSync(filename)), digest(bytes));
+
+    fs.truncateSync(filename, bytes.length - 12);
+    const damaged = await request(current, p, { query: { view: 'cards', since: result.body.revision } });
+    assert.equal(damaged.body.damaged, 1);
+    assert.deepEqual(damaged.body.removed, []);
+    assert.equal(damaged.body.upserts[0].stale, true);
 });

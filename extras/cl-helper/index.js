@@ -4411,7 +4411,7 @@ async function libraryActiveChats(req, res) {
         await Promise.all(unique.slice(offset, offset + 8).map(async avatar => {
             try {
                 const filename = join(directories.dir, avatar);
-                const bytes = await readProfileFile(filename, await lstat(filename, { bigint: true }), CARD_LIMIT);
+                const bytes = await readCatalogPng(filename, await lstat(filename, { bigint: true }));
                 const card = JSON.parse(reader.read(bytes));
                 result[avatar] = typeof card.chat === 'string' ? card.chat : '';
             } catch { /* Missing or changing cards have no confirmed current chat. */ }
@@ -4449,6 +4449,64 @@ async function readProfileFile(filename, info, limit) {
         }
         if (!sameCardStamp(info, await handle.stat({ bigint: true }))) throw new Error('File changed');
         return bytes;
+    } finally { await handle.close(); }
+}
+
+// Keep the full PNG reader for ordinary cards. On larger files, only copy
+// the chunk headers and card metadata needed by SillyTavern's PNG parser.
+async function readCatalogPng(filename, info) {
+    if (info.size <= BigInt(CARD_LIMIT)) return readProfileFile(filename, info, CARD_LIMIT);
+    if (!regularFile(info)) throw new Error('Unsupported file');
+    const invalid = () => Object.assign(new Error('Invalid PNG structure'), { code: 'CL_PNG_INVALID' });
+    const limit = () => Object.assign(new Error('PNG metadata exceeds catalog budget'), { code: 'CL_PNG_LIMIT' });
+    const handle = await open(filename, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW || 0));
+    try {
+        if (!sameCardStamp(info, await handle.stat({ bigint: true }))) throw new Error('File changed');
+        const read = async (buffer, position) => {
+            for (let offset = 0; offset < buffer.length;) {
+                const { bytesRead } = await handle.read(buffer, offset, buffer.length - offset, position + offset);
+                if (!bytesRead) throw new Error('File changed');
+                offset += bytesRead;
+            }
+            return buffer;
+        };
+        const signature = await read(Buffer.alloc(8), 0);
+        if (!signature.equals(Buffer.from('89504e470d0a1a0a', 'hex'))) throw invalid();
+        const chunks = [signature];
+        const header = Buffer.alloc(8);
+        const keyword = Buffer.alloc(6);
+        let textBytes = 0;
+        let hasImage = false;
+        let position = signature.length;
+        const size = Number(info.size);
+        if (!Number.isSafeInteger(size)) throw limit();
+        for (let count = 0; count < 16_384; count++) {
+            if (position + 12 > size) throw invalid();
+            await read(header, position);
+            const length = header.readUInt32BE(0);
+            const type = header.toString('latin1', 4);
+            const span = length + 12;
+            if (length > 0x7fffffff || position + span > size || !/^[A-Za-z]{4}$/.test(type)) throw invalid();
+            if ((count === 0) !== (type === 'IHDR') || type === 'IHDR' && length !== 13) throw invalid();
+            if (type === 'IEND') {
+                if (length !== 0 || !hasImage) throw invalid();
+                chunks.push(await read(Buffer.alloc(12), position));
+                if (!sameCardStamp(info, await handle.stat({ bigint: true }))) throw new Error('File changed');
+                return Buffer.concat(chunks);
+            }
+            if (type === 'IDAT') hasImage = true;
+            if (type === 'IHDR') chunks.push(await read(Buffer.alloc(span), position));
+            if (type === 'tEXt' && length >= keyword.length) {
+                await read(keyword, position + header.length);
+                if (/^(chara|ccv3)\x00/i.test(keyword.toString('latin1'))) {
+                    textBytes += span;
+                    if (textBytes > 4 * 1024 * 1024) throw limit();
+                    chunks.push(await read(Buffer.alloc(span), position));
+                }
+            }
+            position += span;
+        }
+        throw limit();
     } finally { await handle.close(); }
 }
 
@@ -4531,9 +4589,9 @@ async function libraryEntriesFromDisk(filename, owner) {
 }
 
 // A failed file read preserves the last verified projection and never authorizes removal.
-function catalogEntry(avatar, status, old, stamp = '') {
-    if (old?.status === status && old.stamp === stamp) return old;
-    return { avatar, status, stamp, row: old?.row ?? null };
+function catalogEntry(avatar, status, old, stamp = '', reason) {
+    if (old?.status === status && old.stamp === stamp && old.reason === reason) return old;
+    return { avatar, status, stamp, reason, row: old?.row ?? null };
 }
 
 async function writeLibrarySnapshot(profile, filename, snapshot) {
@@ -4567,17 +4625,27 @@ async function reconcileLibraryIndex(directories, state) {
             const old = previous.get(avatar);
             try {
                 const info = await lstat(target, { bigint: true });
-                if (!regularFile(info) || info.size > BigInt(CARD_LIMIT)) return catalogEntry(avatar, 'unavailable', old);
+                const reason = !info.isFile() ? 'notRegular'
+                    : info.nlink !== 1n ? 'linkCount' : null;
+                if (reason) return catalogEntry(avatar, 'unavailable', old, '', reason);
                 const stamp = fileStamp(info);
                 if (old?.stamp === stamp) return old;
-                const bytes = await readProfileFile(target, info, CARD_LIMIT);
+                const bytes = await readCatalogPng(target, info);
                 parsed++;
                 try {
                     const row = projectLibraryCard(JSON.parse(reader.read(bytes)), avatar, info);
                     if (row) return { avatar, status: 'current', stamp, row };
                 } catch { /* A verified but unreadable PNG is damaged, not deleted. */ }
                 return catalogEntry(avatar, 'damaged', old, stamp);
-            } catch { return catalogEntry(avatar, 'unavailable', old); }
+            } catch (error) {
+                const code = error?.code;
+                if (code === 'CL_PNG_INVALID') return catalogEntry(avatar, 'damaged', old);
+                const reason = code === 'CL_PNG_LIMIT' ? 'oversize'
+                    : code === 'EACCES' || code === 'EPERM' ? 'accessDenied'
+                    : code === 'EBUSY' ? 'busy'
+                    : code === 'ENOENT' || error?.message === 'File changed' ? 'changed' : 'other';
+                return catalogEntry(avatar, 'unavailable', old, '', reason);
+            }
         }));
         for (const entry of batch) entries.set(entry.avatar, entry);
     }
@@ -4622,8 +4690,13 @@ async function reconcileLibraryIndex(directories, state) {
         removed } : state.delta;
     const rows = changed || !state.rows ? Array.from(entries.values(), present).filter(Boolean) : state.rows;
     const unavailable = { unavailable: 0, damaged: 0, missing: 0, stale: 0 };
+    const unavailableReasons = { notRegular: 0, linkCount: 0, oversize: 0, accessDenied: 0, busy: 0, changed: 0, other: 0 };
     for (const entry of entries.values()) {
         if (entry.status === 'current') continue;
+        if (entry.status === 'unavailable') {
+            const reason = Object.hasOwn(unavailableReasons, entry.reason) ? entry.reason : 'other';
+            unavailableReasons[reason]++;
+        }
         unavailable[entry.status]++;
         if (entry.row) unavailable.stale++;
     }
@@ -4646,7 +4719,17 @@ async function reconcileLibraryIndex(directories, state) {
             stamp = fileStamp(await lstat(filename, { bigint: true }));
         }
     } catch { stamp = undefined; }
-    return { entries, revision, delta, rows, stamp, parsed, rejected, ...unavailable };
+    return { entries, revision, delta, rows, stamp, parsed, rejected, unavailableReasons, ...unavailable };
+}
+
+async function libraryIndexStatus(req, res) {
+    res.set('Cache-Control', 'private, no-store');
+    const directories = await getCharacterProfile(req);
+    if (!directories) return res.sendStatus(403);
+    const state = libraryIndexes.get(directories.profile);
+    if (!state?.entries) return res.sendStatus(204);
+    const { unavailable, damaged, missing, unavailableReasons } = state;
+    return res.json({ unavailable, damaged, missing, unavailableReasons });
 }
 
 async function libraryIndexRoute(req, res) {
@@ -4656,10 +4739,25 @@ async function libraryIndexRoute(req, res) {
     const { profile } = directories;
     const scope = createHash('sha256').update(profile).digest('hex');
     const since = req.query?.since;
+    const view = req.query?.view;
+    if (view !== undefined && view !== 'cards' && view !== 'chats') return res.sendStatus(400);
     if (since !== undefined && (typeof since !== 'string' || !/^[a-f0-9]{64}$/.test(since))) {
         return res.status(400).json({ error: 'Invalid catalog revision' });
     }
     let state = libraryIndexes.get(profile);
+    if (view === 'chats') {
+        if (!state?.entries || since !== state.revision) return res.sendStatus(409);
+        if (state.chatScan?.revision !== since) {
+            const scan = { revision: since };
+            state.chatScan = scan;
+            scan.result = catalogChatDates(directories, state.entries).finally(() => {
+                if (state.chatScan === scan) state.chatScan = null;
+            });
+        }
+        const chatDates = await state.chatScan.result;
+        if (state.revision !== since) return res.sendStatus(409);
+        return res.json({ scope, revision: since, chatDates });
+    }
     if (!state) {
         state = {};
         libraryIndexes.set(profile, state);
@@ -4673,17 +4771,19 @@ async function libraryIndexRoute(req, res) {
     }
     try {
         state.scan ??= reconcileLibraryIndex(directories, state)
-            .then(async snapshot => ({ ...snapshot, chatDates: await catalogChatDates(directories, snapshot.entries) }))
             .then(snapshot => Object.assign(state, snapshot)).finally(() => { state.scan = null; });
         await state.scan;
-        const meta = { version: LIBRARY_INDEX_VERSION, scope, revision: state.revision, parsed: state.parsed, rejected: state.rejected,
-            persistent: Boolean(state.stamp), stale: state.stale, damaged: state.damaged,
-            unavailable: state.unavailable, missing: state.missing, chatDates: state.chatDates };
-        if (since === state.revision) return res.json({ ...meta, unchanged: true });
-        if (since && since === state.delta?.from) {
-            return res.json({ ...meta, upserts: state.delta.upserts, removed: state.delta.removed });
+        // Old clients still receive activity in the combined response.
+        const { entries, revision, rows, delta, parsed, rejected, stamp, stale, damaged, unavailable, missing } = state;
+        const chatMeta = view === 'cards' ? { deferredChatDates: true }
+            : { chatDates: await catalogChatDates(directories, entries) };
+        const meta = { version: LIBRARY_INDEX_VERSION, scope, revision, parsed, rejected,
+            persistent: Boolean(stamp), stale, damaged, unavailable, missing, ...chatMeta };
+        if (since === revision) return res.json({ ...meta, unchanged: true });
+        if (since && since === delta?.from) {
+            return res.json({ ...meta, upserts: delta.upserts, removed: delta.removed });
         }
-        return res.json({ ...meta, rows: state.rows });
+        return res.json({ ...meta, rows });
     } catch {
         if (state.rows) {
             const meta = { version: LIBRARY_INDEX_VERSION, scope, revision: state.revision, recovering: true,
@@ -4906,6 +5006,7 @@ async function countCharacterTokens(req, res) {
 
 export async function init(router) {
     router.get('/library-index', libraryIndexRoute);
+    router.get('/library-index-status', libraryIndexStatus);
     router.post('/library-active-chats', libraryActiveChats);
     router.post('/library-storage-cas', (req, res) => writeLibraryStorage(req, res));
     router.post('/duplicate-review-cas', writeDuplicateReview);
