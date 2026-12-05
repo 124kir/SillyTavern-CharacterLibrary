@@ -146,8 +146,8 @@ export async function indexDuplicateReview(rows, {
             candidates++;
             const identical = Object.keys(row.fields).filter(key => row.fields[key] === other.fields[key]);
             const total = row.shingleKeys.length + other.shingleKeys.length;
-            const similarity = total ? 2 * overlap(row.shingleKeys, other.shingleKeys) / total : 0;
-            const similar = similarity >= 0.68 && evidence.rare >= 2;
+            const similarity = evidence.rare >= 2 && total ? 2 * overlap(row.shingleKeys, other.shingleKeys) / total : 0;
+            const similar = similarity >= 0.68;
             const labeledName = evidence.name || sharedName.get(row) && sharedName.get(row) === sharedName.get(other);
             if (!identical.length && !similar && !evidence.name) continue;
             const category = similar && (labeledName || identical.length) && similarity < 0.98 ? 'changed'

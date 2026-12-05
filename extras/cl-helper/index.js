@@ -5179,9 +5179,10 @@ async function libraryFingerprintRoute(req, res) {
     res.set('Cache-Control', 'private, no-store');
     const directories = await getCharacterProfile(req);
     if (!directories) return res.sendStatus(403);
-    const { revision, generation, offset = 0 } = req.body ?? {};
+    const { revision, generation, offset = 0, view } = req.body ?? {};
     if (typeof revision !== 'string' || !revisionSyntax.test(revision) ||
-        !Number.isSafeInteger(offset) || offset < 0 || offset % FINGERPRINT_PAGE_SIZE) return res.sendStatus(400);
+        !Number.isSafeInteger(offset) || offset < 0 || offset % FINGERPRINT_PAGE_SIZE ||
+        ![undefined, 'review'].includes(view)) return res.sendStatus(400);
     const { profile } = directories;
     const state = libraryIndexes.get(profile);
     if (!state?.entries || state.revision !== revision || state.recovering) return res.sendStatus(409);
@@ -5222,8 +5223,11 @@ async function libraryFingerprintRoute(req, res) {
         snapshot = state.fingerprints;
     }
     if (state.recovering || state.revision !== revision || snapshot?.revision !== revision) return res.sendStatus(409);
-    const rows = snapshot.rows.slice(offset, offset + FINGERPRINT_PAGE_SIZE).map(({ stamp, ...row }) =>
-        row.state ? row : { ...row, state: 'current' });
+    const rows = snapshot.rows.slice(offset, offset + FINGERPRINT_PAGE_SIZE).map(({ stamp, ...row }) => {
+        if (row.state) return row;
+        if (view === 'review') return { avatar: row.avatar, state: 'current', review: row.review };
+        return { ...row, state: 'current' };
+    });
     return res.json({
         scope: sha256(profile), revision, generation: snapshot.generation, version: FINGERPRINT_VERSION,
         rows, total: snapshot.rows.length, computed: snapshot.computed, reused: snapshot.reused,

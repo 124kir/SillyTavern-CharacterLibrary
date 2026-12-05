@@ -109,6 +109,8 @@ async function desktop(browser, writer) {
         await page.waitForLoadState('networkidle');
         measureRequests(page);
         await scan(page);
+        assert.ok(seen.some(([,url]) => url.endsWith('/library-fingerprints')));
+        assert.ok(!seen.some(([,url]) => /^\/characters\/[^/]+\.png$/.test(url)), JSON.stringify(seen));
         await loc(page,'Category').selectOption('png');
         await loc(page,'List').getByRole('button',{name:'Review group'}).click();
         await loc(page,'Details').locator('.dm-primary').getByText('Suggested primary', { exact:true }).waitFor(wait);
@@ -184,7 +186,7 @@ async function desktop(browser, writer) {
         for (const [avatar, bytes] of before) assert.deepEqual(fs.readFileSync(file(avatar)),bytes);
         assert.deepEqual(external, []);
         assert.ok(seen.some(([,url]) => url.endsWith('/character-token-counts')));
-        assert.ok(seen.filter(([method]) => method === 'POST').every(([,url]) => /\/plugins\/cl-helper\/(duplicate-review-cas|character-token-counts)$/.test(url)), JSON.stringify(seen.filter(([method]) => method === 'POST')));
+        assert.ok(seen.filter(([method]) => method === 'POST').every(([,url]) => /\/plugins\/cl-helper\/(duplicate-review-cas|character-token-counts|library-fingerprints)$/.test(url)), JSON.stringify(seen.filter(([method]) => method === 'POST')));
         assert.ok(!seen.some(([,url]) => /\/(?:chats|groups|worlds|stats)(?:\/|$)/.test(url)));
     } finally { await client.close(); }
     await screenshots(browser,avatars.length);

@@ -12,6 +12,7 @@ export default {
     "ui.catalog-stale": "Showing previously verified data. Some entries are unavailable",
     "ui.catalog-memory": "Library up to date. Cache is in memory only",
     "ui.catalog-recovering": "Library needs to be checked again",
+    "library.analysis.unavailable": "The current library analysis is unavailable. Run the scan again.",
     "smart.content.title": "Checking card content",
     "smart.content.progress": "Checking local cards: {done} / {total}",
     "smart.content.unavailable": "The catalog has not provided enough card text to compare.",

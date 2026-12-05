@@ -9252,6 +9252,15 @@ function loadCharacterIndex(background = false) {
     return libraryIndexRequest;
 }
 
+window.prepareLibraryAnalysis = async () => {
+    if (!libraryIndexRevision || !libraryIndexScope) return null;
+    await loadCharacterIndex(true);
+    if (!libraryIndexRevision || !libraryIndexScope) return null;
+    return { scope: libraryIndexScope, revision: libraryIndexRevision };
+};
+window.isLibraryAnalysisCurrent = ({ scope, revision }) =>
+    scope === libraryIndexScope && revision === libraryIndexRevision;
+
 async function refreshCharacterIndex(background) {
     try {
         const requested = libraryIndexRevision;

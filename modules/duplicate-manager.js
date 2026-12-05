@@ -1,3 +1,4 @@
+import { isLibraryAnalysisCurrent, loadLibraryFingerprints, prepareLibraryAnalysis } from './library-fingerprints.js';
 import { t as clLocaleText } from './i18n.js';
 import { bindText, number, option, t } from './i18n.js';
 import CoreAPI from './core-api.js';
@@ -247,14 +248,20 @@ async function runScan() {
     const owner = scan = new AbortController();
     const { signal } = owner;
     notice();
-    const chars = CoreAPI.getAllCharacters().slice();
     const includeSimilar = $('Similar').checked;
     $('Bar').hidden = false;
-    $('Bar').max = Math.max(1, chars.length);
+    $('Bar').max = Math.max(1, CoreAPI.getAllCharacters().length);
     $('Bar').value = 0;
     bindText($('Progress'), 'ui.reading-local-cards');
     renderButtons();
     try {
+        const context = await prepareLibraryAnalysis();
+        signal.throwIfAborted();
+        const chars = CoreAPI.getAllCharacters().slice();
+        const fingerprints = await loadLibraryFingerprints(context, 'review', signal, (done, total) => {
+            $('Bar').value = done;
+            bindText($('Progress'), 'duplicate.scan.reading', { done, total });
+        });
         await loadPlaylists();
         const memberships = localPlaylistIndex(getAllPlaylists());
         const tagsFor = localTagIndex();
@@ -262,15 +269,26 @@ async function runScan() {
         const loaded = await scanCards(chars, {
             signal, inspect:() => [],
             async load(item, readSignal) {
-                const card = await readReviewCard(item, readSignal);
+                const cached = fingerprints?.get(item.avatar);
+                if (cached?.state === 'stale') return { card: item, checks: { stale: true } };
+                const card = cached?.review ? { card: { ...item, data: { ...item.data, extensions: item.data?.extensions ?? item.extensions } } }
+                    : await readReviewCard(item, readSignal);
                 const links = card.card ? inspectProviderLinks(card.card, providers).links : [];
                 const sources = links.flatMap(link => {
                     const id = sourceKey(link.providerId, link);
                     return id ? [{ provider:link.providerId, id }] : [];
                 });
-                return { card:item, checks:{...card, links:sources, playlistIds:memberships.get(item.avatar), tags:tagsFor(item.avatar)} };
+                return { card:item, checks:{...card, cached:cached?.review, links:sources, playlistIds:memberships.get(item.avatar), tags:tagsFor(item.avatar)} };
             },
-            summarize: (item, checks) => item && summarizeReviewCard(item, { ...checks, includeSimilar, estimateTokens:estimateCardTokens }),
+            summarize(item, checks) {
+                if (!item || checks.stale) return null;
+                const { cached, links, tags, playlistIds } = checks;
+                if (cached) return {
+                    ...cached, sources: [...new Set(links.map(link => JSON.stringify([link.provider, link.id])))].sort(),
+                    tags: [...new Set(tags.filter(tag => typeof tag === 'string'))].sort(), playlists: [...new Set(playlistIds ?? [])].sort(),
+                };
+                return summarizeReviewCard(item, { ...checks, includeSimilar, estimateTokens: estimateCardTokens });
+            },
             onProgress(done, total) {
                 if (done !== total && done % 25) return;
                 $('Bar').value = done;
@@ -289,6 +307,7 @@ async function runScan() {
             },
         });
         signal.throwIfAborted();
+        if (!isLibraryAnalysisCurrent(context)) throw new Error(t('ui.results-are-from-the-last-scan-and'));
         result = indexed;
         rowsByAvatar = new Map(rows.map(row => [row.avatar, row]));
         counts = new Map();
