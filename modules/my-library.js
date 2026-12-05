@@ -240,8 +240,9 @@ async function action(button) {
         const card = chars().find(candidate => candidate.avatar === button.dataset.id);
         if (!card) throw new Error(clLocaleText('ui.character-not-found'));
         const {openLocalCharacterCard} = await import('./library-quality.js');
-        await openLocalCharacterCard(card);
         close();
+        try { await openLocalCharacterCard(card); }
+        catch (error) { reveal(); throw error; }
         return;
     }
     if (what === 'open-local-results') {
@@ -343,8 +344,18 @@ export function init() {
     root.addEventListener('click', e => { if (e.target === root) return close(); const button = e.target.closest('[data-action]'); if (button) Promise.resolve(action(button)).catch(notice); });
     document.getElementById('myLibraryBtn')?.addEventListener('click', openMyLibrary);
     window.registerOverlay?.({ id:root.id, tier:7, close });
-    document.addEventListener('cl-tag-references-change', () => {
-        if (!root.classList.contains('hidden') && !root.querySelector('.cl-library-form')) void refresh();
+    document.addEventListener('cl-tag-references-change', async () => {
+        try {
+            const active = window.getActiveCollectionId?.();
+            if (active) {
+                const data = await storage.read();
+                const current = data.collections.find(item => item.id === active);
+                if (current && window.getActiveCollectionId?.() === active) {
+                    window.setCollectionFilter(predicate(current), current.name, current.id);
+                }
+            }
+            if (!root.classList.contains('hidden') && !root.querySelector('.cl-library-form')) await refresh();
+        } catch (error) { notice(error); }
     });
     document.addEventListener('cl-source-presence-changed', () => {
         if (!root.classList.contains('hidden') && root.querySelector('.cl-library-saved')) renderSaved();

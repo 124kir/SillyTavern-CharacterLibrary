@@ -143,6 +143,7 @@ test('Character Tavern sends Best for its two former aliases and keeps explicit 
     const f = fixture({ stubs: {
         'modules/providers/provider-utils.js': {
             supportsDiscoveryProxy: async () => false,
+            providerStatusCode: () => { throw new Error('Unexpected status failure'); },
             slugify: undefined, stripHtml: undefined, formatNumber: undefined,
             fetchWithProxy: async url => { calls.push(new URL(url)); },
             readJsonClassified: async () => ({ nodes: [{ data: [{ searchResults: 1 }, { hits: 2 }, []] }] }),

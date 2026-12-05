@@ -1,3 +1,5 @@
+import { newLibraryJobId } from '../library-job.js';
+
 const ENDPOINT = '/plugins/cl-helper/library-import-journal';
 const safeBeforeWrite = new Set(['waiting', 'fetching', 'checking', 'preparing', 'failed', 'cancelled']);
 const safeId = /^[a-f0-9]{64}$/;
@@ -20,7 +22,7 @@ export function importJobState(phase) {
     }
 }
 
-export function createImportJournal(api, uuid = () => crypto.randomUUID()) {
+export function createImportJournal(api, uuid = newLibraryJobId) {
     async function read(scope) {
         const response = await api.apiRequest(ENDPOINT, 'GET', null, { cache:'no-store' });
         if (!response?.ok) throw new Error('Import journal unavailable (' + (response?.status ?? 'network') + ')');
@@ -90,7 +92,7 @@ export function createImportJournal(api, uuid = () => crypto.randomUUID()) {
         reconcile(scope, id, attempt, phase, revision, avatar) {
             return update(scope, id, job => {
                 if (job.attempt !== attempt || job.phase !== phase) throw new Error('Import job changed during verification');
-                Object.assign(job, { phase:'completed', revision, avatar });
+                Object.assign(job, { phase:phase === 'reviewing' ? 'linked' : 'completed', revision, avatar });
             });
         },
         media(scope, id, attempt, phase) {

@@ -10249,10 +10249,11 @@ async function applyActivePngTagReferences(id, references, mode) {
         const aliases = new Map(references.map(({from,to}) => [from.trim().toLowerCase(), to.trim()]));
         const renamed = new Map(references.map(({from,to}) => [from,to]));
         const popup = new Map(before.popup);
+        let popupConflict = false;
         for (const [from,to] of renamed) {
             if (!popup.has(from)) continue;
             const state = popup.get(from);
-            if (popup.has(to) && popup.get(to) !== state) continue;
+            if (popup.has(to) && popup.get(to) !== state) { popupConflict = true; continue; }
             popup.delete(from);
             popup.set(to, state);
         }
@@ -10263,6 +10264,7 @@ async function applyActivePngTagReferences(id, references, mode) {
                 const replacement = aliases.get(rule?.replace?.trim().toLowerCase());
                 return replacement === undefined ? rule : { ...rule, replace:replacement };
             });
+        if (popupConflict) showToast(clTranslateUi('tags.operation.active-conflict'), 'warning');
         after = { popup:[...popup], advanced:rewriteTagRules(before.advanced, references), aliases:[...exact,...retained] };
         activePngTagEdits.set(id, { before, after });
         if (activePngTagEdits.size > 10) activePngTagEdits.delete(activePngTagEdits.keys().next().value);

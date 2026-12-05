@@ -1,3 +1,4 @@
+import { createLibraryReadJob } from './library-job.js';
 import { isLibraryAnalysisCurrent, loadLibraryFingerprints, prepareLibraryAnalysis } from './library-fingerprints.js';
 import { duplicateDigest } from '../extras/cl-helper/fingerprint-algorithms.js';
 import { t as clLocaleText } from './i18n.js';
@@ -137,13 +138,14 @@ async function goToCard(char, target) {
 }
 async function run() {
     if (controller) return;
-    const current = controller = new AbortController();
+    const current = controller = createLibraryReadJob('quality');
     const includeContent = byId('lqExperimental').checked; byId('lqExperimental').disabled = true;
     byId('lqCancel').hidden = byId('lqBar').hidden = false;
     byId('lqScan').disabled = true; byId('lqCancel').disabled = false; byId('lqIssueView').inert = true; byId('lqInsightsView').inert = true; byId('lqProgress').textContent = t("ui.preparing-scan"); status('');
     try {
         const context = await prepareLibraryAnalysis();
         current.signal.throwIfAborted();
+        current.owner = context?.scope ?? null;
         const chars = CoreAPI.getAllCharacters().slice();
         byId('lqBar').max = Math.max(chars.length, 1); byId('lqBar').value = 0;
         const fingerprints = await loadLibraryFingerprints(context, 'quality', current.signal);
@@ -189,9 +191,9 @@ async function run() {
                 } } catch (_) {}
                 return { ...summarizeCard(card, checks?.sources, checks?.linkKnown !== false, checks?.fileBytes), duplicate, duplicateUnavailable: !!card && !duplicate, fileHashUnavailable: !!card && !!checks?.fileHashUnavailable, cardHashUnavailable: !!card && !!checks?.cardHashUnavailable };
             },
-            onProgress(done, total) { byId('lqBar').value = done; byId('lqProgress').textContent = clLocaleText("ui.scanning-52cf6f6d", { p0: (done), p1: (total) }); },
+            onProgress(done, total) { current.progress = { phase:'reading', done, total }; byId('lqBar').value = current.progress.done; byId('lqProgress').textContent = clLocaleText("ui.scanning-52cf6f6d", { p0: (done), p1: (total) }); },
         });
-        if (result.cancelled) { byId('lqProgress').textContent = clLocaleText("ui.cancelled-after-previous-results-retained-d96e191d", { p0: (result.completed), p1: (chars.length) }); return; }
+        if (result.cancelled) { current.state = 'cancelled'; byId('lqProgress').textContent = clLocaleText("ui.cancelled-after-previous-results-retained-d96e191d", { p0: (result.completed), p1: (chars.length) }); return; }
         for (const row of result.results) if (row.summary.fileHashUnavailable) row.findings.push({ code: 'file-duplicate-check-unavailable', severity: 'unavailable', target: 'card', reason: 'Exact PNG comparison could not be completed for this card.', evidence: null });
         for (const row of result.results) if (row.summary.cardHashUnavailable) row.findings.push({ code: 'card-data-comparison-unavailable', severity: 'unavailable', target: 'card', reason: 'Card data comparison could not be completed for this card.', evidence: null });
         for (const row of result.results) if (row.summary.duplicateUnavailable) row.findings.push({ code: 'duplicate-check-unavailable', severity: 'unavailable', target: 'card', reason: 'Duplicate comparison could not be completed for this card.', evidence: null });
@@ -245,14 +247,19 @@ async function run() {
             status('Exceptions could not be loaded. Findings remain visible and cannot be accepted until storage is available.');
         }
         if (!isLibraryAnalysisCurrent(context)) throw new Error(t('ui.results-are-from-the-last-scan-and'));
+        Object.assign(current, { state:'completed', result:{ cards:result.completed }, resumable:false });
         resultsStale = false;
         rows = result.results; entries = nextEntries; duplicateGroups = groups; contentEnabledAtScan = includeContent; metricLimits = {}; insightCache = null; insightEpoch++; hasScan = true; selection = null; page = 0;
         if (!chars.length) byId('lqBar').value = 1;
-        byId('lqProgress').textContent = clLocaleText("ui.scan-complete-cards-05e26f97", { p0: (result.completed) });
+        byId('lqProgress').textContent = clLocaleText("ui.scan-complete-cards-05e26f97", { p0:current.result.cards });
         const unresolved = result.results.filter(row => row.findings.some(finding => finding.severity === 'unavailable')).length;
         if (unresolved && exceptionsAvailable) status(t('library.analysis.partial', { count: unresolved }));
         renderSummary(); renderCurrent();
-    } catch (error) { if (current.signal.aborted) byId('lqProgress').textContent = t("ui.cancelled-previous-results-retained"); else status(`Scan failed: ${error.message}. Previous results were retained.`); }
+    } catch (error) {
+        current.state = current.signal.aborted ? 'cancelled' : 'failed';
+        if (current.state === 'cancelled') byId('lqProgress').textContent = t("ui.cancelled-previous-results-retained");
+        else { current.error = error.message; status(`Scan failed: ${current.error}. Previous results were retained.`); }
+    }
     finally { if (controller === current) controller = null; byId('lqScan').disabled = false; byId('lqExperimental').disabled = false; byId('lqCancel').disabled = true; byId('lqCancel').hidden = byId('lqBar').hidden = true; byId('lqIssueView').inert = false; byId('lqInsightsView').inert = false; }
 }
 function renderSummary() {

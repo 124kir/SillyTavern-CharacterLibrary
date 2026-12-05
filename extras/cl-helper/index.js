@@ -4494,15 +4494,18 @@ const importPhases = new Set([
 const importFinished = new Set(['completed', 'media-completed', 'skipped', 'cancelled', 'updated', 'linked']);
 const importUuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
-function validImportJob(job) {
-    if (!record(job) || Object.keys(job).some(key => !['id','source','provider','phase','attempt','avatar','revision','updated'].includes(key))) return false;
-    const { id, source, provider, phase, attempt, avatar, revision, updated } = job;
-    const validSource = typeof source === 'string' && (
+function validImportSource(provider, source) {
+    return typeof source === 'string' && (
         provider === 'botbooru' && /^\d{1,20}$/.test(source)
         || provider === 'spicychat' && /^[a-z0-9_-]{4,128}$/i.test(source)
         || provider === 'chartavern' && /^[\p{L}\p{N}_~-][\p{L}\p{N}._~-]{0,199}\/[\p{L}\p{N}_~-][\p{L}\p{N}._~-]{0,199}$/u.test(source)
     );
-    return validSource && typeof id === 'string' && importUuid.test(id) && importPhases.has(phase)
+}
+
+function validImportJob(job) {
+    if (!record(job) || Object.keys(job).some(key => !['id','source','provider','phase','attempt','avatar','revision','updated'].includes(key))) return false;
+    const { id, source, provider, phase, attempt, avatar, revision, updated } = job;
+    return validImportSource(provider, source) && typeof id === 'string' && importUuid.test(id) && importPhases.has(phase)
         && (attempt === null || typeof attempt === 'string' && importUuid.test(attempt))
         && (avatar === null || typeof avatar === 'string' && reviewAvatarSyntax.test(avatar))
         && (revision === null || typeof revision === 'string' && revisionSyntax.test(revision))
@@ -4569,9 +4572,9 @@ async function importJournalRoute(req, res) {
 }
 
 async function importProofRoute(req, res) {
-    const { scope, avatar, operation } = req.body || {};
+    const { scope, avatar, operation, provider, source } = req.body || {};
     if (typeof avatar !== 'string' || !reviewAvatarSyntax.test(avatar)
-        || typeof operation !== 'string' || !importUuid.test(operation)) return res.sendStatus(400);
+        || typeof operation !== 'string' || !importUuid.test(operation) || !validImportSource(provider, source)) return res.sendStatus(400);
     const directories = await getCharacterProfile(req);
     if (!directories || sha256(directories.profile) !== scope) return res.sendStatus(409);
     try {
@@ -4580,8 +4583,12 @@ async function importProofRoute(req, res) {
             const file = join(directories.dir, avatar);
             const bytes = await readProfileFile(file, await lstat(file, { bigint:true }), CARD_LIMIT);
             const { card } = cardPngData(bytes, codec);
+            const extensions = card.data.extensions ?? card.extensions;
+            const sourceData = extensions?.[provider];
+            const linked = provider === 'chartavern' ? sourceData?.path?.toLowerCase() === source.toLowerCase()
+                : String(sourceData?.id ?? '') === source;
             return {
-                matches: card.data.extensions?.character_library_import_id === operation,
+                linked, matches:linked && extensions?.character_library_import_id === operation,
                 revision:sha256(bytes),
             };
         });
@@ -4738,7 +4745,7 @@ function applyTagStep(run, index, mode, directory, codec) {
 }
 
 async function libraryTagOperation(req, res) {
-    const { action, scope, avatars, id, label, entries, cursor = 0, mode, expected, skipped = 0, unavailable = 0, references = [] } = req.body ?? {};
+    const { action, scope, avatars, id, label, entries, cursor = 0, mode, expected, skipped = 0, unavailable = 0, references = [], skipDetails = [] } = req.body ?? {};
     try {
         const context = await getTagProfile(req);
         if (!context || scope && scope !== context.scope) return res.sendStatus(409);
@@ -4767,6 +4774,10 @@ async function libraryTagOperation(req, res) {
                 || !Number.isSafeInteger(skipped) || skipped < 0 || !Number.isSafeInteger(unavailable)
                 || unavailable < 0 || unavailable > skipped || !Array.isArray(references) || references.length > 128
                 || references.some(ref => !record(ref) || !safeTagList([ref.from,ref.to]) || !ref.from.trim() || !ref.to.trim())
+                || !Array.isArray(skipDetails) || skipDetails.length > skipped
+                || entries.length + skipDetails.length > TAG_PLAN_CAP
+                || skipDetails.some(item => !record(item) || typeof item.avatar !== 'string' || !reviewAvatarSyntax.test(item.avatar)
+                    || !['unavailable','unchanged'].includes(item.reason))
                 || !entries.every(item => record(item)
                     && typeof item.avatar === 'string' && reviewAvatarSyntax.test(item.avatar)
                     && typeof item.revision === 'string' && revisionSyntax.test(item.revision)
@@ -4775,12 +4786,21 @@ async function libraryTagOperation(req, res) {
             if (readTagFile(files, TAG_LATEST, true) !== expected) return res.sendStatus(409);
             const filename = '_cl_tag_plan_' + id + '.json';
             if (readTagFile(files, filename, true) !== null) return res.sendStatus(409);
-            const data = JSON.stringify({ id, label, skipped, unavailable, references:references.map(({from,to}) => ({from,to})), entries:entries.map(({ avatar, revision, before, after }) =>
+            const data = JSON.stringify({ id, label, skipped, unavailable, references:references.map(({from,to}) => ({from,to})),
+                skipDetails:skipDetails.map(({avatar,reason}) => ({avatar,reason})), entries:entries.map(({ avatar, revision, before, after }) =>
                 ({ avatar, revision, before, after })) });
             if (Buffer.byteLength(data) >= TAG_PLAN_LIMIT) return res.sendStatus(413);
             replaceProfileFile(files, filename, data);
             replaceProfileFile(files, TAG_LATEST, id);
             return res.json({ id });
+        }
+        if (action === 'details') {
+            const run = readTagRun(files, id);
+            const rows = run.plan.entries.map(({avatar}, index) => ({
+                avatar, apply:run.states.apply.get(index)?.state ?? 'pending',
+                undo:run.states.undo.get(index)?.state ?? null,
+            }));
+            return res.json({ run:summarizeTagRun(run), rows, skips:run.plan.skipDetails ?? [] });
         }
         if (action === 'references') {
             const run = readTagRun(files, id);

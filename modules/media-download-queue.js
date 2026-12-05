@@ -1,6 +1,7 @@
 import { t as clLocaleText } from './i18n.js';
 import { markupText as clLocaleMarkup } from './i18n.js';
 import CoreAPI from './core-api.js';
+import { createLibraryJob, withLibraryMediaJob } from './library-job.js';
 
 // ========================================
 // MEDIA DOWNLOAD QUEUE
@@ -13,6 +14,7 @@ import CoreAPI from './core-api.js';
 
 const QUEUE_FILE = '_cl_media_dl_queue.json';
 const STORAGE_VERSION = 1;
+const currentMediaOwner = () => globalThis.getLibraryAnalysisContext?.()?.scope ?? null;
 
 let jobs = [];              // rich in-memory jobs, FIFO by enqueue order
 let working = false;
@@ -72,8 +74,8 @@ function serializeQueue() {
     return {
         version: STORAGE_VERSION,
         jobs: jobs
-            .filter(j => j.state === 'pending' || j.state === 'active')
-            .map(j => ({ avatar: j.avatar, name: j.name, folderName: j.folderName, phases: j.phases })),
+            .filter(j => (!j.owner || j.owner === currentMediaOwner()) && (j.state === 'pending' || j.state === 'active'))
+            .map(j => ({ id:j.id, owner:j.owner, avatar: j.avatar, name: j.name, folderName: j.folderName, phases: j.phases })),
     };
 }
 
@@ -81,6 +83,8 @@ async function saveQueueFile() {
     // First write may land before the boot read finished; complete the read
     // first so we never clobber a file we havent seen
     if (!loaded) await loadQueueFile();
+    const owner = currentMediaOwner();
+    if (jobs.some(job => job.owner && job.owner !== owner)) return;
     if (saving) {
         saveQueued = true;
         return;
@@ -160,6 +164,7 @@ export function enqueueJob(payload) {
     if (existing !== -1) jobs.splice(existing, 1);
     const pseudoChar = payload.pseudoChar ? { ...payload.pseudoChar, avatar } : undefined;
     jobs.push({
+        ...createLibraryJob({ id:'media:' + avatar, owner:currentMediaOwner(), type:'media', state:'pending' }),
         avatar,
         name: payload.name || avatar,
         folderName: payload.folderName,
@@ -259,28 +264,32 @@ async function runNext() {
         const char = CoreAPI.getAllCharacters().find(c => c.avatar === job.avatar) || job.pseudoChar;
         if (!char) throw new Error('Character not found in library');
 
-        const result = await CoreAPI.downloadCharacterMedia(char, job.folderName, {
-            embeddedUrls: job.embeddedUrls,
-            lorebookUrls: job.lorebookUrls,
-            galleryPageUrls: job.galleryPageUrls,
-            providerOverride: job.providerOverride,
-            phases: job.phases,
-            signal: abortController.signal,
-            onPhaseStart: (phase, ctx) => {
-                job.progress.phase = phase;
-                job.progress.done = 0;
-                job.progress.total = ctx?.count || 0;
-                notify();
-            },
-            onProgress: (phase, current, total) => {
-                job.progress.phase = phase;
-                job.progress.done = current;
-                job.progress.total = total;
-                notify();
-            },
+        const signal = abortController.signal;
+        const result = await withLibraryMediaJob(job.owner, { signal }, () => {
+            if (job.owner && job.owner !== currentMediaOwner()) throw new Error('Media profile changed');
+            return CoreAPI.downloadCharacterMedia(char, job.folderName, {
+                embeddedUrls: job.embeddedUrls,
+                lorebookUrls: job.lorebookUrls,
+                galleryPageUrls: job.galleryPageUrls,
+                providerOverride: job.providerOverride,
+                phases: job.phases,
+                signal,
+                onPhaseStart: (phase, ctx) => {
+                    job.progress.phase = phase;
+                    job.progress.done = 0;
+                    job.progress.total = ctx?.count || 0;
+                    notify();
+                },
+                onProgress: (phase, current, total) => {
+                    job.progress.phase = phase;
+                    job.progress.done = current;
+                    job.progress.total = total;
+                    notify();
+                },
+            });
         });
 
-        job.totals = result?.totals || null;
+        job.totals = job.result = result?.totals || null;
         if (result?.aborted) {
             job.state = 'aborted';
             job.error = 'Cancelled';
@@ -289,11 +298,12 @@ async function runNext() {
             job.error = `${result?.totals?.errors || 0} download error(s)`;
         } else {
             job.state = 'done';
+            job.resumable = false;
             CoreAPI.markMediaLocalizationComplete(job.avatar);
         }
     } catch (e) {
-        job.state = 'failed';
-        job.error = e?.message || 'Download failed';
+        job.state = abortController?.signal.aborted ? 'aborted' : 'failed';
+        job.error = job.state === 'aborted' ? 'Cancelled' : e?.message || 'Download failed';
         console.error('[MediaDLQueue] Job failed:', job.avatar, e);
     } finally {
         working = false;
@@ -316,6 +326,7 @@ async function resumePersistedJobs() {
     const all = CoreAPI.getAllCharacters();
     let resumed = 0;
     for (const entry of persisted) {
+        if (entry?.owner && entry.owner !== currentMediaOwner()) continue;
         if (!entry?.avatar || !entry.folderName) {
             CoreAPI.debugLog('[MediaDLQueue] Resume skip (malformed entry):', JSON.stringify(entry));
             continue;
@@ -331,6 +342,7 @@ async function resumePersistedJobs() {
         }
         if (jobs.some(j => j.avatar === avatar)) continue;
         jobs.push({
+            ...createLibraryJob({ id:entry.id || 'media:' + avatar, owner:currentMediaOwner(), type:'media', state:'pending' }),
             avatar,
             name: entry.name || avatar,
             folderName: entry.folderName,

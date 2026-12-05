@@ -3,6 +3,7 @@ import { bindText, t } from '../i18n.js';
 import { createDiscoveryAdapters, discoveryAvatar } from './discovery-adapters.js';
 import { DiscoverySearch, DISCOVERY_LIMIT, withDiscoveryDeadline } from './discovery-search.js';
 import { DiscoveryImportQueue } from './discovery-import-queue.js';
+import { withLibraryMediaJob } from '../library-job.js';
 import { createImportJournal, importJobState } from './import-journal.js';
 import { FinderView } from './finder-view.js';
 import { loadBookmarks, toggleBookmark, getCachedBookmarks } from '../saved-for-later.js';
@@ -470,10 +471,10 @@ export class DiscoveryView {
         const avatar = source.matches[0].avatar;
         if (entry.avatar && avatar !== entry.avatar) return null;
         const response = await this.api.apiRequest('/plugins/cl-helper/library-import-proof', 'POST',
-            { scope:owner, operation:entry.id, avatar });
+            { scope:owner, operation:entry.id, avatar, provider:item.provider, source:item.id });
         if (!response?.ok) return null;
         const proof = await response.json();
-        if (!proof.matches) return null;
+        if (!proof.matches && !(entry.phase === 'reviewing' && proof.linked)) return null;
         return { avatar, revision:proof.revision };
     }
 
@@ -484,16 +485,17 @@ export class DiscoveryView {
         try {
             const { jobs } = await this.journal.read(job.owner);
             const entry = jobs.find(row => row.id === job.id);
-            if (!entry || !['writing','written','completed','media','partial'].includes(entry.phase)) {
+            if (!entry || !['reviewing','writing','written','completed','media','partial'].includes(entry.phase)) {
                 throw new Error('This write cannot be reconciled automatically');
             }
             await this.api.refreshCharacters(true);
             const proof = await this.verifyImport(job.item, entry, job.owner);
             if (!proof) throw new Error('Could not confirm the saved card');
-            if (['writing','written'].includes(entry.phase)) {
+            if (['reviewing','writing','written'].includes(entry.phase)) {
                 await this.journal.reconcile(job.owner, job.id, entry.attempt, entry.phase, proof.revision, proof.avatar);
             }
-            job.state = ['media','partial'].includes(entry.phase) ? 'partial' : 'imported';
+            job.state = entry.phase === 'reviewing' ? 'linked'
+                : ['media','partial'].includes(entry.phase) ? 'partial' : 'imported';
             job.message = '';
         } catch {
             job.message = t('discovery.journal.unconfirmed');
@@ -508,10 +510,7 @@ export class DiscoveryView {
         job.busy = true;
         this.paintQueue();
         try {
-            const locks = globalThis.navigator?.locks;
-            if (!locks) throw new Error('Media lock unavailable');
-            await locks.request('character-library:import-media:' + job.owner, { ifAvailable:true }, async lock => {
-                if (!lock) throw new Error('Media download already running');
+            await withLibraryMediaJob(job.owner, { ifAvailable:true }, async () => {
                 const { jobs } = await this.journal.read(job.owner);
                 const entry = jobs.find(row => row.id === job.id);
                 if (!entry || !['completed','media','partial'].includes(entry.phase)) throw new Error('Import media unavailable');

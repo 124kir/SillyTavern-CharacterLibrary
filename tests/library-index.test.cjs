@@ -534,9 +534,11 @@ test('journal checkpoints survive a new reader, recover a damaged copy, and isol
     assert.equal((await post(first, { ...recovered, jobs:[{ ...working, phase:'written', avatar:'Proof.png' }] })).statusCode, 200);
     assert.equal((await get(first)).body.recovered, false);
     const cardPath = join(first.characters, 'Proof.png');
-    save(first, 'Proof.png', card('Proof', { extensions:{ character_library_import_id:id } }));
-    const proof = () => request('post /library-import-proof', first, { body:{ scope:firstState.scope, operation:id, avatar:'Proof.png' } });
-    assert.deepEqual((await proof()).body, { matches:true, revision:createHash('sha256').update(fs.readFileSync(cardPath)).digest('hex') });
+    save(first, 'Proof.png', card('Proof', { extensions:{ character_library_import_id:id, chartavern:{path:'synthetic/example'} } }));
+    const proof = () => request('post /library-import-proof', first, { body:{ scope:firstState.scope, operation:id, avatar:'Proof.png', provider:'chartavern', source:'synthetic/example' } });
+    assert.deepEqual((await proof()).body, { matches:true, linked:true, revision:createHash('sha256').update(fs.readFileSync(cardPath)).digest('hex') });
+    save(first, 'Proof.png', card('Proof', { extensions:{ character_library_import_id:id, chartavern:{path:'synthetic/different'} } }));
+    assert.equal((await proof()).body.matches, false);
     blockedOpen = { suffix:'Proof.png', code:'EIO' };
     assert.equal((await proof()).statusCode, 503);
     fs.writeFileSync(join(first.files, '_cl_import_journal_recovery.json'), '{simulated corruption');
@@ -600,6 +602,9 @@ test('bulk tags recover from partial failure, preserve PNG fields, and undo only
     const undone = (await post('step', { scope, id, mode:'undo', cursor:undo.cursor })).body;
     assert.equal(undone.run.completed, 12);
     assert.equal(undone.run.conflicts, 1);
+    const {rows} = (await post('details', {scope,id})).body;
+    assert.deepEqual(rows[1], {avatar:avatars[1], apply:'changed', undo:'conflict'});
+    assert.deepEqual(rows[12], {avatar:avatars[12], apply:'conflict', undo:null});
     assert.deepEqual(fs.readFileSync(join(directories.characters, avatars[1])), changedBeforeUndo);
     assert.deepEqual(JSON.parse(parser.read(fs.readFileSync(join(directories.characters, avatars[0])))).data, original.data);
     assert.equal((await post('step', { scope, id, mode:'apply' })).statusCode, 409);

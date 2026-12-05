@@ -1,5 +1,13 @@
 # Changelog
 
+## 7.13.1 — Smart Library Management candidate
+
+- Resume Universal Discovery imports with a profile journal and check the saved PNG before continuing an uncertain write.
+- Preview and journal bulk tag changes, with revision checks for resumed writes and undo.
+- Reconcile selected tag references in character filters, presets and Smart Collections.
+- Search local cards and collections in My Library and distinguish incomplete and rate-limited provider responses.
+- Bundle cl-helper 1.12.16.
+
 ## 7.13.0 — Intelligent Library Engine
 
 - Store revision-bound fingerprints for duplicate review and Quality. Reconcile only changed cards after the first scan.

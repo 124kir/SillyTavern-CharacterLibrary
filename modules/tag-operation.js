@@ -1,6 +1,6 @@
 import { t } from './i18n.js';
 import * as CoreAPI from './core-api.js';
-import { createLibraryJob } from './library-job.js';
+import { createLibraryJob, newLibraryJobId } from './library-job.js';
 import { reconcileStoredTagReferences } from './tag-references.js';
 
 const route = '/plugins/cl-helper/library-tag-operation';
@@ -18,15 +18,23 @@ export async function planTagOperation({ carriers, label, mutate, stopped, refer
     if (avatars.length > 10000) throw new Error(t('tags.operation.limit'));
     const chars = new Map(carriers.map(card => [card.avatar, card]));
     const { scope, run } = await tagOperationStatus();
-    const entries = [];
+    const entries = [], skipDetails = [];
     let skipped = 0, unavailable = 0;
     for (let offset = 0; offset < avatars.length; offset += 32) {
         if (stopped?.()) return null;
         const { rows } = await request('preview', { scope, avatars:avatars.slice(offset, offset + 32) });
         for (const row of rows) {
-            if (row.unavailable) { skipped++; unavailable++; continue; }
+            if (row.unavailable) {
+                skipped++; unavailable++;
+                skipDetails.push({avatar:row.avatar,reason:'unavailable'});
+                continue;
+            }
             const after = mutate([...row.tags], chars.get(row.avatar));
-            if (!after || JSON.stringify(after) === JSON.stringify(row.tags)) { skipped++; continue; }
+            if (!after || JSON.stringify(after) === JSON.stringify(row.tags)) {
+                skipped++;
+                skipDetails.push({avatar:row.avatar,reason:'unchanged'});
+                continue;
+            }
             entries.push({ avatar:row.avatar, revision:row.revision, before:row.tags, after });
         }
     }
@@ -38,8 +46,8 @@ export async function planTagOperation({ carriers, label, mutate, stopped, refer
         message:t('tags.operation.preview', { changes:entries.length, skipped }),
         confirmLabel:t('tags.operation.apply'), content:notes, danger:true });
     if (!ok || stopped?.() || !entries.length) return null;
-    const id = crypto.randomUUID();
-    await request('create', { scope, expected:run?.id ?? null, id, label, entries, skipped, unavailable, references });
+    const id = newLibraryJobId();
+    await request('create', { scope, expected:run?.id ?? null, id, label, entries, skipped, unavailable, references, skipDetails });
     return { scope, id, label };
 }
 
@@ -79,4 +87,12 @@ export function reportTagOperation(job) {
     const { completed, skipped, failed, conflicts, pending } = job.result;
     CoreAPI.showToast(t('tags.operation.report', { completed, skipped, failed, conflicts, pending }),
         job.state === 'completed' ? 'success' : 'warning');
+}
+
+export async function downloadTagOperationReport() {
+    const {scope, run} = await tagOperationStatus();
+    if (!run) return;
+    const details = await request('details', {scope, id:run.id});
+    const blob = new Blob([JSON.stringify(details,null,2)], { type:'application/json' });
+    CoreAPI.downloadBlobAsFile(blob, 'character-library-tags-' + run.id + '.json');
 }

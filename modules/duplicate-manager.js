@@ -1,3 +1,4 @@
+import { createLibraryReadJob } from './library-job.js';
 import { isLibraryAnalysisCurrent, loadLibraryFingerprints, prepareLibraryAnalysis } from './library-fingerprints.js';
 import { t as clLocaleText } from './i18n.js';
 import { bindText, number, option, t } from './i18n.js';
@@ -245,7 +246,7 @@ function localTagIndex() {
 
 async function runScan() {
     if (scan || busy) return;
-    const owner = scan = new AbortController();
+    const owner = scan = createLibraryReadJob('deduplication');
     const { signal } = owner;
     notice();
     const includeSimilar = $('Similar').checked;
@@ -257,6 +258,7 @@ async function runScan() {
     try {
         const context = await prepareLibraryAnalysis();
         signal.throwIfAborted();
+        owner.owner = context?.scope ?? null;
         const chars = CoreAPI.getAllCharacters().slice();
         const fingerprints = await loadLibraryFingerprints(context, 'review', signal, (done, total) => {
             $('Bar').value = done;
@@ -303,12 +305,14 @@ async function runScan() {
         const indexed = await indexDuplicateReview(rows, {
             includeSimilar, signal,
             onProgress(phase, done, total) {
-                $('Bar').value = done;
+                owner.progress = { phase, done, total };
+                $('Bar').value = owner.progress.done;
                 bindText($('Progress'), 'duplicate.scan.phase', { phase, done, total });
             },
         });
         signal.throwIfAborted();
         if (!isLibraryAnalysisCurrent(context)) throw new Error(t('ui.results-are-from-the-last-scan-and'));
+        Object.assign(owner, { state:'completed', result:{ cards:rows.length }, resumable:false });
         result = indexed;
         rowsByAvatar = new Map(rows.map(row => [row.avatar, row]));
         counts = new Map();
@@ -334,10 +338,11 @@ async function runScan() {
         refreshStatuses();
         page = 0;
         bindText($('Scan'), 'ui.rescan-library');
-        bindText($('Progress'), 'duplicate.scan.complete', { count:rows.length, insufficient:result.insufficient.length });
+        bindText($('Progress'), 'duplicate.scan.complete', { count:owner.result.cards, insufficient:result.insufficient.length });
     } catch (error) {
-        if (signal.aborted) bindText($('Progress'), 'ui.scan-cancelled-previous-results-retained');
-        else bindText($('Progress'), 'duplicate.scan.stopped', { reason:error.message });
+        owner.state = signal.aborted ? 'cancelled' : 'failed';
+        if (owner.state === 'cancelled') bindText($('Progress'), 'ui.scan-cancelled-previous-results-retained');
+        else { owner.error = error.message; bindText($('Progress'), 'duplicate.scan.stopped', { reason:owner.error }); }
     } finally {
         scan = null;
         $('Bar').hidden = true;

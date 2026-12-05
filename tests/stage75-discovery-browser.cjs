@@ -1,4 +1,4 @@
-const {start,context,library,launch,seed,readablePng,assert,fs,path,here,png,st,until} = require('./stand74.cjs');
+const {start,base,context,library,launch,seed,readablePng,assert,fs,path,here,png,st,until} = require('./stand74.cjs');
 const {pathToFileURL}=require('node:url');
 const log = path.join(here, '75-upstream-' + Date.now() + '.jsonl');
 process.env.CL_DISCOVERY_UPSTREAM_LOG = log;
@@ -235,6 +235,116 @@ async function desktop(browser, ctPng) {
     await c.close();
 }
 
+async function interruptedWriteAndMedia(browser, ctPng) {
+    const {context:c} = await context(browser);
+    const first = await library(c);
+    await browserRoutes(first, ctPng);
+    await open(first);
+    const sid = 'fixture06';
+    await first.evaluate(async id => {
+        const {DiscoveryView} = await import('../modules/providers/discovery-view.js');
+        const view = window.ProviderRegistry.getOnlineViews().find(candidate => candidate instanceof DiscoveryView);
+        await view.addToQueue({provider:'spicychat',id,name:'Synthetic ' + id,raw:{}});
+    }, sid);
+    await first.locator('#discoveryImportQueue li[data-state=queued]').getByText('Synthetic ' + sid).waitFor(timeout);
+    await first.close();
+
+    const second = await library(c);
+    await browserRoutes(second,ctPng);
+    await open(second);
+    const recovered = second.locator('#discoveryImportQueue li[data-state=failed]').filter({hasText:sid});
+    await recovered.getByRole('button',{name:'Requeue'}).click();
+    let writes = 0;
+    await second.route('**/api/characters/import', async route => {
+        const response = await route.fetch();
+        assert.equal(response.status(),200);
+        writes++;
+        await route.abort('connectionreset');
+    });
+    await second.getByRole('button',{name:'Start queue'}).click();
+    const lost = second.locator('#discoveryImportQueue li[data-state=uncertain]').filter({hasText:sid});
+    await lost.or(second.locator('#preImportDuplicateModal.visible')).first().waitFor(timeout);
+    if (await second.locator('#preImportDuplicateModal.visible').isVisible()) await second.locator('#preImportAnyway').click();
+    await lost.waitFor(timeout);
+    assert.equal(writes,1);
+    await second.close();
+
+    const third = await library(c);
+    await open(third);
+    const uncertain = third.locator('#discoveryImportQueue li[data-state=uncertain]').filter({hasText:sid});
+    await uncertain.getByRole('button',{name:'Check saved card'}).click();
+    const imported = third.locator('#discoveryImportQueue li[data-state=imported]').filter({hasText:sid});
+    await imported.waitFor(timeout);
+    await third.evaluate(() => {
+        window.downloadCharacterMedia = () => new Promise(() => {});
+    });
+    await imported.getByRole('button',{name:'Download media'}).click();
+    await third.locator('#discoveryImportQueue li[data-state=partial]').filter({hasText:sid})
+        .getByText('Downloading media').waitFor(timeout);
+    await third.close();
+
+    const fourth = await library(c);
+    await open(fourth);
+    const partial = fourth.locator('#discoveryImportQueue li[data-state=partial]').filter({hasText:sid});
+    await partial.getByRole('button',{name:'Resume media'}).click();
+    await fourth.locator('#discoveryImportQueue li[data-state=imported]').filter({hasText:sid})
+        .getByText('Media download complete').waitFor(timeout);
+    const countImported = await fourth.evaluate(id => window.getAllCharacters().filter(card =>
+        window.ProviderRegistry.getProvider('spicychat').getLinkInfo(card)?.id === id).length,sid);
+    assert.equal(countImported,1);
+    await c.close();
+    return sid;
+}
+
+async function verifyTagsAndSearch(browser) {
+    const {context:c} = await context(browser);
+    const avatar = await seed(c,'Smart Stage Acceptance',{}, {tags:['Smart Stage Old']});
+    const csrf = await (await c.request.get(base + '/csrf-token')).json();
+    const headers = { 'X-CSRF-Token':csrf.token };
+    const rule = {field:'tags',operator:'includes',value:'Smart Stage Old'};
+    const presetName = '_cl_filterpresets.json', collectionName = '_cl_smart_collections.json';
+    const write = async (name, value) => {
+        const response = await c.request.post(base + '/api/plugins/cl-helper/library-storage-cas', {
+            headers, data:{name,expected:null,data:JSON.stringify(value)},
+        });
+        assert.equal(response.status(),200);
+    };
+    await write(presetName,{ version:1,char:[{uid:'acceptance',name:'Smart preset',rules:[rule]}],chat:[] });
+    await write(collectionName,{ version:1,collections:[{id:'acceptance',name:'Smart Stage Collection',mode:'or',
+        rules:[{...rule,operator:'excludes'},{field:'localTags',operator:'includes',value:'Smart Stage Old'}]}] });
+    const page = await library(c);
+    await page.waitForFunction(() => window.clLibraryReady);
+    await page.locator('#tagsManagerBtn').evaluate(node => node.click());
+    const manager = page.locator('#tagsManagerModal');
+    await manager.locator('.tgm-row').filter({hasText:'Smart Stage Old'}).locator('[data-act=rename]').click(timeout);
+    await manager.locator('.tgm-rename-input').fill('Smart Stage Canonical');
+    await manager.locator('.tgm-rename-input').press('Enter');
+    await page.getByRole('button',{name:'Update tags and references'}).click(timeout);
+    await page.getByRole('button',{name:'Apply tags'}).click(timeout);
+    const appliedPreset = async () => (await (await c.request.get(base + '/user/files/' + presetName)).json()).char[0].rules[0].value;
+    const savedCollection = async () => (await (await c.request.get(base + '/user/files/' + collectionName)).json()).collections[0];
+    await until(async () => await appliedPreset() === 'Smart Stage Canonical' &&
+        (await savedCollection()).rules[0].value === 'Smart Stage Canonical');
+    assert.deepEqual((await readablePng(avatar)).data.tags,['Smart Stage Canonical']);
+    const collection = await savedCollection();
+    assert.equal(collection.mode,'or');
+    assert.equal(collection.rules[0].operator,'excludes');
+    assert.equal(collection.rules[1].value,'Smart Stage Old');
+    await manager.locator('#tgmUndoBtn').click(timeout);
+    await page.getByRole('button',{name:'Restore tags'}).click(timeout);
+    await until(async () => await appliedPreset() === 'Smart Stage Old' && (await savedCollection()).rules[0].value === 'Smart Stage Old');
+    assert.deepEqual((await readablePng(avatar)).data.tags,['Smart Stage Old']);
+
+    await manager.locator('#tgmCloseBtn').click(timeout);
+    await page.evaluate(() => window.openMyLibrary());
+    const overlay = page.locator('#myLibraryOverlay');
+    await overlay.getByRole('searchbox',{name:'Search cards and collections'}).fill('Smart Stage');
+    await overlay.getByText('Smart Stage Collection',{exact:true}).waitFor(timeout);
+    await overlay.getByRole('button',{name:/Smart Stage Acceptance/}).click(timeout);
+    await page.locator('#charModal').waitFor(timeout);
+    await c.close();
+}
+
 async function mobile(browser, width, ctPng) {
     const {context:c} = await context(browser,width);
     const page = await library(c);
@@ -274,7 +384,17 @@ let browser, stop;
         data:{name:'Synthetic Tavern',creator:'Tavern Author',description:'Tavern public definition',first_mes:'Tavern greeting',
             scenario:'',tags:['Adventure'],extensions:{}}
     })));
-    await desktop(browser,ctPng);
-    for (const width of [360,390]) await mobile(browser,width,ctPng);
+    if (!process.argv.includes('--smart-only')) {
+        await desktop(browser,ctPng);
+        for (const width of [360,390]) await mobile(browser,width,ctPng);
+    }
+    const sid = await interruptedWriteAndMedia(browser,ctPng);
+    await stop();
+    stop = await start('new',path.join(__dirname,'discovery-network-fixture.cjs'));
+    const journalResponse = await fetch(base + '/api/plugins/cl-helper/library-import-journal');
+    assert.equal(journalResponse.status,200);
+    const journal = await journalResponse.json();
+    assert.equal(journal.jobs.find(job => job.source === sid)?.phase,'media-completed');
+    await verifyTagsAndSearch(browser);
     console.log('PASS Discovery desktop and mobile, three real fixture transports, abort, retry, paging, bookmarks, preview, compare, queue and shared Botbooru cooldown');
 })().catch(error=>{console.error(error);process.exitCode=1;}).finally(async()=>{if(browser)await browser.close();if(stop)await stop();});

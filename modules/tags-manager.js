@@ -3,7 +3,7 @@ import { t as clLocaleText } from './i18n.js';
 import { t as clText } from './i18n.js';
 import * as CoreAPI from './core-api.js';
 import { canonicalTagKey } from './tag-references.js';
-import { planTagOperation, executeTagOperation, reportTagOperation, tagOperationStatus } from './tag-operation.js';
+import { planTagOperation, executeTagOperation, reportTagOperation, tagOperationStatus, downloadTagOperationReport } from './tag-operation.js';
 
 const debugLog = (...args) => {
     if (CoreAPI.getSetting?.('debugMode')) {
@@ -251,14 +251,17 @@ async function resumeLastRun() {
 function updateUndoButton() {
     const undo = document.getElementById('tgmUndoBtn');
     const resume = document.getElementById('tgmResumeBtn');
-    if (!undo || !resume) return;
+    const report = document.getElementById('tgmReportBtn');
+    if (!undo || !resume || !report) return;
     tagOperationStatus().then(({run}) => {
         const remaining = run?.pending || run?.failed || run?.referencesPending && !run.conflicts && !run.unavailable;
         undo.classList.toggle('hidden', !run?.changed || run.mode === 'undo');
         resume.classList.toggle('hidden', !remaining);
+        report.classList.toggle('hidden', !run);
     }).catch(() => {
         undo.classList.add('hidden');
         resume.classList.add('hidden');
+        report.classList.add('hidden');
     });
 }
 
@@ -1002,6 +1005,9 @@ function setupEventListeners() {
     document.getElementById('tgmAbortBtn')?.addEventListener('click', () => { runAborted = true; });
     document.getElementById('tgmUndoBtn')?.addEventListener('click', undoLastRun);
     document.getElementById('tgmResumeBtn')?.addEventListener('click', resumeLastRun);
+    document.getElementById('tgmReportBtn')?.addEventListener('click', () => {
+        downloadTagOperationReport().catch(error => CoreAPI.showToast(error.message,'error'));
+    });
     document.getElementById('tgmDupeChip')?.addEventListener('click', () => {
         showingDupes = !showingDupes;
         renderLibraryTab();
@@ -1079,6 +1085,7 @@ function injectModal() {
                     <div class="tgm-toolbar">
                         <input data-cl-i18n-placeholder="ui.search-tags-cfb5bae7" data-cl-i18n-title="ui.filter-the-tag-list-also-filters-9fb627a3" type="search" id="tgmSearchInput" class="cl-input" placeholder="Search tags..." autocomplete="one-time-code" title="Filter the tag list (also filters the duplicate review)">
                         <button id="tgmSortBtn" class="tgm-icon-btn tgm-tool-btn"><i class="fa-solid fa-arrow-down-a-z"></i></button>
+                        <button id="tgmReportBtn" data-cl-i18n-title="tags.operation.download-report" class="tgm-icon-btn tgm-tool-btn hidden" title="Download report"><i class="fa-solid fa-file-arrow-down"></i></button>
                         <button id="tgmResumeBtn" data-cl-i18n-title="tags.operation.resume" class="tgm-icon-btn tgm-tool-btn hidden" title="Resume"><i class="fa-solid fa-play"></i></button>
                         <button data-cl-i18n-title="ui.undo-last-bulk-run-795c6038" id="tgmUndoBtn" class="tgm-icon-btn tgm-tool-btn hidden" title="Undo last bulk run"><i class="fa-solid fa-clock-rotate-left"></i></button>
                         <button data-cl-i18n-text="ui.dupes-6cfd8305" id="tgmDupeChip" class="tgm-dupe-chip hidden"><i class="fa-solid fa-triangle-exclamation"></i> <span></span> dupes</button>
