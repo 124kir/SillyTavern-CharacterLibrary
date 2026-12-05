@@ -2,6 +2,7 @@
 const MIN_INTERVAL_MS = 3000;
 const FALLBACK_COOLDOWN_MS = 15000;
 const MAX_RETRIES = 2;
+const MAX_PENDING = 50;
 
 export function retryDelay(header, now) {
     if (typeof header !== 'string' || !header.trim()) return null;
@@ -93,6 +94,7 @@ export function createDownloadQueue({ now = Date.now, wait = sleep, coordinator 
                 if (retries++ >= MAX_RETRIES) {
                     const limited = new Error('Botbooru is rate limiting full card downloads. Try again after the cooldown.', { cause: error });
                     limited.status = 429;
+                    limited.retryAfter = String(Math.ceil((nextStart - now()) / 1000));
                     throw limited;
                 }
             }
@@ -124,6 +126,10 @@ export function createDownloadQueue({ now = Date.now, wait = sleep, coordinator 
     return function download(request, { signal, onProgress } = {}) {
         return new Promise((resolve, reject) => {
             signal?.throwIfAborted();
+            if (pending.length >= MAX_PENDING) {
+                reject(Object.assign(new Error('Botbooru download queue is full'), { status:503 }));
+                return;
+            }
             const job = { request, signal, onProgress, resolve, reject };
             job.abort = () => {
                 const index = pending.indexOf(job);

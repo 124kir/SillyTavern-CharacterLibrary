@@ -58,7 +58,8 @@ export class DiscoveryView {
         this.byId = new Map(this.sources.map(source => [source.id, source]));
         this.search = new DiscoverySearch(this.sources, { onChange: () => this.paintResults() });
         this.queue = new DiscoveryImportQueue({
-            run: (item, onWriteStart) => this.import(item, onWriteStart),
+            owner: () => window.getLibraryAnalysisContext?.()?.scope ?? null,
+            run: (item, onWriteStart, context) => this.import(item, onWriteStart, context),
             onChange: () => { this.paintQueue(); this.paintResults(); this.refreshPreviewImport(); },
         });
         this.updateLibrary = () => { this.indexLibrary(); this.paintResults(); this.refreshPreviewImport(); };
@@ -591,7 +592,7 @@ export class DiscoveryView {
         this.queueEl.querySelector('[data-queue-actions]').replaceChildren(
             button(queue.paused ? t('discovery.queue.resume') : t('discovery.queue.start'), () => queue.start(), (!queue.paused && queue.running) || !remaining, 'queue-start'),
             button(t('discovery.queue.pause'), () => queue.pause(), !queue.running || queue.paused),
-            button(t('discovery.queue.cancel'), () => queue.cancelRemaining(), !remaining),
+            button(t('discovery.queue.cancel'), () => queue.cancelRemaining(), !remaining && !queue.running),
             button(t('discovery.queue.clear'), () => queue.clearFinished(), !queue.jobs.some(job => ['failed','imported','linked','updated','skipped','cancelled'].includes(job.state))),
         );
         const list = this.queueEl.querySelector('[data-queue-jobs]');
@@ -621,7 +622,7 @@ export class DiscoveryView {
             Math.min(2147483647, Math.min(...times) - now + 20));
     }
 
-    async import(item, onWriteStart) {
+    async import(item, onWriteStart, { signal } = {}) {
         this.indexLibrary();
         if (this.isOwned(item)) return { state:'skipped', message:clLocaleText("ui.already-in-your-library-1fcd2dcf") };
         const source = this.byId.get(item.provider);
@@ -630,13 +631,14 @@ export class DiscoveryView {
         // Bound remote downloads. Once the upload starts, let ST finish and verify
         // the write instead of treating cancellation as rollback.
         const timer = setTimeout(() => controller.abort(new DOMException('Download timed out', 'TimeoutError')), 90000);
+        const downloadSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
         let result;
         try {
             result = await source.provider.importCharacter(item.id, item.raw, {
-                discovery: true, signal: controller.signal,
+                discovery: true, signal: downloadSignal,
                 beforeWrite: async (data, prepared = {}) => {
                     clearTimeout(timer);
-                    controller.signal.throwIfAborted();
+                    downloadSignal.throwIfAborted();
                     this.indexLibrary();
                     if (this.isOwned(item)) decision = { state:'skipped', message:clLocaleText("ui.already-linked-664a1012") };
                     if (!decision) {

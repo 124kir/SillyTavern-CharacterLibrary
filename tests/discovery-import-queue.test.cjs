@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const {fixture,deferred} = require('./harness.cjs');
 
 async function queue(run,wait) {
-    const {DiscoveryImportQueue} = await fixture({real:['modules/providers/botbooru/download-queue.js']}).load('modules/providers/discovery-import-queue.js');
+    const {DiscoveryImportQueue} = await fixture({real:['modules/providers/botbooru/download-queue.js', 'modules/library-job.js']}).load('modules/providers/discovery-import-queue.js');
     return new DiscoveryImportQueue({run,wait,onChange() {}});
 }
 const item = id => ({id,provider:'botbooru',name:'Synthetic ' + id});
@@ -54,4 +54,23 @@ test('cancelling pending work leaves the current write to complete', async () =>
     assert.deepEqual(calls,['1']);
     assert.equal(q.jobs[0].state,'imported');
     assert.equal(q.jobs[1].state,'cancelled');
+});
+
+test('cancels work before a write and keeps the job identity', async () => {
+    const start = deferred();
+    const q = await queue(async (_item, write, {signal}) => {
+        await start.promise;
+        signal.throwIfAborted();
+        write();
+    });
+    q.add(item('before-write'));
+    const pending = q.start();
+    assert.equal(q.jobs[0].progress.phase, 'fetching');
+    q.cancelRemaining();
+    start.resolve();
+    await pending;
+    assert.equal(q.jobs[0].id, 'botbooru:before-write');
+    assert.equal(q.jobs[0].type, 'discovery-import');
+    assert.equal(q.jobs[0].state, 'cancelled');
+    assert.equal(q.jobs[0].result, null);
 });
