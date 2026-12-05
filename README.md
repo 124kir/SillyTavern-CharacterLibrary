@@ -13,7 +13,7 @@ Character Library makes large collections of SillyTavern character cards easier 
 
 ### Compared with upstream
 
-The direct comparison below records fork snapshot `e96079e` (7.13.1 with cl-helper 1.12.16) against upstream **7.2.4** from November 20, 2026 (`51fbd08`, cl-helper 1.12.2). These measurements describe that snapshot, not the current 7.14.0 candidate. The current Release Candidate is `d22f226` with cl-helper 1.12.17; use components from the same reviewed commit.
+The direct comparison below records fork snapshot `e96079e` (7.13.1 with cl-helper 1.12.16) against upstream **7.2.4** from November 20, 2026 (`51fbd08`, cl-helper 1.12.2). These measurements describe that snapshot, not the current 7.14.0 candidate. The current Release Candidate is `579c9d8` with cl-helper 1.12.17; use components from the same reviewed commit.
 
 | Workflow | Upstream 7.2.4 | Fork development revision |
 |---|---|---|
@@ -54,7 +54,7 @@ Dedicated catalogs include Botbooru, Character Tavern, Chub, DataCat, JanitorAI,
 
 ### Сравнение с оригиналом
 
-Прямое сравнение ниже относится к снимку форка `e96079e` (7.13.1 с cl-helper 1.12.16) и оригиналу **7.2.4** от 20 ноября 2026 года (`51fbd08`, cl-helper 1.12.2). Эти измерения относятся к тому снимку, а не к текущему кандидату 7.14.0. Текущий Release Candidate — `d22f226` с cl-helper 1.12.17; используйте компоненты из одного проверенного коммита.
+Прямое сравнение ниже относится к снимку форка `e96079e` (7.13.1 с cl-helper 1.12.16) и оригиналу **7.2.4** от 20 ноября 2026 года (`51fbd08`, cl-helper 1.12.2). Эти измерения относятся к тому снимку, а не к текущему кандидату 7.14.0. Текущий Release Candidate — `579c9d8` с cl-helper 1.12.17; используйте компоненты из одного проверенного коммита.
 
 | Сценарий | Оригинал 7.2.4 | Ревизия разработки форка |
 |---|---|---|
