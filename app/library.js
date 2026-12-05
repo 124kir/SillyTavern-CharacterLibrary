@@ -22311,6 +22311,7 @@ function findConfidentMatch(char, searchResults) {
     const normalize = value => String(value ?? '').normalize('NFKC').toLowerCase().trim().replace(/\s+/g,' ');
     const name = normalize(getCharacterName(char, ''));
     const creator = normalize(char.creator || char.data?.creator);
+    const hasCreator = creator && !GENERIC_CREATORS.has(creator);
     const description = (getCharField(char, 'description') || '').slice(0,4000);
     if (!name) return null;
     const similarityTo = text => typeof text === 'string' ? calculateTextSimilarity(description, text.slice(0,4000)) : 0;
@@ -22318,8 +22319,10 @@ function findConfidentMatch(char, searchResults) {
     for (const result of searchResults) {
         if (result.sourceState === 'conflict' || result.sourceState === 'unknown' || normalize(result.name) !== name) continue;
         const remoteCreator = normalize(result.creator || result.fullPath?.split('/')[0]);
+        const remoteHasCreator = remoteCreator && !GENERIC_CREATORS.has(remoteCreator);
+        if (hasCreator && remoteHasCreator && creator !== remoteCreator) continue;
         const similarity = Math.max(similarityTo(result.description), similarityTo(result.tagline));
-        const attributed = creator && remoteCreator === creator && !GENERIC_CREATORS.has(creator);
+        const attributed = hasCreator && remoteCreator === creator;
         if (similarity >= 0.65 || attributed && similarity >= 0.35) matches.push({ result, similarity });
     }
     matches.sort((a,b) => b.similarity - a.similarity);
@@ -26456,8 +26459,8 @@ function stringSimilarity(str1, str2) {
 function contentSimilarity(text1, text2) {
     if (!text1 || !text2) return 0;
     
-    const t1 = text1.toLowerCase().trim();
-    const t2 = text2.toLowerCase().trim();
+    const t1 = text1.normalize('NFKC').toLowerCase().trim();
+    const t2 = text2.normalize('NFKC').toLowerCase().trim();
     
     if (t1 === t2) return 1;
     if (!t1 || !t2) return 0;
@@ -26469,7 +26472,7 @@ function contentSimilarity(text1, text2) {
     
     // Extract words (3+ chars) for comparison
     const getWords = (text) => {
-        const words = text.match(/\b\w{3,}\b/g) || [];
+        const words = text.match(/[\p{L}\p{N}\p{M}_]{3,}/gu) || [];
         return new Set(words.map(w => w.toLowerCase()));
     };
     

@@ -96,5 +96,56 @@ test('source ranking keeps conflicted, generic-popular, and ambiguous homonyms o
     const popular = {name:'Fixture',creator:'Anonymous',starCount:2000,description:'Unrelated garden.'};
     assert.equal(context.findConfidentMatch(target,[conflict,popular,correct]),correct);
     assert.equal(context.findConfidentMatch(target,[conflict,popular]),null);
-    assert.equal(context.findConfidentMatch(target,[correct,{...correct,creator:'Another'}]),null);
+    assert.equal(context.findConfidentMatch(target,[correct,{...correct,id:'ambiguous-copy'}]),null);
+    assert.equal(context.findConfidentMatch(target,[correct,{...correct,creator:'Another'}]),correct);
+});
+
+test('source recommendations classify a labelled multilingual corpus without promoting conflicting authors', () => {
+    const { context, functions } = fixture({ globals: {
+        getCharacterName: card => card.name,
+        getCharField: (card, key) => card[key],
+        GENERIC_CREATORS: new Set(['', 'anonymous', 'unknown']),
+    } });
+    functions('app/library.js','stringSimilarity','contentSimilarity','calculateTextSimilarity','findConfidentMatch');
+    const local = {
+        name:'Fixture Harbor', creator:'Fixture Artist',
+        description:'Cautious captain follows a northern passage with a weathered compass and a loyal crew aboard the crimson ship.',
+    };
+    const russian = {
+        name:'Северная станция', creator:'Автор стенда',
+        description:'Осторожный капитан исследует северный пролив со старинным компасом и верной командой на деревянном корабле.',
+    };
+    const source = (changes = {}) => ({ ...local, sourceState:'candidate', id:'expected', ...changes });
+    const copied = source({ id:'copy', creator:'Different credited artist' });
+    const unrelated = source({ id:'unrelated', description:'An orchard where growers harvest apples and pears for an evening market.' });
+    const exact = source();
+    const corpus = [
+        { local, remote:[exact], truth:'expected' },
+        { local, remote:[source({name:'  Ｆixture   Harbor',creator:'FIXTURE ARTIST'})], truth:'expected' },
+        { local:russian, remote:[{...russian,id:'expected',description:russian.description.replace('деревянном','синем')}], truth:'expected' },
+        { local:{...local,creator:'Café Author'}, remote:[source({ creator:'Cafe\u0301 Author' })], truth:'expected' },
+        { local, remote:[source({ description:'',tagline:local.description })], truth:'expected' },
+        { local, remote:[source({ name:'Harbor sequel' })], truth:'expected' },
+        { local:russian, remote:[{...russian,id:'expected',description:local.description}], truth:'expected' },
+        { local, remote:[exact,source({ id:'mirror' })], truth:'expected' },
+        { local, remote:[unrelated] },
+        { local, remote:[source({sourceState:'conflict'})] },
+        { local, remote:[copied] },
+        { local, remote:[source({sourceState:'unknown'})] },
+        { local, remote:[source({name:'Another title'})] },
+        { local, remote:[source({creator:'Anonymous',description:'',starCount:20000})] },
+        { local, remote:[source({id:'mirror-one'}),source({id:'mirror-two'})] },
+        { local, remote:[] },
+    ];
+    const counts = { truePositive:0, falsePositive:0, falseNegative:0, trueNegative:0 };
+    for (const fixture of corpus) {
+        const match = context.findConfidentMatch(fixture.local, fixture.remote);
+        if (match && match.id === fixture.truth) counts.truePositive++;
+        else {
+            if (match) counts.falsePositive++;
+            if (fixture.truth) counts.falseNegative++;
+            else if (!match) counts.trueNegative++;
+        }
+    }
+    assert.deepEqual(counts, { truePositive:5, falsePositive:0, falseNegative:3, trueNegative:8 });
 });
