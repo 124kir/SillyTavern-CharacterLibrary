@@ -2,7 +2,7 @@
 
 **A powerful character collection manager for SillyTavern, independently maintained and extended.**
 
-[English](#english) · [Русский](#русский) · [Releases](https://github.com/124kir/SillyTavern-CharacterLibrary/releases) · [Latest development source](https://github.com/124kir/SillyTavern-CharacterLibrary/tree/codex/character-library-performance) · [Perchance Bridge](https://github.com/124kir/perchance-bridge)
+[English](#english) · [Русский](#русский) · [Releases](https://github.com/124kir/SillyTavern-CharacterLibrary/releases) · [Latest development source](https://github.com/124kir/SillyTavern-CharacterLibrary/tree/codex/character-library-7.14) · [Perchance Bridge](https://github.com/124kir/perchance-bridge)
 
 > [!IMPORTANT]
 > This is an unofficial fork of [Sillyanonymous's Character Library](https://github.com/Sillyanonymous/SillyTavern-CharacterLibrary). The default branch is an older edition. Newer features are available in the development source and, depending on the edition, published preview packages. Choose your version deliberately.
@@ -13,19 +13,19 @@ Manage character cards, chats, galleries, lorebooks, tags, favorites and playlis
 
 ### What's new in the fork
 
-The **current development source (7.11.5)** includes:
+The **7.14.0 Release Candidate** (paired with cl-helper 1.12.17) includes:
 
 | Feature | Description |
 | --- | --- |
-| Fast library browsing | Compact profile catalog, incremental PNG indexing, recoverable file cache and on-demand card details. |
-| Library Quality & Insights | Local card diagnostics and read-only review of metadata issues. |
-| Duplicate Manager | Exact matches, optional similarity suggestions, batch review and virtual quarantine. |
-| My Library | Dynamic collections, playlists, saved filters and bookmarks. |
-| Smart Import & Linking | Compare cards, select fields to update, link an existing card or import a separate copy. |
-| Discovery and AI tools | Multi-catalog discovery, AI Character Finder and personalized recommendations, subject to provider access and user approval of AI requests. |
-| Media and interface | Shared thumbnail generation, bounded cancellable cache population, improved mobile layouts, keyboard navigation and English/Russian localization. |
+| Fast library browsing | Compact profile catalogs, incremental PNG reconciliation, HTTP deltas and on-demand card details. |
+| Library Quality & Insights | Read-only local diagnostics, persistent fingerprints and manual review of similar cards. |
+| Smart organization | Rule-based Smart Collections, unified local search, revision-checked bulk tag changes and compensating undo. |
+| Smart Import & Linking | Compare permitted fields, choose an existing card to link, update approved fields or import a separate copy; journal covered writes for recovery. |
+| Discovery and AI tools | Search selected public catalogs, verify source links and review AI request payloads before sending. Availability depends on provider access. |
+| Reliable media and imports | Reconcile ambiguous import results and publish completed gallery downloads atomically. |
+| Interface | Responsive layouts, keyboard navigation and English/Russian localization. |
 
-[Desktop: Library Quality & Insights](https://github.com/124kir/SillyTavern-CharacterLibrary/blob/codex/character-library-performance/docs/screenshots/quality-desktop-en.png) · [Mobile: Duplicate Manager](https://github.com/124kir/SillyTavern-CharacterLibrary/blob/codex/character-library-performance/docs/screenshots/duplicates-mobile-ru.png)
+[Desktop: Library Quality & Insights](https://github.com/124kir/SillyTavern-CharacterLibrary/blob/codex/character-library-7.14/docs/screenshots/quality-desktop-en.png) · [Mobile: Duplicate Manager](https://github.com/124kir/SillyTavern-CharacterLibrary/blob/codex/character-library-7.14/docs/screenshots/duplicates-mobile-ru.png)
 
 Screenshots use synthetic cards.
 
@@ -35,13 +35,13 @@ Screenshots use synthetic cards.
 | --- | --- | --- |
 | [Default branch (main)](https://github.com/124kir/SillyTavern-CharacterLibrary/tree/main) | 7.2.2 | Earlier CharacterTavern and Botbooru compatibility changes and experimental SpicyChat integration. Does not include the full newer feature set. |
 | [Public preview](https://github.com/124kir/SillyTavern-CharacterLibrary/tree/preview) | 7.11.1 | Local library improvements; live catalog search is unavailable in this edition. |
-| [Development source](https://github.com/124kir/SillyTavern-CharacterLibrary/tree/codex/character-library-performance) | 7.11.5 | Latest source inspected for this README; paired with cl-helper 1.12.13. Not a new public release announcement. |
+| [Development source](https://github.com/124kir/SillyTavern-CharacterLibrary/tree/codex/character-library-7.14) | 7.14.0 RC | Release Candidate for personal testing, paired with cl-helper 1.12.17. Not a stable release. |
 
 For downloadable packages and their version information, visit [GitHub Releases](https://github.com/124kir/SillyTavern-CharacterLibrary/releases).
 
 ### Installation and updating
 
-For newer editions, follow the instructions for the chosen package or branch. See [development documentation and Windows installation instructions](https://github.com/124kir/SillyTavern-CharacterLibrary/blob/codex/character-library-performance/release/windows/README.md).
+For newer editions, follow the instructions for the chosen package or branch. See [development documentation and Windows installation instructions](https://github.com/124kir/SillyTavern-CharacterLibrary/blob/codex/character-library-7.14/release/windows/README.md).
 
 The documented Windows environment for the development edition is SillyTavern 1.19.1, Node.js 22.15.0 or later and PowerShell 5.1 or 7.
 
@@ -57,7 +57,7 @@ Do not clone over an existing directory. Restart SillyTavern and refresh the bro
 
 ### Online catalogs and validation
 
-Catalog availability varies by edition, provider authorization, account access and API changes. Respect access restrictions and use only permitted card exports. The public preview does not provide live catalog search. The development source retains experimental catalog integrations, including SpicyChat, with limited live validation. See [catalog compatibility](https://github.com/124kir/SillyTavern-CharacterLibrary/blob/codex/character-library-performance/CATALOG_COMPATIBILITY_MATRIX.md).
+Catalog availability varies by edition, provider authorization, account access and API changes. Respect access restrictions and use only permitted card exports. The public preview does not provide live catalog search. The development source retains experimental catalog integrations, including SpicyChat, with limited live validation. See [catalog compatibility](https://github.com/124kir/SillyTavern-CharacterLibrary/blob/codex/character-library-7.14/CATALOG_COMPATIBILITY_MATRIX.md).
 
 Performance and reliability improvements were measured using synthetic collections; real accounts, every SillyTavern version and prolonged mixed workloads are not fully validated.
 
@@ -73,17 +73,17 @@ The current browser-based Perchance workflow has no per-image charge and does no
 
 Character Library — удобная библиотека персонажей для SillyTavern. Управляйте карточками, чатами, галереями, лорбуками, тегами, избранным и плейлистами. Независимый форк развивает управление локальной коллекцией, диагностику, импорт и производительность.
 
-### Возможности актуальной разработки (7.11.5)
+### Возможности кандидата 7.14.0 (cl-helper 1.12.17)
 
 | Возможность | Описание |
 | --- | --- |
-| Быстрая библиотека | Компактный каталог профиля, индексирование измененных PNG, файловый кеш, загрузка деталей по запросу. |
-| Качество и аналитика | Диагностика локальных карточек и просмотр замечаний без изменения исходных PNG. |
-| Менеджер дубликатов | Точные совпадения, возможные совпадения для ручной проверки, пакетные решения и виртуальный карантин. |
-| Моя библиотека | Динамические коллекции, плейлисты, сохраненные фильтры и закладки. |
-| Умный импорт | Сравнение карточек, выборочное обновление полей, привязка или импорт отдельной копии. |
-| Поиск и ИИ | Универсальный поиск, ИИ-поиск персонажей и персонализированные рекомендации с учетом доступности провайдеров и подтверждения запросов. |
-| Медиа и интерфейс | Совместная генерация миниатюр, ограниченная фоновая нагрузка кеша с отменой, улучшенная мобильная версия, клавиатурная навигация и русская локализация. |
+| Быстрая библиотека | Компактный каталог профиля, сверка изменённых PNG, HTTP-дельты и загрузка деталей по запросу. |
+| Качество и дубликаты | Локальная диагностика, постоянные отпечатки и ручная проверка похожих карточек. |
+| Организация | Умные коллекции, общий локальный поиск, проверка ревизий при массовых правках тегов и отмена записей. |
+| Умный импорт и привязка | Сравнение разрешённых полей, привязка существующей карточки, обновление выбранных полей или отдельная копия; журналирование для восстановления. |
+| Поиск и ИИ | Поиск по выбранным открытым каталогам, проверка источников и просмотр payload до отправки ИИ-запроса. Доступность зависит от провайдера. |
+| Медиа и импорт | Восстановление неоднозначных результатов импорта и атомарная публикация загруженного медиа. |
+| Интерфейс | Адаптивная мобильная версия, клавиатурная навигация и русская и английская локализации. |
 
 ### Какую версию выбрать
 
@@ -91,13 +91,13 @@ Character Library — удобная библиотека персонажей �
 | --- | --- | --- |
 | [main](https://github.com/124kir/SillyTavern-CharacterLibrary/tree/main) | 7.2.2 | Ранняя версия форка: исправления CharacterTavern, Botbooru и экспериментальный SpicyChat. |
 | [preview](https://github.com/124kir/SillyTavern-CharacterLibrary/tree/preview) | 7.11.1 | Улучшенное управление локальной библиотекой; сетевой поиск по каталогам недоступен. |
-| [Актуальная разработка](https://github.com/124kir/SillyTavern-CharacterLibrary/tree/codex/character-library-performance) | 7.11.5 | Последние проверенные при подготовке README исходники, cl-helper 1.12.13. Это не объявление нового публичного релиза. |
+| [Кандидат разработки](https://github.com/124kir/SillyTavern-CharacterLibrary/tree/codex/character-library-7.14) | 7.14.0 RC | Release Candidate для личного тестирования, cl-helper 1.12.17. Это не стабильный релиз. |
 
 Готовые опубликованные пакеты: [GitHub Releases](https://github.com/124kir/SillyTavern-CharacterLibrary/releases).
 
 ### Установка и обновление
 
-Для новых редакций используйте инструкцию выбранного выпуска. [Инструкция для Windows и актуальной разработки](https://github.com/124kir/SillyTavern-CharacterLibrary/blob/codex/character-library-performance/release/windows/README.md).
+Для новых редакций используйте инструкцию выбранного выпуска. [Инструкция для Windows и актуальной разработки](https://github.com/124kir/SillyTavern-CharacterLibrary/blob/codex/character-library-7.14/release/windows/README.md).
 
 Описанная среда: SillyTavern 1.19.1, Node.js от 22.15.0, PowerShell 5.1 или 7. Перед заменой компонентов сделайте резервную копию данных и остановите SillyTavern. Штатный Git-обновитель заменяет только расширение, а не серверный плагин `SillyTavern/plugins/cl-helper`. Следите за совместимостью версий.
 
@@ -109,7 +109,7 @@ git clone https://github.com/124kir/SillyTavern-CharacterLibrary.git "ПУТЬ_�
 
 Не клонируйте поверх существующего расширения. После установки перезапустите SillyTavern и обновите страницу.
 
-Доступность каталогов зависит от редакции, правил провайдеров, аккаунтов и изменений API. Не все живые сценарии проверены. [Матрица совместимости](https://github.com/124kir/SillyTavern-CharacterLibrary/blob/codex/character-library-performance/CATALOG_COMPATIBILITY_MATRIX.md). Производительность и надежность проверялись на синтетических коллекциях; результаты не гарантируют одинаковую скорость на всех компьютерах.
+Доступность каталогов зависит от редакции, правил провайдеров, аккаунтов и изменений API. Не все живые сценарии проверены. [Матрица совместимости](https://github.com/124kir/SillyTavern-CharacterLibrary/blob/codex/character-library-7.14/CATALOG_COMPATIBILITY_MATRIX.md). Производительность и надежность проверялись на синтетических коллекциях; результаты не гарантируют одинаковую скорость на всех компьютерах.
 
 ### Другой наш проект — Perchance Bridge
 
