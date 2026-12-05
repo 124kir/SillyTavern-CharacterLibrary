@@ -1874,7 +1874,7 @@ async function performClHelperSelfUpdate(btn) {
     let bundledVersion = 'unknown';
     try {
         files = {};
-        for (const name of ['package.json', 'index.js']) {
+        for (const name of ['package.json', 'index.js', 'fingerprint-algorithms.js']) {
             const r = await fetch(`../extras/cl-helper/${name}`, { cache: 'no-cache' });
             if (!r.ok) throw new Error(`could not read bundled ${name} (${r.status})`);
             files[name] = await r.text();
@@ -1882,6 +1882,7 @@ async function performClHelperSelfUpdate(btn) {
         const healthResp = await apiRequest('/plugins/cl-helper/health');
         const health = healthResp.ok ? await healthResp.json().catch(() => null) : null;
         if (health?.installPath) installPath = String(health.installPath);
+        if (!health?.helperFiles?.includes('fingerprint-algorithms.js')) throw new Error('The running helper requires a manual update from the paired bundle');
         if (health?.version) runningVersion = String(health.version);
         try {
             const parsed = JSON.parse(files['package.json']);

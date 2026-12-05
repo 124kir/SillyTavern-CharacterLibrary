@@ -40,7 +40,7 @@ async function start(version = 'new', preload = path.join(tools,'fetch-fixtures.
         fs.cpSync(path.join(extensionSource, file), path.join(ext, file), { recursive: true, force: true });
     }
     const source = helperSource ?? (version === 'old' ? path.join(tools, 'helper-old') : path.join(fork, 'extras', 'cl-helper'));
-    for (const file of ['index.js','package.json']) fs.copyFileSync(path.join(source, file), path.join(st, 'plugins', 'cl-helper', file));
+    for (const file of fs.readdirSync(source).filter(file => /^(?:[a-z-]+\.js|package\.json)$/.test(file))) fs.copyFileSync(path.join(source, file), path.join(st, 'plugins', 'cl-helper', file));
     const outfile = fs.openSync(path.join(here, 'server-' + port + '-' + version + '.log'), 'a');
     let config = 'acceptance.yaml';
     if (accounts) {

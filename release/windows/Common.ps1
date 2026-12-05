@@ -132,7 +132,7 @@ function Read-ClPackage {
         (Read-ClJson (Join-Path $helperSource 'package.json')).engines.node -cne ('>=' + $metadata.minimumNode)) {
         throw 'Unsupported or inconsistent component versions'
     }
-    foreach ($file in @('index.js','package.json')) {
+    foreach ($file in $helper.Keys) {
         if (!$helper.Contains($file) -or $helper[$file] -ne $extension['extras/cl-helper/' + $file]) {
             throw "Bundled and standalone helper differ: $file"
         }
@@ -205,7 +205,11 @@ function Read-ClCommitSource([string]$Repository, [string]$Commit, [string]$Scra
 
     [IO.File]::Delete((Join-Path $source $metadataPath))
     $extensionHashes.Remove($metadataPath)
-    foreach ($name in @('index.js','package.json')) { $helperHashes.Add($name, $extensionHashes['extras/cl-helper/' + $name]) }
+    foreach ($relative in $extensionHashes.Keys) {
+        if ($relative.StartsWith('extras/cl-helper/')) {
+            $helperHashes.Add($relative.Substring('extras/cl-helper/'.Length), $extensionHashes[$relative])
+        }
+    }
     $metadata | Add-Member -NotePropertyName sourceCommit -NotePropertyValue $Commit -Force
     return [pscustomobject]@{
         Root = $Scratch; Metadata = $metadata; BuildCommit = $Commit

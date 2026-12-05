@@ -24,7 +24,7 @@ const wrappedFs = 'data:text/javascript,' + encodeURIComponent(
     "export * from 'node:fs/promises'; export const open = (...args) => globalThis.libraryTestOpen(...args);"
 );
 registerHooks({ resolve(specifier, context, next) {
-    if (specifier === 'node:fs/promises' && context.parentURL?.endsWith('/extras/cl-helper/index.js')) {
+    if (specifier === 'node:fs/promises' && context.parentURL?.includes('/extras/cl-helper/index.js')) {
         return { url: wrappedFs, shortCircuit: true };
     }
     return next(specifier, context);
@@ -410,4 +410,72 @@ test('catalog reads V3 metadata in a large PNG without rewriting the image', asy
     assert.equal(damaged.body.damaged, 1);
     assert.deepEqual(damaged.body.removed, []);
     assert.equal(damaged.body.upserts[0].stale, true);
+});
+
+test('fingerprints follow confirmed revisions and recover from partial failure, restart and damaged cache', async () => {
+    const p = profile('fingerprints');
+    const foreign = profile('fingerprint-foreign');
+    const filename = join(p.root, 'cl-library-fingerprints.json');
+    const original = save(p, 'a.png', card('Before'));
+    save(p, 'b.png', card('Second'));
+    const catalog = async dirs => (await request(current, dirs, { query: { view: 'cards' } })).body.revision;
+    const fingerprints = (dirs, revision) => request('post /library-fingerprints', dirs, { body: { revision } });
+    let revision = await catalog(p);
+    assert.equal(fs.existsSync(filename), false);
+    await catalog(foreign);
+    assert.equal((await fingerprints(foreign, revision)).statusCode, 409);
+    assert.equal((await fingerprints(null, revision)).statusCode, 403);
+
+    blockedOpen = { suffix: 'b.png', code: 'EBUSY' };
+    let snapshot = (await fingerprints(p, revision)).body;
+    assert.equal(snapshot.computed, 1);
+    assert.equal(snapshot.rows[1].state, 'unconfirmed');
+    assert.equal(snapshot.rows[0].fileHash, createHash('sha256').update(original).digest('hex'));
+    assert.equal(snapshot.rows[0].stamp, undefined);
+    snapshot = (await fingerprints(p, revision)).body;
+    assert.equal(snapshot.computed, 1);
+    assert.equal(snapshot.reused, 1);
+    assert.ok(snapshot.persistent);
+    assert.doesNotMatch(fs.readFileSync(filename, 'utf8'), /Private definition|FAKE_CHAT_NAME|FAKE_TOKEN/);
+    const saved = fs.readFileSync(filename, 'utf8');
+
+    async function restart() {
+        const { init } = await import('../extras/cl-helper/index.js?fingerprints=' + Date.now() + Math.random());
+        await init(Object.fromEntries(['get', 'post', 'patch', 'delete'].map(method =>
+            [method, (names, handler) => [names].flat().forEach(name => routes.set(method + ' ' + name, handler))])));
+    }
+    await restart();
+    revision = await catalog(p);
+    snapshot = (await fingerprints(p, revision)).body;
+    assert.equal(snapshot.computed, 0);
+    assert.equal(snapshot.reused, 2);
+    assert.equal(fs.readFileSync(filename, 'utf8'), saved);
+
+    save(p, 'a.png', card('After'));
+    fs.renameSync(join(p.characters, 'b.png'), join(p.characters, 'renamed.png'));
+    const next = await catalog(p);
+    assert.notEqual(next, revision);
+    assert.equal((await fingerprints(p, revision)).statusCode, 409);
+    snapshot = (await fingerprints(p, next)).body;
+    assert.equal(snapshot.rows.find(row => row.avatar === 'b.png').state, 'stale');
+    assert.equal(snapshot.rows.find(row => row.avatar === 'renamed.png').state, 'current');
+    assert.equal(snapshot.rows.find(row => row.avatar === 'a.png').review.name, 'After');
+
+    fs.unlinkSync(join(p.characters, 'a.png'));
+    assert.equal((await fingerprints(p, await catalog(p))).body.rows.find(row => row.avatar === 'a.png').state, 'stale');
+    assert.deepEqual((await fingerprints(p, await catalog(p))).body.rows.map(row => row.avatar), ['renamed.png']);
+    save(p, 'a.png', card('Restored'));
+    assert.equal((await fingerprints(p, await catalog(p))).body.rows.find(row => row.avatar === 'a.png').review.name, 'Restored');
+
+    for (const corrupt of [
+        () => fs.writeFileSync(filename, '{invalid'),
+        () => fs.writeFileSync(filename, JSON.stringify({ ...JSON.parse(fs.readFileSync(filename)), version: 999 })),
+        () => fs.writeFileSync(filename, JSON.stringify({ ...JSON.parse(fs.readFileSync(filename)), owner: '0'.repeat(64) })),
+    ]) {
+        corrupt();
+        await restart();
+        snapshot = (await fingerprints(p, await catalog(p))).body;
+        assert.equal(snapshot.computed, 2);
+        assert.ok(snapshot.persistent);
+    }
 });

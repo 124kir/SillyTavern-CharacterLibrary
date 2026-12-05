@@ -5,6 +5,7 @@
 // Also provides gallery thumbnail generation via ST's bundled jimp.
 
 import { createHash, randomUUID } from 'node:crypto';
+import { canonicalJson, estimateCardTokens, summarizeDuplicates, summarizeReviewCard } from './fingerprint-algorithms.js';
 import { spawn, spawnSync } from 'node:child_process';
 import { homedir, tmpdir } from 'node:os';
 import { createServer } from 'node:net';
@@ -3963,7 +3964,7 @@ async function extractHiddenDefinition(page, token, detail) {
  * @param {import('express').Router} router
  */
 // Files installed by /self-update. Add here if the bundle grows; nothing else lands on disk.
-const _SELF_UPDATE_FILES = ['package.json', 'index.js'];
+const _SELF_UPDATE_FILES = ['package.json', 'fingerprint-algorithms.js', 'index.js'];
 const _SELF_UPDATE_MAX_BYTES = 2 * 1024 * 1024;
 const _SELF_UPDATE_VERSION_RE = /^[\w.\-+]{1,32}$/;
 const _SELF_UPDATE_REPOSITORY = 'https://github.com/124kir/SillyTavern-CharacterLibrary';
@@ -4900,8 +4901,8 @@ function libraryEntryChanges(previous, entries, removed) {
     return changes;
 }
 
-async function* librarySnapshotChunks(entries, owner, revision) {
-    const prefix = `{"version":${LIBRARY_INDEX_VERSION},"owner":"${owner}","revision":"${revision}","entries":"`;
+async function* librarySnapshotChunks(entries, owner, revision, version = LIBRARY_INDEX_VERSION) {
+    const prefix = `{"version":${version},"owner":"${owner}","revision":"${revision}","entries":"`;
     const hash = createHash('sha256');
     let bytes = Buffer.byteLength(prefix);
     const encode = chunk => {
@@ -5059,6 +5060,177 @@ async function reconcileLibraryIndex(directories, state, background = false) {
     return { entries, revision, delta, rows, stamp, parsed, rejected, unavailableReasons, ...unavailable };
 }
 
+
+const FINGERPRINT_VERSION = 1;
+const FINGERPRINT_FILE = 'cl-library-fingerprints.json';
+const FINGERPRINT_PAGE_SIZE = 128;
+const sha256 = value => createHash('sha256').update(value).digest('hex');
+
+async function loadFingerprintCache(profile, owner) {
+    try {
+        const file = join(profile, FINGERPRINT_FILE);
+        const info = await lstat(file, { bigint: true });
+        const cache = JSON.parse((await readProfileFile(file, info, LIBRARY_CACHE_LIMIT)).toString('utf8'));
+        if (cache.version !== FINGERPRINT_VERSION || cache.owner !== owner ||
+            typeof cache.entries !== 'string' || sha256(cache.entries) !== cache.checksum) return null;
+        const entries = JSON.parse(cache.entries);
+        if (!Array.isArray(entries) || !entries.every(item => catalogAvatarSyntax.test(item?.avatar ?? '') &&
+            typeof item.stamp === 'string' && revisionSyntax.test(item.fileHash ?? '') &&
+            revisionSyntax.test(item.cardHash ?? '') && record(item.review))) return null;
+        const result = new Map(entries.map(item => [item.avatar, item]));
+        return result.size === entries.length ? { entries: result, stamp: fileStamp(info), persistent: true } : null;
+    } catch { return null; }
+}
+
+async function makeFingerprint(dir, entry, reader) {
+    const { avatar, stamp, row } = entry;
+    const filename = join(dir, avatar);
+    const info = await lstat(filename, { bigint: true });
+    if (fileStamp(info) !== stamp) throw new Error('File changed');
+    const bytes = await readProfileFile(filename, info, CARD_LIMIT);
+    const card = JSON.parse(reader.read(bytes));
+    const fileHash = sha256(bytes);
+    const cardHash = sha256(canonicalJson(card));
+    const digest = value => Promise.resolve(sha256(value));
+    const quality = await summarizeDuplicates(card, [], digest, fileHash);
+    if (quality) quality.tokens = quality.tokens.map(token => sha256(token).slice(0, 32));
+    const review = await summarizeReviewCard(row, {
+        card, fileHash, cardHash, estimateTokens: estimateCardTokens, digest,
+        modified: Number(info.mtimeNs) / 1e6,
+    });
+    if (review.shingleKeys) review.shingleKeys = Array.from(review.shingleKeys);
+    return { avatar, stamp, fileHash, cardHash, quality, review, fileBytes: bytes.length };
+}
+
+async function reconcileFingerprints(directories, entries, previous, signal) {
+    const { profile, dir } = directories;
+    const owner = sha256(profile);
+    const filename = join(profile, FINGERPRINT_FILE);
+    const reader = await catalogPngReader();
+    const cache = previous ?? await withLibraryResource(profile,
+        () => loadFingerprintCache(profile, owner), { background: true, signal });
+    const saved = cache?.entries ?? new Map();
+    const fingerprints = new Map();
+    const rows = [];
+    let computed = 0;
+    let reused = 0;
+    let unconfirmed = 0;
+
+    // The catalog owns inventory, revision changes and confirmation of removal.
+    // Read only changed, current PNGs and yield to foreground work after each small batch.
+    const all = [...entries.values()];
+    for (let offset = 0; offset < all.length; offset += 64) {
+        signal.throwIfAborted();
+        const pending = [];
+        for (const entry of all.slice(offset, offset + 64)) {
+            const cached = saved.get(entry.avatar);
+            if (entry.status !== 'current') {
+                rows.push({ avatar: entry.avatar, state: 'stale' });
+                if (cached) fingerprints.set(entry.avatar, cached);
+                continue;
+            }
+            if (cached?.stamp === entry.stamp) {
+                fingerprints.set(entry.avatar, cached);
+                rows.push(cached);
+                reused++;
+                continue;
+            }
+            const position = rows.push(null) - 1;
+            pending.push({ entry, cached, position });
+        }
+        for (let start = 0; start < pending.length; start += 4) {
+            await withLibraryResource(profile, () => Promise.all(pending.slice(start, start + 4).map(async ({ entry, cached, position }) => {
+                signal.throwIfAborted();
+                try {
+                    const result = await makeFingerprint(dir, entry, reader);
+                    rows[position] = result;
+                    fingerprints.set(entry.avatar, result);
+                    computed++;
+                } catch {
+                    rows[position] = { avatar: entry.avatar, state: 'unconfirmed' };
+                    if (cached) fingerprints.set(entry.avatar, cached);
+                    unconfirmed++;
+                }
+            })), { background: true, signal });
+        }
+        if (offset + 64 < all.length) await new Promise(resolve => setImmediate(resolve));
+    }
+    signal.throwIfAborted();
+
+    let persistent = Boolean(previous?.persistent);
+    try {
+        const info = await lstat(filename, { bigint: true }).catch(error => {
+            if (error.code !== 'ENOENT') throw error;
+            return null;
+        });
+        if (info && !regularFile(info)) throw new Error('Unsafe cache path');
+        if (computed || saved.size !== fingerprints.size || !info || cache?.stamp !== fileStamp(info)) {
+            const chunks = librarySnapshotChunks(fingerprints, owner, owner, FINGERPRINT_VERSION);
+            await withLibraryResource(profile, () => writeAtomicProfileCache(profile, filename, chunks), { background: true, signal });
+        }
+        persistent = true;
+    } catch { persistent = false; }
+    signal.throwIfAborted();
+    const info = persistent && await lstat(filename, { bigint: true }).catch(() => null);
+    return { entries: fingerprints, rows, computed, reused, unconfirmed, persistent, stamp: info && fileStamp(info) };
+}
+
+async function libraryFingerprintRoute(req, res) {
+    res.set('Cache-Control', 'private, no-store');
+    const directories = await getCharacterProfile(req);
+    if (!directories) return res.sendStatus(403);
+    const { revision, generation, offset = 0 } = req.body ?? {};
+    if (typeof revision !== 'string' || !revisionSyntax.test(revision) ||
+        !Number.isSafeInteger(offset) || offset < 0 || offset % FINGERPRINT_PAGE_SIZE) return res.sendStatus(400);
+    const { profile } = directories;
+    const state = libraryIndexes.get(profile);
+    if (!state?.entries || state.revision !== revision || state.recovering) return res.sendStatus(409);
+
+    // Every page after offset zero reads the same result, including partial rows.
+    let snapshot = state.fingerprints;
+    const changed = snapshot?.revision !== revision;
+    if (offset && (changed || snapshot.generation !== generation)) return res.sendStatus(409);
+    if (!offset && (changed || snapshot.unconfirmed || !snapshot.persistent)) {
+        const active = state.fingerprintScan;
+        if (active && active.revision !== revision) {
+            active.controller.abort();
+            await active.result.catch(() => {});
+        }
+        if (state.revision !== revision || state.recovering) return res.sendStatus(409);
+        if (!state.fingerprintScan) {
+            const job = { revision, controller: new AbortController(), waiters: 0 };
+            state.fingerprintScan = job;
+            job.result = reconcileFingerprints(directories, state.entries, snapshot, job.controller.signal)
+                .then(result => {
+                    if (state.revision === revision) state.fingerprints = { ...result, revision, generation: randomUUID() };
+                    return result;
+                }).finally(() => { state.fingerprintScan = null; });
+        }
+        const job = state.fingerprintScan;
+        job.waiters++;
+        const disconnected = () => {
+            if (--job.waiters === 0) job.controller.abort();
+        };
+        res.once?.('close', disconnected);
+        try {
+            await job.result;
+        } catch {
+            return res.sendStatus(503);
+        } finally {
+            res.removeListener?.('close', disconnected);
+        }
+        snapshot = state.fingerprints;
+    }
+    if (state.recovering || state.revision !== revision || snapshot?.revision !== revision) return res.sendStatus(409);
+    const rows = snapshot.rows.slice(offset, offset + FINGERPRINT_PAGE_SIZE).map(({ stamp, ...row }) =>
+        row.state ? row : { ...row, state: 'current' });
+    return res.json({
+        scope: sha256(profile), revision, generation: snapshot.generation, version: FINGERPRINT_VERSION,
+        rows, total: snapshot.rows.length, computed: snapshot.computed, reused: snapshot.reused,
+        persistent: snapshot.persistent,
+    });
+}
+
 async function libraryIndexStatus(req, res) {
     res.set('Cache-Control', 'private, no-store');
     const directories = await getCharacterProfile(req);
@@ -5096,7 +5268,7 @@ async function libraryIndexRoute(req, res) {
         return res.json({ scope, revision: since, chatDates });
     }
     if (!state) {
-        if (libraryIndexes.size >= 8 && [...libraryIndexes.values()].every(item => item.scan || item.chatScan)) {
+        if (libraryIndexes.size >= 8 && [...libraryIndexes.values()].every(item => item.scan || item.chatScan || item.fingerprintScan)) {
             res.set('Retry-After', '1');
             return res.sendStatus(503);
         }
@@ -5108,11 +5280,14 @@ async function libraryIndexRoute(req, res) {
     libraryIndexes.set(profile, state);
     for (const [key, value] of libraryIndexes) {
         if (libraryIndexes.size <= 4) break;
-        if (value !== state && !value.scan && !value.chatScan) libraryIndexes.delete(key);
+        if (value !== state && !value.scan && !value.chatScan && !value.fingerprintScan) libraryIndexes.delete(key);
     }
     try {
         state.scan ??= reconcileLibraryIndex(directories, state, req.query?.background === '1')
-            .then(snapshot => Object.assign(state, snapshot)).finally(() => { state.scan = null; });
+            .then(snapshot => Object.assign(state, snapshot, { recovering: false })).catch(error => {
+                state.recovering = true;
+                throw error;
+            }).finally(() => { state.scan = null; });
         await state.scan;
         // Old clients still receive activity in the combined response.
         const { entries, revision, rows, delta, parsed, rejected, stamp, stale, damaged, unavailable, missing } = state;
@@ -5363,6 +5538,7 @@ export async function init(router) {
     router.post('/media-fetch', withProviderProfile(mediaFetchRoute));
     router.get('/library-index', libraryIndexRoute);
     router.get('/library-index-status', libraryIndexStatus);
+    router.post('/library-fingerprints', libraryFingerprintRoute);
     router.post('/library-active-chats', libraryActiveChats);
     router.post('/library-storage-cas', (req, res) => writeLibraryStorage(req, res));
     router.post('/duplicate-review-cas', writeDuplicateReview);
@@ -5374,6 +5550,7 @@ export async function init(router) {
             ok: true,
             version: _runningVersion,
             thumbnails: _thumbsReady,
+            helperFiles: _SELF_UPDATE_FILES,
             linked: _isLinkedInstall,
             installPath: __dirname,
             admin: !!req.user?.profile?.admin,

@@ -1,89 +1,11 @@
-import { canonicalJson, duplicateDigest, normalizeName } from './library-quality-duplicates.js';
+export { summarizeReviewCard } from '../extras/cl-helper/fingerprint-algorithms.js';
 
 export const categories = {
     png:'Identical PNG', json:'Identical canonical JSON', definition:'Identical definition',
     source:'Same online source ID', fields:'Matching fields', changed:'Possible changed version',
     probable:'Probable duplicate', insufficient:'Insufficient data',
 };
-const definitionFields = [
-    'description', 'personality', 'scenario', 'first_mes', 'mes_example', 'system_prompt',
-    'post_history_instructions', 'alternate_greetings', 'group_only_greetings', 'character_book',
-];
-const normal = value => typeof value === 'string' ? value.normalize('NFKC').toLowerCase().trim().replace(/\s+/g, ' ') : '';
-const words = value => normal(value).match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu) || [];
-const stringFields = definitionFields.slice(0, 7);
-const listFields = definitionFields.slice(7, 9);
-const stringList = value => Array.isArray(value) && value.every(item => typeof item === 'string');
-const record = value => value && typeof value === 'object' && !Array.isArray(value);
-const present = value => typeof value === 'string' ? !!value.trim()
-    : Array.isArray(value) ? value.some(part => typeof part === 'string' && part.trim()) : value != null;
 const compare = (left, right) => left < right ? -1 : left > right ? 1 : 0;
-
-function shingles(texts) {
-    const keys = new Set();
-    for (const text of texts) {
-        const terms = words(text.slice(0, 12_000));
-        for (let i = 0; i + 2 < terms.length; i++) {
-            const phrase = terms.slice(i, i + 3).join(' ');
-            let hash = 2166136261;
-            for (let j = 0; j < phrase.length; j++) hash = Math.imul(hash ^ phrase.charCodeAt(j), 16777619);
-            keys.add(hash >>> 0);
-        }
-    }
-    // Keep a deterministic sample of the bounded prefixes of the definition fields.
-    return Uint32Array.from([...keys].sort((a, b) => a - b).slice(0, 96));
-}
-
-export async function summarizeReviewCard(item, {
-    card, fileHash, cardHash, modified = 0, links = [], playlistIds = [], tags = [],
-    includeSimilar = true, estimateTokens = () => 0, digest = duplicateDigest,
-} = {}) {
-    const data = card?.data ?? card;
-    const name = typeof data?.name === 'string' && data.name.trim() ? data.name : typeof item.name === 'string' ? item.name : item.avatar;
-    const base = { avatar:item.avatar, name, revision:fileHash || null, modified };
-    if (!record(data) || ![undefined, 'chara_card_v1', 'chara_card_v2', 'chara_card_v3'].includes(card?.spec)
-        || card?.data !== undefined && !record(card.data)
-        || ['chara_card_v2', 'chara_card_v3'].includes(card?.spec) && !record(card.data)) {
-        return { ...base, issue:'Card metadata is unavailable or unsupported.' };
-    }
-    if (!fileHash || !cardHash) return { ...base, issue:'Card fingerprints are unavailable.' };
-    if (typeof data.name !== 'string' || !data.name.trim()
-        || stringFields.some(key => data[key] != null && typeof data[key] !== 'string')
-        || listFields.some(key => data[key] != null && !stringList(data[key]))
-        || data.character_book != null && !record(data.character_book)
-        || (data.extensions?.depth_prompt ?? data.depth_prompt) != null && !record(data.extensions?.depth_prompt ?? data.depth_prompt)) {
-        return { ...base, cardHash, issue:'Definition fields are missing or unsupported.' };
-    }
-
-    const values = definitionFields.map(key => data[key] ?? (listFields.includes(key) ? [] : ''));
-    const note = data.extensions?.depth_prompt ?? data.depth_prompt ?? null;
-    const textFields = [...values.slice(0, 7), ...values[7], ...values[8], note?.prompt].filter(value => typeof value === 'string' && present(value));
-    const enough = textFields.some(text => words(text.slice(0, 12_000)).length >= 4 && text.trim().length >= 24)
-        || !!data.character_book?.entries?.some?.(entry => typeof entry?.content === 'string' && entry.content.trim().length >= 24);
-    const fields = Object.fromEntries(await Promise.all(includeSimilar ? definitionFields.flatMap((key, i) => {
-        const value = values[i];
-        const text = Array.isArray(value) ? value.join('\n') : value;
-        return typeof text === 'string' && text.trim().length >= 35 && words(text.slice(0, 12_000)).length >= 5
-            ? [digest(canonicalJson(value)).then(hash => [key, hash])] : [];
-    }) : []));
-    const sources = [...new Set(links.map(link => JSON.stringify([link.provider, link.id])))].sort();
-    const author = normal(data.creator).replace(/[\s_-]/g, '');
-    const version = typeof data.character_version === 'string' ? data.character_version.trim() : '';
-    return {
-        ...base, name:data.name, cardHash, definition:enough ? await digest(canonicalJson([...values, note])) : null,
-        nameKey:JSON.stringify([normalizeName(data.name), author]), fields, sources,
-        shingleKeys:includeSimilar ? shingles(textFields) : new Uint32Array(),
-        completeness:values.filter(present).length, tokens:estimateTokens(card), version,
-        greetings:values[7].filter(present).length + values[8].filter(present).length,
-        lorebook:Array.isArray(data.character_book?.entries) ? Number(data.character_book.entries.length > 0) : 0,
-        tags:[...new Set(tags.filter(tag => typeof tag === 'string'))].sort(),
-        notes:typeof data.creator_notes === 'string' && data.creator_notes.trim() || present(note?.prompt)
-            ? await digest(canonicalJson([data.creator_notes ?? '', note])) : '',
-        favorite:Number([true, 'true', 1, '1'].includes(data.extensions?.fav ?? card.fav ?? item.fav)),
-        playlists:[...new Set(playlistIds)].sort(),
-        issue:enough ? null : 'Too little definition text for similarity or definition-only grouping.',
-    };
-}
 
 function add(index, key, row) {
     if (!key) return;

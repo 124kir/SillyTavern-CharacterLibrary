@@ -1,30 +1,15 @@
+import { absent, fields, localFields, tokenGroups, tokenText } from '../../extras/cl-helper/fingerprint-algorithms.js';
+export { estimateCardTokens } from '../../extras/cl-helper/fingerprint-algorithms.js';
 import { t as clLocaleText } from '../i18n.js';
 import { number, t } from '../i18n.js';
 import CoreAPI from '../core-api.js';
 import { compareCards, generateSideBySideDiff } from '../card-updates.js';
 import { CL_HELPER_PLUGIN_BASE } from './provider-utils.js';
 
-const fields = {
-    name:'Name', creator:'Author', character_version:'Card version', tags:'Author tags',
-    description:'Description', personality:'Personality', scenario:'Scenario',
-    system_prompt:'System prompt', post_history_instructions:'Post-history instructions',
-    mes_example:'Dialogue examples', first_mes:'First message', alternate_greetings:'Alternate greetings',
-    group_only_greetings:'Group greetings', creator_notes:'Creator notes', nickname:'Nickname',
-    character_book:'Embedded lorebook',
-};
 const fieldLabel = key => t('smart.field.' + key);
 const sideLabels = { Local:'smart.local', Online:'smart.online', Primary:'smart.primary', 'Other card':'smart.other' };
 const sideLabel = label => Object.hasOwn(sideLabels, label) ? t(sideLabels[label]) : label;
-const tokenGroups = {
-    'Persistent context':['description', 'personality', 'scenario', 'system_prompt', 'post_history_instructions'],
-    'Dialogue examples':['mes_example'],
-    'First greeting':['first_mes'],
-    'Alternate and group greetings':['alternate_greetings', 'group_only_greetings'],
-    'Embedded lorebook entries':['character_book'],
-    'Creator notes':['creator_notes'],
-};
 const definitionFields = ['description', 'personality', 'scenario', 'first_mes', 'mes_example', 'alternate_greetings'];
-const absent = Symbol('absent');
 const text = value => typeof value === 'string' ? value
     : Array.isArray(value) ? value.join('\n\n') : JSON.stringify(value, null, 2);
 const string = value => typeof value === 'string' && value ? value : '';
@@ -128,11 +113,6 @@ export function attachLocalComparison(modal, anchorId, getOnline) {
     refresh();
 }
 
-function localFields(card) {
-    const data = card.data || card;
-    return Object.fromEntries(Object.keys(fields).map(key => [key, Object.hasOwn(data, key) ? data[key] : absent]));
-}
-
 export function comparisonRows(local, online) {
     const left = localFields(local);
     return Object.entries(fields).map(([key, label]) => {
@@ -141,28 +121,11 @@ export function comparisonRows(local, online) {
     });
 }
 
-function tokenText(value, key) {
-    if (value === absent || value === null) return '';
-    if (key === 'character_book') {
-        if (!Array.isArray(value?.entries) || value.entries.some(entry => typeof entry?.content !== 'string')) return undefined;
-        return value.entries.map(entry => entry.content).join('\n\n');
-    }
-    if (typeof value === 'string') return value;
-    if (Array.isArray(value) && value.every(part => typeof part === 'string')) return value.join('\n\n');
-    return undefined;
-}
-
 function tokenInputs(local, online) {
     const left = localFields(local);
     return Object.fromEntries(Object.entries(tokenGroups).map(([group, keys]) => [group, keys.map(key => ({
         key, local:tokenText(left[key], key), remote:tokenText(online.fields[key], key),
     }))]));
-}
-
-export function estimateCardTokens(card) {
-    const data = localFields(card);
-    const length = Object.values(tokenGroups).flat().reduce((total, key) => total + (tokenText(data[key], key)?.length ?? 0), 0);
-    return Math.round(length / 4);
 }
 
 export function compareTokens(local, online, estimate = count => Math.round(count / 4), exact = null) {

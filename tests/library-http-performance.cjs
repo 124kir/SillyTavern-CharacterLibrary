@@ -23,7 +23,7 @@ const restarts = Number(process.env.CL_PERF_RESTARTS ?? Math.min(samples, 5));
 const measureShallow = process.env.CL_PERF_SHALLOW === '1';
 const runs = process.argv.slice(2).map(Number);
 const timeout = 120000;
-const extensionFiles = ['app', 'modules', 'index.js', 'manifest.json'];
+const extensionFiles = ['app', 'modules', 'extras', 'index.js', 'manifest.json'];
 const pngPixels = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPQTFoLAAHwATlNFrC4AAAAAElFTkSuQmCC', 'base64');
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const filename = i => 'fixture-' + String(i).padStart(6, '0') + '.png';
