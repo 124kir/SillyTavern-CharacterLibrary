@@ -2,21 +2,25 @@
 [CmdletBinding()]
 param(
     [string]$StRoot,
-    [string]$ExtensionPath
+    [string]$ExtensionPath,
+    [string]$Repository,
+    [ValidatePattern('^[0-9a-f]{40}$')][string]$Commit
 )
 . "$PSScriptRoot/Common.ps1"
 if ([bool]$StRoot -ne [bool]$ExtensionPath) { throw "Pass StRoot and ExtensionPath together" }
-$package = Read-ClPackage
-if ($StRoot) {
-    $target = Get-ClTarget $StRoot $ExtensionPath $package
-    Assert-ClNoPending $target
-    Assert-ClInstalled $target $package
-}
-[pscustomobject]@{
-    BuildCommit = $package.BuildCommit
-    SourceCommit = $package.Metadata.sourceCommit
-    SourceTree = if ($package.Metadata.PSObject.Properties['sourceTree']) { $package.Metadata.sourceTree }
-    Extension = $package.ExtensionVersion
-    Helper = $package.HelperVersion
-    InstalledFilesVerified = [bool]$StRoot
+Invoke-ClWithPackage -Repository $Repository -Commit $Commit -Operation {
+    param($package)
+    if ($StRoot) {
+        $target = Get-ClTarget $StRoot $ExtensionPath $package
+        Assert-ClNoPending $target
+        Assert-ClInstalled $target $package
+    }
+    [pscustomobject]@{
+        BuildCommit = $package.BuildCommit
+        SourceCommit = $package.Metadata.sourceCommit
+        SourceTree = $(if ($package.Metadata.PSObject.Properties['sourceTree']) { $package.Metadata.sourceTree })
+        Extension = $package.ExtensionVersion
+        Helper = $package.HelperVersion
+        InstalledFilesVerified = [bool]$StRoot
+    }
 }

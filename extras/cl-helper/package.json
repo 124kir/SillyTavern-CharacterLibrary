@@ -1,9 +1,9 @@
 {
     "name": "cl-helper",
-    "version": "1.12.13",
+    "version": "1.12.14",
     "description": "Server-side helper plugin for SillyTavern Character Library. Provides auth proxying for providers that require custom request headers.",
     "repository": "https://github.com/124kir/SillyTavern-CharacterLibrary",
-    "characterLibraryVersion": "7.11.5",
+    "characterLibraryVersion": "7.12.0",
     "main": "index.js",
     "type": "module",
     "engines": {

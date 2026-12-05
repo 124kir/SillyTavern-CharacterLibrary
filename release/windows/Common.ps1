@@ -129,7 +129,6 @@ function Read-ClPackage {
     }
     if ($metadata.sourceCommit -cnotmatch '^[0-9a-f]{40}$' -or $metadata.hostVersion -cne '1.19.1' -or
         $extensionVersion -ne [version]$metadata.extensionVersion -or $helperVersion -ne [version]$metadata.helperVersion -or
-        $extensionVersion -ne [version]'7.11.5' -or $helperVersion -ne [version]'1.12.13' -or
         (Read-ClJson (Join-Path $helperSource 'package.json')).engines.node -cne ('>=' + $metadata.minimumNode)) {
         throw 'Unsupported or inconsistent component versions'
     }
@@ -143,6 +142,98 @@ function Read-ClPackage {
         ExtensionSource = $extensionSource; HelperSource = $helperSource
         ExtensionHashes = $extension; HelperHashes = $helper
         ExtensionVersion = $extensionVersion; HelperVersion = $helperVersion
+    }
+}
+
+function Read-ClCommitSource([string]$Repository, [string]$Commit, [string]$Scratch) {
+    $repositoryRoot = Get-ClAbsolutePath $Repository
+    Assert-ClParents $repositoryRoot
+    if ($Commit -cnotmatch '^[0-9a-f]{40}$') { throw 'Pass the full 40-character Git commit hash' }
+    $objectType = & git -C $repositoryRoot cat-file -t $Commit
+    if ($LASTEXITCODE -ne 0 -or $objectType -cne 'commit') { throw 'Source must identify a Git commit' }
+
+    $metadataPath = 'release/windows/release.json'
+    $paths = @('app','modules','extras/cl-helper','extras/cl-janitor-bridge.user.js',
+        'extras/install-cl-helper.sh','extras/janitorai-browser','index.js','manifest.json','LICENSE','NOTICE.md',$metadataPath)
+    $entries = @(& git -C $repositoryRoot ls-tree -r $Commit -- @paths)
+    if ($LASTEXITCODE -ne 0 -or !$entries.Count) { throw 'Cannot read committed component files' }
+    $extensionHashes = [ordered]@{}
+    $helperHashes = [ordered]@{}
+    foreach ($entry in $entries) {
+        if ($entry -cnotmatch '^(100644|100755) blob ([0-9a-f]{40})\t([A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*)$') {
+            throw 'Unexpected Git tree entry in component source'
+        }
+        $objectId = $Matches[2]
+        $relative = $Matches[3]
+        if ($relative -match '(^|/)(\.{1,2}|[^/]*\.|(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.[^/]*)?)($|/)' -or
+            $extensionHashes.Contains($relative)) { throw 'Unsafe or duplicate Git path in component source' }
+        $extensionHashes.Add($relative, $objectId)
+    }
+    foreach ($required in @('manifest.json','index.js','extras/cl-helper/index.js','extras/cl-helper/package.json',$metadataPath)) {
+        if (!$extensionHashes.Contains($required)) { throw "Git commit lacks $required" }
+    }
+
+    $source = Join-Path $Scratch 'source'
+    [void][IO.Directory]::CreateDirectory($source)
+    # This temporary tar transports Git blobs into staging. It is never a deployment deliverable.
+    $transfer = Join-Path $Scratch 'source.tar'
+    & git -C $repositoryRoot -c core.autocrlf=false -c core.eol=lf archive --format=tar "--output=$transfer" $Commit -- @paths
+    if ($LASTEXITCODE -ne 0) { throw 'Could not extract committed files from Git' }
+    & tar.exe -xf $transfer -C $source
+    if ($LASTEXITCODE -ne 0) { throw 'Could not unpack the Git source stream' }
+
+    $actual = @(Get-ClTree $source)
+    if ($actual.Count -ne $extensionHashes.Count) { throw 'Git source file count differs from the commit' }
+    foreach ($file in $actual) {
+        $relative = $file.FullName.Substring($source.Length + 1).Replace('\', '/')
+        $blob = & git -C $repositoryRoot hash-object --no-filters -- $file.FullName
+        if ($LASTEXITCODE -ne 0 -or !$extensionHashes.Contains($relative) -or $blob -cne $extensionHashes[$relative]) {
+            throw "Source file differs from its committed Git blob: $relative"
+        }
+        $extensionHashes[$relative] = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
+    }
+
+    $helperSource = Join-Path $source 'extras/cl-helper'
+    $helperManifest = Read-ClJson (Join-Path $helperSource 'package.json')
+    $metadata = Read-ClJson (Join-Path $source $metadataPath)
+    $extensionVersion = Get-ClVersion $source 'Extension'
+    $helperVersion = Get-ClVersion $helperSource 'Helper'
+    if ($metadata.hostVersion -cne '1.19.1' -or $metadata.minimumNode -notmatch '^\d+\.\d+\.\d+$' -or
+        $extensionVersion -ne [version]$metadata.extensionVersion -or $helperVersion -ne [version]$metadata.helperVersion -or
+        $helperManifest.characterLibraryVersion -cne $metadata.extensionVersion -or
+        $helperManifest.engines.node -cne ('>=' + $metadata.minimumNode)) { throw 'Committed component versions are inconsistent' }
+
+    [IO.File]::Delete((Join-Path $source $metadataPath))
+    $extensionHashes.Remove($metadataPath)
+    foreach ($name in @('index.js','package.json')) { $helperHashes.Add($name, $extensionHashes['extras/cl-helper/' + $name]) }
+    $metadata | Add-Member -NotePropertyName sourceCommit -NotePropertyValue $Commit -Force
+    return [pscustomobject]@{
+        Root = $Scratch; Metadata = $metadata; BuildCommit = $Commit
+        ExtensionSource = $source; HelperSource = $helperSource
+        ExtensionHashes = $extensionHashes; HelperHashes = $helperHashes
+        ExtensionVersion = $extensionVersion; HelperVersion = $helperVersion
+    }
+}
+
+function Invoke-ClWithPackage([string]$Repository, [string]$Commit, [scriptblock]$Operation) {
+    if (!$Commit) {
+        if ($Repository) { throw 'Repository requires an explicit Commit' }
+        & $Operation (Read-ClPackage)
+        return
+    }
+    if (!$Repository) { $Repository = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..')) }
+    $tempRoot = Get-ClAbsolutePath ([IO.Path]::GetTempPath())
+    Assert-ClParents $tempRoot
+    $scratchName = 'cl-commit-' + [guid]::NewGuid().ToString('N')
+    $scratch = Get-ClAbsolutePath (Join-Path $tempRoot $scratchName)
+    if ([IO.Path]::GetDirectoryName($scratch) -ine $tempRoot -or (Test-ClDirectory $scratch)) { throw 'Unsafe staging path' }
+    try {
+        [void][IO.Directory]::CreateDirectory($scratch)
+        & $Operation (Read-ClCommitSource $Repository $Commit $scratch)
+    } finally {
+        if ((Get-ClAbsolutePath $scratch) -ieq (Join-Path $tempRoot $scratchName) -and (Test-ClDirectory $scratch)) {
+            Remove-Item -LiteralPath $scratch -Recurse -Force -WhatIf:$false
+        }
     }
 }
 
@@ -336,8 +427,8 @@ function Undo-ClPair($Target, $Tx, $Plan) {
 
 function Invoke-ClDeployment {
     param([string]$Mode, [string]$StRoot, [string]$ExtensionPath, [int]$Port, [string]$NodeExecutable,
-        [switch]$Stopped, [switch]$Preview)
-    $package = Read-ClPackage
+        [switch]$Stopped, [switch]$Preview, $Package)
+    if (!$package) { $package = Read-ClPackage }
     $target = Get-ClTarget $StRoot $ExtensionPath $package
     Assert-ClNode $NodeExecutable $package
     $lock = $null
@@ -362,7 +453,22 @@ function Invoke-ClDeployment {
         Assert-ClSpace $target $package
         Write-Output "$Mode extension '$($target.Extension)' ($($versions.Extension) -> $($package.ExtensionVersion))"
         Write-Output "$Mode helper '$($target.Helper)' ($($versions.Helper) -> $($package.HelperVersion))"
-        if ($Preview) { return }
+        if ($Preview) {
+            foreach ($kind in @('Extension','Helper')) {
+                $active = $target.$kind
+                $hashes = $package.($kind + 'Hashes')
+                $installed = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+                if ($versions[$kind]) {
+                    foreach ($file in Get-ClTree $active) {
+                        [void]$installed.Add($file.FullName.Substring($active.Length + 1).Replace('\', '/'))
+                    }
+                }
+                $additions = @($hashes.Keys | Where-Object { !$installed.Contains($_) }).Count
+                $removals = @($installed | Where-Object { !$hashes.Contains($_) }).Count
+                Write-Output "$kind files: $additions added, $removals removed, $($hashes.Count - $additions) retained paths"
+            }
+            return
+        }
 
         $tx = Get-ClTransaction $target ([guid]::NewGuid().ToString('N'))
         foreach ($directory in @($tx.Directory, $tx.Extension, $tx.Helper)) {
@@ -403,8 +509,9 @@ function Invoke-ClDeployment {
 }
 
 function Invoke-ClRollback {
-    param([string]$StRoot, [string]$ExtensionPath, [string]$TransactionId, [int]$Port, [switch]$Stopped, [switch]$Preview)
-    $package = Read-ClPackage
+    param([string]$StRoot, [string]$ExtensionPath, [string]$TransactionId, [int]$Port,
+        [switch]$Stopped, [switch]$Preview, $Package)
+    if (!$package) { $package = Read-ClPackage }
     $target = Get-ClTarget $StRoot $ExtensionPath $package
     $tx = Get-ClTransaction $target $TransactionId
     $lock = $null

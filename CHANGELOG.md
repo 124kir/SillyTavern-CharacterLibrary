@@ -1,5 +1,11 @@
 # Changelog
 
+## 7.12.0 — Reliability & Performance
+
+- Local card previews require permission before loading external media. Provider credentials are saved through the authenticated SillyTavern profile.
+- Profile catalog deltas carry confirmed changes. Thumbnail requests revalidate by image revision, and background processing uses a shared helper budget.
+- The Windows tools support updating, verifying and rolling back a direct deployment from a pinned Git commit.
+
 ## 7.11.0 — Interface and accessibility improvements
 
 - Prepared a bilingual preview with the paired Windows package, synthetic screenshots and third-party notices.

@@ -86,6 +86,7 @@ async function browserMatrix(browser, avatar) {
             await shot(page, 'library' + suffix, '#characterGrid');
             if (![1440, 1280, 768, 430, 390, 360].includes(width)) continue;
             const menu = await openFromMenu(page, 'myLibraryBtn', russian ? 'Моя библиотека' : 'My Library');
+            await page.locator('#myLibraryOverlay [data-action=create]').waitFor(wait);
             await shot(page, 'my-library' + suffix, '#myLibraryOverlay .cl-library-modal', ['[data-action="close"]', '[data-action="create"]', '[data-action="saved"]']);
             if (!before) {
                 const close = page.locator('#myLibraryOverlay [data-action=close]');
@@ -220,7 +221,10 @@ async function catalogMatrix(browser) {
             });
             await page.locator('[data-view="online"]:visible').first().click(wait);
             const ids = await page.evaluate(() => window.ProviderRegistry.getOnlineViews().map(item => item.id));
-            assert.equal(ids.filter(id => id !== 'discovery').length, 10, ids.join(', '));
+            const expected = ['botbooru', 'chartavern', 'chub', 'creator-following', 'datacat', 'discovery',
+                'janitorai', 'jannyai', 'pygmalion', 'saucepan', 'wyvern'];
+            if (!before) expected.push('spicychat');
+            assert.deepEqual([...ids].sort(), expected.sort(), ids.join(', '));
             for (const id of ids) {
                 await page.locator('#providerSelect').evaluate((select, provider) => {
                     select.value = provider;
