@@ -63,7 +63,7 @@ const THUMB_QUALITY = 82;
 const THUMB_MAX_SIZE = 1024;
 // only types the loaded Jimp decoders handle; anything else 400s instead of decode-500ing
 const THUMB_EXTENSIONS = /\.(png|jpe?g|webp|gif)$/i;
-const THUMB_CONCURRENCY = 2;
+
 const THUMB_MAX_FILE_BYTES = 50 * 1024 * 1024;   // 50 MB on-disk
 // PNG-only avatar route: the pixel cap is the real RAM gate, so a detailed tall avatar (legitimately >50 MB on disk) gets a higher byte pre-filter than the multi-format gallery route
 const AVATAR_THUMB_MAX_FILE_BYTES = 256 * 1024 * 1024;  // 256 MB on-disk
@@ -74,39 +74,60 @@ let _Jimp = null;
 let _imagesDir = null;
 let _charactersDir = null;
 let _thumbsReady = false;
-let _thumbActive = 0;
-let _thumbQueue = [];
+// Catalog batches, Jimp and local tokenization share two slots. A background task
+// leaves one slot for foreground work. After four foreground starts, the next
+// available background slot goes to the oldest queued background task.
+function createLibraryResourceQueue() {
+    const queue = [];
+    let active = 0;
+    let activeBackground = 0;
+    let foregroundStarts = 0;
 
-function _thumbSemaphore(background) {
-    if (_thumbActive < THUMB_CONCURRENCY) {
-        _thumbActive++;
-        return Promise.resolve();
+    function drain() {
+        while (active < 2) {
+            const foreground = queue.findIndex(job => !job.background);
+            const background = activeBackground === 0 ? queue.findIndex(job => job.background) : -1;
+            const index = background >= 0 && (foreground < 0 || foregroundStarts >= 4) ? background : foreground;
+            if (index < 0) return;
+            const [job] = queue.splice(index, 1);
+            job.signal?.removeEventListener('abort', job.cancel);
+            active++;
+            if (job.background) {
+                activeBackground++;
+                foregroundStarts = 0;
+            } else {
+                foregroundStarts = Math.min(4, foregroundStarts + 1);
+            }
+            Promise.resolve().then(() => {
+                job.signal?.throwIfAborted();
+                return job.work();
+            }).then(job.resolve, job.reject).finally(() => {
+                active--;
+                if (job.background) activeBackground--;
+                drain();
+            });
+        }
     }
-    return new Promise(resolve => {
-        const waiter = { resolve, background };
-        const position = background ? -1 : _thumbQueue.findIndex(entry => entry.background);
-        if (position === -1) _thumbQueue.push(waiter);
-        else _thumbQueue.splice(position, 0, waiter);
-    });
+
+    return (owner, work, { background = false, signal } = {}) => {
+        if (signal?.aborted) return Promise.reject(signal.reason);
+        if (queue.length >= 96 || queue.filter(job => job.owner === owner).length >= 24) {
+            return Promise.reject(Object.assign(new Error('Library resource queue is busy'), { status: 503 }));
+        }
+        return new Promise((resolve, reject) => {
+            const job = { owner, work, background, signal, resolve, reject, cancel: () => {
+                const index = queue.indexOf(job);
+                if (index >= 0) queue.splice(index, 1);
+                reject(signal.reason);
+            } };
+            queue.push(job);
+            signal?.addEventListener('abort', job.cancel, { once: true });
+            drain();
+        });
+    };
 }
 
-function _thumbRelease() {
-    if (_thumbQueue.length > 0) {
-        _thumbQueue.shift().resolve();
-    } else {
-        _thumbActive--;
-    }
-}
-
-// Single guaranteed release; a throw after a manual release used to double-release and corrupt the counter.
-async function withThumbSlot(fn, background) {
-    await _thumbSemaphore(background);
-    try {
-        return await fn();
-    } finally {
-        _thumbRelease();
-    }
-}
+const withLibraryResource = createLibraryResourceQueue();
 
 function resolveImagesDir() {
     const dataDir = resolve(globalThis.DATA_ROOT || join(process.cwd(), 'data'));
@@ -209,7 +230,7 @@ async function thumbnailProfile(req, gallery = false) {
     const dir = user && await childDirectory(user, 'images');
     if (!dir || !req.user?.directories?.userImages) return null;
     const configured = await realpath(req.user.directories.userImages);
-    return _pathEq(configured, dir) ? { profile: user, dir } : null;
+    return _pathEq(configured, dir) ? { profile: user, dir, owner: profile.profile } : null;
 }
 
 function thumbDimensions(buffer) {
@@ -247,7 +268,7 @@ async function cachedThumbnail(filename, source) {
 const thumbError = (status, message) => Object.assign(new Error(message), { status });
 const thumbSize = (value, fallback) => Math.min(Math.max(parseInt(value) || fallback, 64), THUMB_MAX_SIZE);
 
-async function makeThumbnail(profile, folder, file, size, background = false) {
+async function makeThumbnail(profile, folder, file, size, { background = false, signal } = {}) {
     const gallery = folder != null;
     const originalDir = gallery ? await childDirectory(profile.dir, folder) : profile.dir;
     if (!originalDir) throw thumbError(404, 'Not found');
@@ -267,10 +288,17 @@ async function makeThumbnail(profile, folder, file, size, background = false) {
 
     const key = target + ':' + fileStamp(originalInfo);
     const pending = pendingThumbs.get(key);
-    if (pending) return { buffer: await pending, generated: false };
+    if (pending) {
+        try {
+            return { buffer: await pending, generated: false };
+        } catch (error) {
+            if (background || error.name !== 'AbortError') throw error;
+            return makeThumbnail(profile, folder, file, size);
+        }
+    }
     if (pendingThumbs.size >= 256) throw thumbError(503, 'Thumbnail queue is busy');
 
-    const generation = withThumbSlot(async () => {
+    const generation = withLibraryResource(profile.owner ?? profile.profile, async () => {
         const found = await cachedThumbnail(target, originalInfo);
         if (found) return found;
         const bytes = await readProfileFile(original, originalInfo, limit);
@@ -289,7 +317,7 @@ async function makeThumbnail(profile, folder, file, size, background = false) {
             }
         } catch { /* an unwritable cache must not prevent this response */ }
         return buffer;
-    }, background).finally(() => pendingThumbs.delete(key));
+    }, { background, signal }).finally(() => pendingThumbs.delete(key));
     pendingThumbs.set(key, generation);
     return { buffer: await generation, generated: true };
 }
@@ -313,14 +341,17 @@ async function sendThumbnail(req, res, gallery) {
     }
 }
 
-async function runAvatarPopulateJob(profile, size, files, job) {
+async function runAvatarPopulateJob(profile, size, files, job, signal) {
     try {
         for (const file of files) {
             if (job.cancelled) break;
             try {
-                const { generated } = await makeThumbnail(profile, null, file, size, true);
+                const { generated } = await makeThumbnail(profile, null, file, size, { background: true, signal });
                 job[generated ? 'generated' : 'skipped']++;
-            } catch { job.failed++; }
+            } catch (error) {
+                if (signal.aborted) break;
+                job.failed++;
+            }
             job.processed++;
             await new Promise(resolve => setTimeout(resolve, 16));
         }
@@ -391,8 +422,9 @@ function registerThumbnailRoutes(router) {
         const status = { running: true, total: files.length, processed: 0, generated: 0, skipped: 0, failed: 0,
             size, startedAt: Date.now(), finishedAt: null, cancelled: false };
         if (populateJobs.size >= 16) populateJobs.delete(populateJobs.keys().next().value);
-        populateJobs.set(profile.profile, { status });
-        void runAvatarPopulateJob(profile, size, files, status);
+        const controller = new AbortController();
+        populateJobs.set(profile.profile, { status, controller });
+        void runAvatarPopulateJob(profile, size, files, status, controller.signal);
         return res.json({ started: true, total: files.length, size });
     });
 
@@ -407,9 +439,12 @@ function registerThumbnailRoutes(router) {
     router.post('/avatar-thumb-populate-cancel', async (req, res) => {
         const profile = await getCharacterProfile(req);
         if (!profile) return res.status(403).json({ error: 'Profile unavailable' });
-        const status = populateJobs.get(profile.profile)?.status;
-        if (status?.running) status.cancelled = true;
-        return res.json({ cancelled: Boolean(status?.cancelled) });
+        const job = populateJobs.get(profile.profile);
+        if (job?.status.running) {
+            job.status.cancelled = true;
+            job.controller.abort();
+        }
+        return res.json({ cancelled: Boolean(job?.status.cancelled) });
     });
 }
 
@@ -4372,7 +4407,7 @@ async function catalogChatDates(directories, entries) {
             .filter(folder => entries.has(folder.name + '.png'));
         const dates = Object.create(null);
         for (let offset = 0; offset < folders.length; offset += 8) {
-            await Promise.all(folders.slice(offset, offset + 8).map(async folder => {
+            await withLibraryResource(profile, () => Promise.all(folders.slice(offset, offset + 8).map(async folder => {
                 const avatar = folder.name + '.png';
                 const dir = join(chats, folder.name);
                 try {
@@ -4389,7 +4424,7 @@ async function catalogChatDates(directories, entries) {
                     if (fileStamp(before) !== fileStamp(await lstat(dir, { bigint: true }))) throw new Error('Chat directory changed');
                     if (date) dates[avatar] = date;
                 } catch { dates[avatar] = null; }
-            }));
+            })), { background: true });
         }
         return fileStamp(root) === fileStamp(await lstat(chats, { bigint: true })) ? dates : null;
     } catch { return null; }
@@ -4653,11 +4688,12 @@ async function writeLibrarySnapshot(profile, filename, snapshot) {
     } finally { await unlink(temp).catch(() => {}); }
 }
 
-async function reconcileLibraryIndex(directories, state) {
+async function reconcileLibraryIndex(directories, state, background = false) {
     const { profile, dir } = directories;
     const filename = join(profile, LIBRARY_INDEX_FILE);
     const owner = createHash('sha256').update(profile).digest('hex');
-    const saved = state.entries ? state : await libraryEntriesFromDisk(filename, owner);
+    const saved = state.entries ? state : await withLibraryResource(profile,
+        () => libraryEntriesFromDisk(filename, owner), { background });
     const previous = saved?.entries ?? new Map();
     const entries = new Map();
     const before = await lstat(dir, { bigint: true });
@@ -4666,7 +4702,7 @@ async function reconcileLibraryIndex(directories, state) {
     let parsed = 0;
 
     for (let start = 0; start < files.length; start += 16) {
-        const batch = await Promise.all(files.slice(start, start + 16).map(async avatar => {
+        const batch = await withLibraryResource(profile, () => Promise.all(files.slice(start, start + 16).map(async avatar => {
             const target = join(dir, avatar);
             const old = previous.get(avatar);
             try {
@@ -4695,7 +4731,7 @@ async function reconcileLibraryIndex(directories, state) {
                     : code === 'ENOENT' || error?.message === 'File changed' ? 'changed' : 'other';
                 return catalogEntry(avatar, 'unavailable', old, '', reason);
             }
-        }));
+        })), { background });
         for (const entry of batch) entries.set(entry.avatar, entry);
     }
 
@@ -4764,7 +4800,7 @@ async function reconcileLibraryIndex(directories, state) {
             const checksum = createHash('sha256').update(contents).digest('hex');
             const snapshot = JSON.stringify({ version: LIBRARY_INDEX_VERSION, owner, revision, checksum, entries: contents });
             if (Buffer.byteLength(snapshot) > LIBRARY_CACHE_LIMIT) throw new Error('Snapshot exceeds budget');
-            await writeLibrarySnapshot(profile, filename, snapshot);
+            await withLibraryResource(profile, () => writeLibrarySnapshot(profile, filename, snapshot), { background });
             stamp = fileStamp(await lstat(filename, { bigint: true }));
         }
     } catch { stamp = undefined; }
@@ -4808,6 +4844,10 @@ async function libraryIndexRoute(req, res) {
         return res.json({ scope, revision: since, chatDates });
     }
     if (!state) {
+        if (libraryIndexes.size >= 8 && [...libraryIndexes.values()].every(item => item.scan || item.chatScan)) {
+            res.set('Retry-After', '1');
+            return res.sendStatus(503);
+        }
         state = {};
         libraryIndexes.set(profile, state);
     }
@@ -4816,10 +4856,10 @@ async function libraryIndexRoute(req, res) {
     libraryIndexes.set(profile, state);
     for (const [key, value] of libraryIndexes) {
         if (libraryIndexes.size <= 4) break;
-        if (value !== state && !value.scan) libraryIndexes.delete(key);
+        if (value !== state && !value.scan && !value.chatScan) libraryIndexes.delete(key);
     }
     try {
-        state.scan ??= reconcileLibraryIndex(directories, state)
+        state.scan ??= reconcileLibraryIndex(directories, state, req.query?.background === '1')
             .then(snapshot => Object.assign(state, snapshot)).finally(() => { state.scan = null; });
         await state.scan;
         // Old clients still receive activity in the combined response.
@@ -4833,7 +4873,11 @@ async function libraryIndexRoute(req, res) {
             return res.json({ ...meta, upserts: delta.upserts, removed: delta.removed, changes: delta.changes });
         }
         return res.json({ ...meta, rows });
-    } catch {
+    } catch (error) {
+        if (error.status === 503 && !state.rows) {
+            res.set('Retry-After', '1');
+            return res.sendStatus(503);
+        }
         if (state.rows) {
             const meta = { version: LIBRARY_INDEX_VERSION, scope, revision: state.revision, recovering: true,
                 persistent: Boolean(state.stamp), chatDates: null };
@@ -5035,6 +5079,9 @@ async function writeDuplicateReview(req, res) {
 
 let getLocalTokenizer;
 async function countCharacterTokens(req, res) {
+    const root = req.user?.directories?.root;
+    if (!req.user?.profile?.handle || !root) return res.sendStatus(403);
+    const owner = resolve(root);
     const { texts } = req.body || {};
     if (!Array.isArray(texts) || texts.length > 32 || texts.some(text => typeof text !== 'string')) {
         return res.status(400).json({ error:'Invalid token count request.' });
@@ -5045,9 +5092,12 @@ async function countCharacterTokens(req, res) {
     try {
         getLocalTokenizer ??= import(pathToFileURL(join(process.cwd(), 'src/endpoints/tokenizers.js')).href)
             .then(module => module.getTiktokenTokenizer);
-        const tokenizer = (await getLocalTokenizer)('gpt2');
+        const counts = await withLibraryResource(owner, async () => {
+            const tokenizer = (await getLocalTokenizer)('gpt2');
+            return texts.map(text => tokenizer.encode_ordinary(text).length);
+        });
         res.set('Cache-Control', 'no-store');
-        return res.json({ counts:texts.map(text => tokenizer.encode_ordinary(text).length) });
+        return res.json({ counts });
     } catch {
         return res.status(503).json({ error:'Local GPT-2 tokenizer unavailable.' });
     }

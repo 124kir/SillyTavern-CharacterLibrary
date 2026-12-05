@@ -9226,11 +9226,11 @@ function indexedCharacter(row) {
     return slimCharacter(char);
 }
 
-function loadCharacterIndex() {
+function loadCharacterIndex(background = false) {
     // Refresh, focus and host events share one scan. The server answers a delta when possible.
     if (!libraryIndexRequest) {
         setLibraryCatalogStatus('checking');
-        libraryIndexRequest = refreshCharacterIndex().finally(() => {
+        libraryIndexRequest = refreshCharacterIndex(background).finally(() => {
             libraryIndexRequest = null;
             if (libraryRescanRequested) {
                 libraryRescanRequested = false;
@@ -9241,10 +9241,11 @@ function loadCharacterIndex() {
     return libraryIndexRequest;
 }
 
-async function refreshCharacterIndex() {
+async function refreshCharacterIndex(background) {
     try {
         const requested = libraryIndexRevision;
-        const query = '?view=cards' + (requested ? '&since=' + encodeURIComponent(requested) : '');
+        const query = '?view=cards' + (requested ? '&since=' + encodeURIComponent(requested) : '')
+            + (background ? '&background=1' : '');
         const response = await apiRequest('/plugins/cl-helper/library-index' + query, 'GET', null, {
             cache: 'no-store', signal: AbortSignal.timeout?.(90_000),
         });
@@ -9350,7 +9351,7 @@ function scheduleLibraryIndexSync() {
     }
     clearTimeout(libraryIndexSyncTimer);
     libraryIndexSyncTimer = setTimeout(() => {
-        if (!document.hidden) fetchCharacters(true);
+        if (!document.hidden) fetchCharacters();
     }, 350);
 }
 
@@ -9359,7 +9360,7 @@ async function fetchCharacters(forceRefresh = false) {
         // A joined background scan may predate the caller's completed host write.
         // Concurrent explicit callers still share the trailing scan.
         if (forceRefresh && libraryIndexRequest) await libraryIndexRequest;
-        const indexed = await loadCharacterIndex();
+        const indexed = await loadCharacterIndex(!forceRefresh && !!libraryIndexRevision);
         if (indexed === true) return;
         if (indexed === 'forbidden') {
             libraryIndexRevision = null;

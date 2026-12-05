@@ -236,6 +236,15 @@ test('deduplicates concurrent avatar requests and keeps Populate progress within
     assert.equal(own.body.running, true);
     assert.equal(own.body.total, 11);
     assert.equal(other.body.total, 0);
+    const [catalogA, catalogB, visible] = await Promise.all([
+        request(current, a, { query: { view: 'cards', background: '1' } }),
+        request(current, b, { query: { view: 'cards', background: '1' } }),
+        request('get /avatar-thumb/:file', b, options),
+    ]);
+    assert.equal(catalogA.body.rows.length, 11);
+    assert.equal(catalogB.body.rows[0].name, 'Other thumbnail');
+    assert.notEqual(catalogA.body.scope, catalogB.body.scope);
+    assert.equal(visible.statusCode, 200);
     assert.equal((await request('post /avatar-thumb-populate-cancel', b)).body.cancelled, false);
     assert.equal((await request('post /avatar-thumb-populate-cancel', a)).body.cancelled, true);
     const deadline = Date.now() + 3000;
