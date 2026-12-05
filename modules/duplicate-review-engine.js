@@ -95,7 +95,10 @@ export async function indexDuplicateReview(rows, {
     for (const [key, list] of source) {
         if (list.length < 2 || list.every(row => withinExact(list[0], row))) continue;
         const [provider, id] = JSON.parse(key);
-        groups.push(group('source:' + key, 'source', list.sort(byAvatar), [`${provider} · ${id}`]));
+        const claims = new Set(list.map(row => row.sourceIds?.[key]).filter(Boolean));
+        const reasons = [`${provider} · ${id}`];
+        if (claims.size > 1) reasons.push('Conflicting source identifiers');
+        groups.push(group('source:' + key, 'source', list.sort(byAvatar), reasons));
     }
     // Suggest one text comparison between exact families. Source IDs above retain every member.
     if (includeSimilar) for (let i = 0; i < rows.length; i++) {

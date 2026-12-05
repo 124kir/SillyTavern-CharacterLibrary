@@ -1,5 +1,11 @@
 # Changelog
 
+## 7.13.0 — Intelligent Library Engine
+
+- Store revision-bound fingerprints for duplicate review and Quality. Reconcile only changed cards after the first scan.
+- Resolve catalog presence through confirmed provider links. Show conflicting identifiers and matching fields in Smart Import before writes.
+- Bundle cl-helper 1.12.15.
+
 ## 7.12.0 — Reliability & Performance
 
 - Local card previews require permission before loading external media. Provider credentials are saved through the authenticated SillyTavern profile.

@@ -129,6 +129,7 @@ export async function summarizeReviewCard(item, {
     return {
         ...base, name:data.name, cardHash, definition:enough ? await digest(canonicalJson([...values, note])) : null,
         nameKey:JSON.stringify([normalizeName(data.name), author]), fields, sources,
+        ...(links.length && { sourceIds: Object.fromEntries(links.map(link => [JSON.stringify([link.provider, link.id]), link.externalId])) }),
         shingleKeys:includeSimilar ? shingles(textFields) : new Uint32Array(),
         completeness:values.filter(present).length, tokens:estimateTokens(card), version,
         greetings:values[7].filter(present).length + values[8].filter(present).length,

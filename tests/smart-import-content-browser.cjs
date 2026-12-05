@@ -48,11 +48,14 @@ const online = { provider:'botbooru', fields:{ name:'Same name, different conten
         await page.getByText(/Could not read 2 local cards/).waitFor();
         await page.unroute('**/characters/**', missing);
 
-        await page.evaluate(async () => {
+        const fieldEvidence = await page.evaluate(async input => {
             const index = await import('../modules/library-fingerprints.js');
             const context = await index.prepareLibraryAnalysis();
             await index.loadLibraryFingerprints(context, 'review');
-        });
+            const entry = { description: input.description };
+            return (await index.compareIndexedPublicFields(input.avatar, [entry])).get(entry);
+        }, { avatar: match, description });
+        assert.deepEqual(fieldEvidence, ['description']);
         const warm = await search({ ...online, fields: { name: 'Renamed in catalog', description } });
         assert.deepEqual(warm.map(item => [item.avatar, item.indexed]), [[match, ['description']]]);
         assert.deepEqual(await search({ ...online, fields:{ name:'unknown' } }), []);

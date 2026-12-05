@@ -132,8 +132,12 @@ function Read-ClPackage {
         (Read-ClJson (Join-Path $helperSource 'package.json')).engines.node -cne ('>=' + $metadata.minimumNode)) {
         throw 'Unsupported or inconsistent component versions'
     }
+    $bundledHelper = @($extension.Keys | Where-Object { $_.StartsWith('extras/cl-helper/') })
+    if (!$helper.Contains('index.js') -or !$helper.Contains('package.json') -or $helper.Count -ne $bundledHelper.Count) {
+        throw 'Bundled and standalone helper file sets differ'
+    }
     foreach ($file in $helper.Keys) {
-        if (!$helper.Contains($file) -or $helper[$file] -ne $extension['extras/cl-helper/' + $file]) {
+        if ($helper[$file] -ne $extension['extras/cl-helper/' + $file]) {
             throw "Bundled and standalone helper differ: $file"
         }
     }

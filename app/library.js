@@ -9263,7 +9263,7 @@ window.prepareLibraryAnalysis = async () => {
     return { scope: libraryIndexScope, revision: libraryIndexRevision };
 };
 window.isLibraryAnalysisCurrent = ({ scope, revision }) =>
-    scope === libraryIndexScope && revision === libraryIndexRevision;
+    scope === libraryIndexScope && revision === libraryIndexRevision && libraryCatalogState !== 'recovering';
 
 async function refreshCharacterIndex(background) {
     try {
@@ -21328,6 +21328,7 @@ function openProviderLinkModal(char) {
  * Results are tagged with providerId so linkToSearchResult knows which provider to save with.
  */
 async function searchProvidersForLink(name, creator) {
+    const targetAvatar = activeChar?.avatar;
     const resultsContainer = document.getElementById('providerLinkSearchResults');
     if (!resultsContainer) return;
     
@@ -21374,8 +21375,22 @@ async function searchProvidersForLink(name, creator) {
             allResults = sortResultsByContentSimilarity(allResults, activeChar);
         }
         
-        // Render results with provider badge
+        const { compareIndexedPublicFields } = await import('../modules/library-fingerprints.js');
+        const exactFields = await compareIndexedPublicFields(targetAvatar, allResults);
+        if (activeChar?.avatar !== targetAvatar) return;
+
+        // Render local source evidence alongside the public result.
         resultsContainer.innerHTML = allResults.map(result => {
+            const source = registry.probeLibrarySource?.(result.providerId, result);
+            const fields = exactFields.get(result) ?? [];
+            let reason;
+            if (source?.matches.some(item => item.avatar === targetAvatar)) reason = globalThis.clTranslateUi?.('smart.match.exact');
+            else if (source?.conflicts.length) reason = globalThis.clTranslateUi?.('smart.match.sourceConflict');
+            else if (fields.length) reason = globalThis.clTranslateUi?.('smart.match.indexedFields', {
+                fields: fields.map(field => globalThis.clTranslateUi?.('smart.field.' + field) || field).join(', '),
+            });
+            else if (source?.matches.length) reason = globalThis.clTranslateUi?.('ui.in-library');
+            else reason = globalThis.clTranslateUi?.(source?.state === 'unknown' ? 'smart.match.unverified' : 'smart.match.possible');
             const provider = registry.getProvider(result.providerId);
             const avatarUrl = provider?.getResultAvatarUrl?.(result) || result.avatarUrl || '';
             const rating = result.rating ? result.rating.toFixed(1) : '';
@@ -21391,12 +21406,12 @@ async function searchProvidersForLink(name, creator) {
             ].filter(Boolean).join('');
             
             return `
-                <div class="provider-link-search-result" data-fullpath="${escapeHtml(result.fullPath)}" data-id="${result.id || ''}" data-provider-id="${escapeHtml(result.providerId)}">
-                    <img class="provider-link-search-result-avatar" src="${avatarUrl}" alt="" onerror="this.src='data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect fill=%22%23333%22 width=%22100%22 height=%22100%22/><text x=%2250%22 y=%2255%22 text-anchor=%22middle%22 fill=%22%23666%22 font-size=%2240%22>?</text></svg>'">
+                <div class="provider-link-search-result" data-fullpath="${escapeHtml(result.fullPath)}" data-id="${escapeHtml(String(result.id ?? ''))}" data-provider-id="${escapeHtml(result.providerId)}">
+                    <img class="provider-link-search-result-avatar" src="${escapeHtml(avatarUrl)}" alt="" onerror="this.src='data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect fill=%22%23333%22 width=%22100%22 height=%22100%22/><text x=%2250%22 y=%2255%22 text-anchor=%22middle%22 fill=%22%23666%22 font-size=%2240%22>?</text></svg>'">
                     <div class="provider-link-search-result-info">
                         <div class="provider-link-search-result-name">${escapeHtml(result.name || result.fullPath.split('/').pop())}</div>
                         <div class="provider-link-search-result-creator">${(globalThis.clTranslateMarkup?.("ui.by-ff1d5f34", [(escapeHtml(creator)), (escapeHtml(result.providerName))]) ?? `by ${escapeHtml(creator)} · ${escapeHtml(result.providerName)}`)}</div>
-                        <div class="provider-link-search-result-stats">${statsHtml}</div>
+                        <div class="provider-link-search-result-stats">${statsHtml}${reason ? `<span>${escapeHtml(reason)}</span>` : ''} </div>
                     </div>
                     <button data-cl-i18n-text="ui.link" class="action-btn primary small provider-link-search-result-btn">
                         <i class="fa-solid fa-link"></i> Link

@@ -49,7 +49,7 @@ function setup() {
         if (hasScan) {
             resultsStale = true;
             byId('lqProgress').textContent = t('ui.results-are-from-the-last-scan-and');
-            if (modal.classList.contains('visible')) renderIssues();
+            if (modal.classList.contains('visible') && !byId('lqIssueView').hidden) renderIssues();
         }
     });
     window.registerOverlay?.({ id: 'libraryQualityModal', tier: 7, close });

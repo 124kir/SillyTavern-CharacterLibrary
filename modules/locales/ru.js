@@ -168,7 +168,7 @@ export default {
     "duplicate.categories.json": "Идентичные данные JSON",
     "duplicate.categories.png": "Идентичные PNG",
     "duplicate.categories.probable": "Вероятный дубликат",
-    "duplicate.categories.source": "Одинаковый идентификатор в каталоге",
+    "duplicate.categories.source": "Общий источник в каталоге",
     "duplicate.rule.completeness": "Больше заполненных полей определения",
     "duplicate.rule.favorite": "В избранном",
     "duplicate.rule.greetings": "Больше альтернативных приветствий",

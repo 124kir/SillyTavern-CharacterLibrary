@@ -10,6 +10,7 @@ export function sourceKey(provider, link) {
 }
 
 function publicAddress(provider, value) {
+    if (typeof value !== 'string' || !value) return null;
     try {
         const url = new URL(value);
         if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return null;
@@ -49,7 +50,7 @@ function describe(provider, char) {
 
 /** Derived from the profile's confirmed catalog projection. A key can have several owners. */
 export function createLibrarySourceIndex(getProviders) {
-    const byAvatar = new Map(), byProvider = new Map();
+    const byAvatar = new Map(), byProvider = new Map(), browseLookups = new Map();
     const bucket = provider => {
         if (!byProvider.has(provider)) byProvider.set(provider, new Map());
         return byProvider.get(provider);
@@ -118,13 +119,14 @@ export function createLibrarySourceIndex(getProviders) {
         return { state: matches.length ? 'confirmed' : conflicts.length ? 'conflict' : unknown ? 'unknown' : 'absent', matches, conflicts };
     }
     function browseIds(provider) {
-        return {
+        if (!browseLookups.has(provider)) browseLookups.set(provider, {
             has(key) {
                 for (const link of byProvider.get(provider)?.get('alias:' + key) ?? []) if (link.state === 'confirmed') return true;
                 return false;
             },
             get size() { return byProvider.get(provider)?.size ?? 0; },
-        };
+        });
+        return browseLookups.get(provider);
     }
     return { reset, upsert, remove, probe, browseIds };
 }

@@ -5182,42 +5182,72 @@ async function reconcileFingerprints(directories, entries, previous, signal) {
     } catch { persistent = false; }
     signal.throwIfAborted();
     const info = persistent && await lstat(filename, { bigint: true }).catch(() => null);
-    return { entries: fingerprints, rows, computed, reused, unconfirmed, persistent, stamp: info && fileStamp(info) };
+    return { entries: fingerprints, rows, computed, reused, unconfirmed, current: computed + reused, persistent, stamp: info && fileStamp(info) };
+}
+
+async function fingerprintJob(directories, state, revision) {
+    const active = state.fingerprintScan;
+    if (active && (active.revision !== revision || active.controller.signal.aborted)) {
+        active.controller.abort();
+        await active.result.catch(() => {});
+    }
+    if (state.revision !== revision || state.recovering) return null;
+    if (!state.fingerprintScan) {
+        const job = { revision, controller: new AbortController(), waiters: 0 };
+        state.fingerprintScan = job;
+        job.result = reconcileFingerprints(directories, state.entries, state.fingerprints, job.controller.signal)
+            .then(result => {
+                if (state.revision === revision) state.fingerprints = { ...result, revision, generation: randomUUID() };
+            }).finally(() => { state.fingerprintScan = null; });
+    }
+    return state.fingerprintScan;
+}
+
+function refreshWarmFingerprints(directories, state) {
+    if (!state.fingerprints || state.fingerprints.revision === state.revision) return;
+    clearTimeout(state.fingerprintTimer);
+    state.fingerprintTimer = setTimeout(async () => {
+        const revision = state.revision;
+        if (libraryIndexes.get(directories.profile) !== state || state.fingerprints.revision === revision) return;
+        const job = await fingerprintJob(directories, state, revision);
+        if (!job) return;
+        job.waiters++;
+        try { await job.result; } catch { /* The next scan can retry. */ }
+        finally { job.waiters--; }
+    }, 1000);
+    state.fingerprintTimer.unref?.();
 }
 
 async function libraryFingerprintRoute(req, res) {
     res.set('Cache-Control', 'private, no-store');
     const directories = await getCharacterProfile(req);
     if (!directories) return res.sendStatus(403);
-    const { revision, generation, offset = 0, view } = req.body ?? {};
+    const { revision, generation, offset = 0, view, avatar } = req.body ?? {};
     if (typeof revision !== 'string' || !revisionSyntax.test(revision) ||
         !Number.isSafeInteger(offset) || offset < 0 || offset % FINGERPRINT_PAGE_SIZE ||
-        ![undefined, 'review', 'quality'].includes(view)) return res.sendStatus(400);
+        ![undefined, 'review', 'quality', 'match-fields'].includes(view)) return res.sendStatus(400);
     const { profile } = directories;
     const state = libraryIndexes.get(profile);
     if (!state?.entries || state.revision !== revision || state.recovering) return res.sendStatus(409);
 
+    if (view === 'match-fields') {
+        if (typeof avatar !== 'string' || !reviewAvatarSyntax.test(avatar)) return res.sendStatus(400);
+        const entry = state.entries.get(avatar);
+        const cached = state.fingerprints?.entries.get(avatar);
+        if (state.fingerprints?.revision !== revision || entry?.status !== 'current' || cached?.stamp !== entry.stamp) return res.sendStatus(409);
+        return res.json({ scope: sha256(profile), revision, fields: cached.review.fields ?? {} });
+    }
+
     // Every page after offset zero reads the same result, including partial rows.
     let snapshot = state.fingerprints;
     const changed = snapshot?.revision !== revision;
+    let worked = false;
     if (offset && (changed || snapshot.generation !== generation)) return res.sendStatus(409);
-    if (!offset && (changed || snapshot.unconfirmed || !snapshot.persistent)) {
-        const active = state.fingerprintScan;
-        if (active && active.revision !== revision) {
-            active.controller.abort();
-            await active.result.catch(() => {});
-        }
-        if (state.revision !== revision || state.recovering) return res.sendStatus(409);
-        if (!state.fingerprintScan) {
-            const job = { revision, controller: new AbortController(), waiters: 0 };
-            state.fingerprintScan = job;
-            job.result = reconcileFingerprints(directories, state.entries, snapshot, job.controller.signal)
-                .then(result => {
-                    if (state.revision === revision) state.fingerprints = { ...result, revision, generation: randomUUID() };
-                    return result;
-                }).finally(() => { state.fingerprintScan = null; });
-        }
-        const job = state.fingerprintScan;
+    const changedOnDisk = !offset && !changed && snapshot.persistent && !await lstat(join(profile, FINGERPRINT_FILE), { bigint: true })
+        .then(info => regularFile(info) && fileStamp(info) === snapshot.stamp).catch(() => false);
+    if (!offset && (changed || snapshot.unconfirmed || !snapshot.persistent || changedOnDisk)) {
+        const job = await fingerprintJob(directories, state, revision);
+        if (!job) return res.sendStatus(409);
         job.waiters++;
         const disconnected = () => {
             if (--job.waiters === 0) job.controller.abort();
@@ -5225,6 +5255,7 @@ async function libraryFingerprintRoute(req, res) {
         res.once?.('close', disconnected);
         try {
             await job.result;
+            worked = true;
         } catch {
             return res.sendStatus(503);
         } finally {
@@ -5244,7 +5275,8 @@ async function libraryFingerprintRoute(req, res) {
     });
     return res.json({
         scope: sha256(profile), revision, generation: snapshot.generation, version: FINGERPRINT_VERSION,
-        rows, total: snapshot.rows.length, computed: snapshot.computed, reused: snapshot.reused,
+        rows, total: snapshot.rows.length, computed: worked ? snapshot.computed : 0,
+        reused: worked ? snapshot.reused : snapshot.current,
         persistent: snapshot.persistent,
     });
 }
@@ -5343,7 +5375,10 @@ async function libraryIndexRoute(req, res) {
     }
     try {
         state.scan ??= reconcileLibraryIndex(directories, state, req.query?.background === '1')
-            .then(snapshot => Object.assign(state, snapshot, { recovering: false })).catch(error => {
+            .then(snapshot => {
+                Object.assign(state, snapshot, { recovering: false });
+                refreshWarmFingerprints(directories, state);
+            }).catch(error => {
                 state.recovering = true;
                 throw error;
             }).finally(() => { state.scan = null; });

@@ -57,3 +57,20 @@ export async function lookupImportFieldMatches(fields) {
         return new Map(result.matches.map(match => [match.avatar, match.fields]));
     } catch { return new Map(); }
 }
+
+export async function compareIndexedPublicFields(avatar, results) {
+    const context = globalThis.getLibraryAnalysisContext?.();
+    if (!avatar || !context) return new Map();
+    try {
+        const response = await CoreAPI.apiRequest(CL_HELPER_PLUGIN_BASE + '/library-fingerprints', 'POST',
+            { revision: context.revision, view: 'match-fields', avatar }, { cache: 'no-store', signal: AbortSignal.timeout(2500) });
+        if (!response?.ok) return new Map();
+        const { scope, revision, fields } = await response.json();
+        if (scope !== context.scope || revision !== context.revision || !isLibraryAnalysisCurrent(context)) return new Map();
+        const comparisons = await Promise.all(results.slice(0, 32).map(async result => {
+            const candidates = await reviewFieldHashes(result, duplicateDigest, 60);
+            return [result, Object.keys(candidates).filter(field => candidates[field] === fields?.[field])];
+        }));
+        return isLibraryAnalysisCurrent(context) ? new Map(comparisons) : new Map();
+    } catch { return new Map(); }
+}

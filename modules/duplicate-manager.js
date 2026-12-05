@@ -276,7 +276,7 @@ async function runScan() {
                 const links = card.card ? inspectProviderLinks(card.card, providers).links : [];
                 const sources = links.flatMap(link => {
                     const id = sourceKey(link.providerId, link);
-                    return id ? [{ provider:link.providerId, id }] : [];
+                    return id ? [{ provider:link.providerId, id, externalId: link.id == null ? '' : String(link.id) }] : [];
                 });
                 return { card:item, checks:{...card, cached:cached?.review, links:sources, playlistIds:memberships.get(item.avatar), tags:tagsFor(item.avatar)} };
             },
@@ -285,6 +285,7 @@ async function runScan() {
                 const { cached, links, tags, playlistIds } = checks;
                 if (cached) return {
                     ...cached, sources: [...new Set(links.map(link => JSON.stringify([link.provider, link.id])))].sort(),
+                    sourceIds: Object.fromEntries(links.map(link => [JSON.stringify([link.provider, link.id]), link.externalId])),
                     tags: [...new Set(tags.filter(tag => typeof tag === 'string'))].sort(), playlists: [...new Set(playlistIds ?? [])].sort(),
                 };
                 return summarizeReviewCard(item, { ...checks, includeSimilar, estimateTokens: estimateCardTokens });
@@ -542,7 +543,8 @@ function renderGroup() {
     const heading = title(t('duplicate.categories.' + group.category));
     const back = button(t("ui.back-to-matches"), () => { comparison?.abort(); pane('Main'); });
     const evidence = add('ul', null, 'dm-evidence');
-    evidence.append(...group.evidence.map(reason => add('li', reason)));
+    evidence.append(...group.evidence.map(reason => add('li', reason === 'Conflicting source identifiers'
+        ? t('smart.match.sourceConflict') : reason)));
     const primaryPanel = add('section', null, 'dm-primary');
     const label = explicit ? t("ui.chosen-primary") : t("ui.suggested-primary");
     const identity = add('div', null, 'dm-row-main');

@@ -162,6 +162,7 @@ export async function localTokenCounts(local, online, signal) {
 export function candidateReason(candidate, online, local = candidate.char) {
     if (candidate.exactSource) return t('smart.match.exact');
     if (candidate.sourceState === 'conflict') return t('smart.match.sourceConflict');
+    if (candidate.sourceState === 'unknown') return t('smart.match.unverified');
     if (candidate.indexedFields?.length) return t('smart.match.indexedFields', { fields: candidate.indexedFields.map(fieldLabel).join(', ') });
     if (candidate.unverified) return t('smart.match.unverified');
     if (!local._slim) {

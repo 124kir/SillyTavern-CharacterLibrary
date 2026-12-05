@@ -443,6 +443,16 @@ test('fingerprints follow confirmed revisions and recover from partial failure, 
     assert.ok(snapshot.persistent);
     assert.doesNotMatch(fs.readFileSync(filename, 'utf8'), /Private definition|FAKE_CHAT_NAME|FAKE_TOKEN/);
     const saved = fs.readFileSync(filename, 'utf8');
+    const input = { body: { revision, avatar: 'a.png', view: 'match-fields' } };
+    const evidence = await request('post /library-fingerprints', p, input);
+    assert.deepEqual(evidence.body.fields, snapshot.rows[0].review.fields);
+    assert.equal((await request('post /library-fingerprints', foreign, input)).statusCode, 409);
+    fs.writeFileSync(filename, '{');
+    const repaired = (await fingerprints(p, revision)).body;
+    assert.equal(repaired.computed, 0);
+    assert.equal(repaired.reused, 2);
+    assert.ok(repaired.persistent);
+    assert.equal(JSON.parse(fs.readFileSync(filename, 'utf8')).checksum, JSON.parse(saved).checksum);
 
     async function restart() {
         const { init } = await import('../extras/cl-helper/index.js?fingerprints=' + Date.now() + Math.random());
@@ -459,6 +469,14 @@ test('fingerprints follow confirmed revisions and recover from partial failure, 
     save(p, 'a.png', card('After'));
     fs.renameSync(join(p.characters, 'b.png'), join(p.characters, 'renamed.png'));
     const next = await catalog(p);
+    const exactFieldsRequest = { body: { revision: next, avatar: 'a.png', view: 'match-fields' } };
+    const deadline = Date.now() + 6_000;
+    let refreshed = await request('post /library-fingerprints', p, exactFieldsRequest);
+    while (refreshed.statusCode === 409 && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 50));
+        refreshed = await request('post /library-fingerprints', p, exactFieldsRequest);
+    }
+    assert.equal(refreshed.statusCode, 200, 'a primed index reconciles after the catalog confirms edits');
     assert.notEqual(next, revision);
     assert.equal((await fingerprints(p, revision)).statusCode, 409);
     snapshot = (await fingerprints(p, next)).body;

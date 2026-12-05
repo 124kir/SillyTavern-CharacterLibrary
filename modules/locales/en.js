@@ -166,7 +166,7 @@ export default {
     "duplicate.categories.json": "Identical canonical JSON",
     "duplicate.categories.png": "Identical PNG",
     "duplicate.categories.probable": "Probable duplicate",
-    "duplicate.categories.source": "Same online source ID",
+    "duplicate.categories.source": "Shared online source",
     "duplicate.rule.completeness": "More populated definition fields",
     "duplicate.rule.favorite": "Favorite",
     "duplicate.rule.greetings": "More alternate greetings",

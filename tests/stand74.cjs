@@ -73,7 +73,7 @@ async function start(version = 'new', preload = path.join(tools,'fetch-fixtures.
             }
         }, 90000);
     } catch (error) { proc.kill(); await done; throw error; }
-    return async () => { if (!exited) proc.kill(); await done; };
+    return Object.assign(async () => { if (!exited) proc.kill(); await done; }, { pid: proc.pid });
 }
 
 async function pngTools() {

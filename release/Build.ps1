@@ -76,8 +76,8 @@ try {
         [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($to))
         Copy-Item -LiteralPath $from -Destination $to -Recurse
     }
-    foreach ($name in @('index.js','package.json','fingerprint-algorithms.js')) {
-        Copy-Item -LiteralPath (Join-Path $snapshot "extras/cl-helper/$name") -Destination $helper
+    foreach ($file in Get-ChildItem -LiteralPath (Join-Path $snapshot 'extras/cl-helper') -File) {
+        Copy-Item -LiteralPath $file.FullName -Destination $helper
     }
     $toolSource = Join-Path $snapshot 'release/windows'
     foreach ($name in $windows) { Copy-Item -LiteralPath (Join-Path $toolSource $name) -Destination $bundle }
