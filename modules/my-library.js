@@ -100,6 +100,49 @@ function shelf(item, kind, count) {
     const color = /^#[0-9a-f]{6}$/i.test(item.color || '') ? item.color : '#8c7af0';
     return `<article class="cl-library-card" style="--collection-color:${color}"><button class="cl-library-card-main" data-action="open-${kind}" data-id="${text(item.uid || item.id)}"><i class="${icon}"></i><span><strong>${text(item.name)}</strong><small>${kind === 'manual' ? clLocaleText('collection.kind.manual') : clLocaleText('collection.kind.dynamic')} · ${text(clLocaleText('collection.card-count', { count: String(count) }))}</small></span></button>${kind === 'dynamic' ? `<div class="cl-library-card-actions"><button data-action="pin" data-id="${text(item.id)}" title="${item.pinned ? clLocaleText('collection.unpin') : clLocaleText('collection.pin')}" aria-label="${item.pinned ? clLocaleText('collection.unpin') : clLocaleText('collection.pin')}">${item.pinned ? '★' : '☆'}</button><button data-cl-i18n-title="ui.move-up" data-cl-i18n-aria-label="ui.move-up" data-action="up" data-id="${text(item.id)}" title="Move up" aria-label="Move up">↑</button><button data-cl-i18n-title="ui.move-down" data-cl-i18n-aria-label="ui.move-down" data-action="down" data-id="${text(item.id)}" title="Move down" aria-label="Move down">↓</button><button data-cl-i18n-title="ui.edit" data-cl-i18n-aria-label="ui.edit" data-action="edit" data-id="${text(item.id)}" title="Edit" aria-label="Edit">✎</button><button data-cl-i18n-title="ui.delete" data-cl-i18n-aria-label="ui.delete" data-action="delete" data-id="${text(item.id)}" title="Delete" aria-label="Delete">×</button></div>` : `<div class="cl-library-card-actions"><button data-action="pin-manual" data-id="${text(item.uid)}" aria-label="${manualPins[item.uid] ? clLocaleText('collection.unpin') : clLocaleText('collection.pin')}">${manualPins[item.uid] ? '★' : '☆'}</button><button data-cl-i18n-aria-label="ui.move-up" data-action="up-manual" data-id="${text(item.uid)}" aria-label="Move up">↑</button><button data-cl-i18n-aria-label="ui.move-down" data-action="down-manual" data-id="${text(item.uid)}" aria-label="Move down">↓</button></div>`}</article>`;
 }
+const librarySearchText = value => String(value ?? '').normalize('NFKC').toLowerCase().trim();
+
+function localLibraryMatch(card, terms, getName) {
+    const name = librarySearchText(getName(card));
+    const author = librarySearchText(card.creator || card.data?.creator);
+    const tags = Array.isArray(card.tags) ? card.tags : card.data?.tags;
+    const searchable = name + ' ' + author + ' ' + librarySearchText(Array.isArray(tags) ? tags.join(' ') : '');
+    return terms.every(term => searchable.includes(term));
+}
+
+function searchLocalLibraryCards(cards, query, getName, limit = 12) {
+    const term = librarySearchText(query);
+    if (!term) return { count:0, cards:[] };
+    const exact = [], partial = [];
+    let count = 0;
+    const terms = term.split(/\s+/);
+    for (const card of cards) {
+        if (!card.avatar || !localLibraryMatch(card, terms, getName)) continue;
+        count++;
+        const bucket = librarySearchText(getName(card)).startsWith(term) ? exact : partial;
+        if (bucket.length < limit) bucket.push(card);
+    }
+    return { count, cards:exact.concat(partial).slice(0, limit) };
+}
+
+const libraryCardName = card => CoreAPI.getCharacterName(card, card.name || card.avatar);
+
+function renderLocalLibraryResults(all, query) {
+    if (!librarySearchText(query)) return '';
+    const hits = searchLocalLibraryCards(all, query, libraryCardName);
+    const rows = hits.cards.map(card => {
+        const creator = card.creator || card.data?.creator || '';
+        return '<article class="cl-library-card" style="--collection-color:#8c7af0">'
+            + '<button class="cl-library-card-main" data-action="open-local-card" data-id="' + text(card.avatar) + '">'
+            + '<i class="fa-solid fa-id-card" aria-hidden="true"></i><span><strong>' + text(libraryCardName(card))
+            + '</strong>' + (creator ? '<small>' + text(creator) + '</small>' : '') + '</span></button></article>';
+    }).join('');
+    return '<h3>' + text(clLocaleText('collection.local-search.cards', { count:hits.count })) + '</h3>'
+        + '<div class="cl-library-shelves">' + (rows || '<div class="cl-library-empty">' + text(clLocaleText('collection.local-search.empty')) + '</div>') + '</div>'
+        + (hits.count > hits.cards.length ? '<button class="glass-btn" data-action="open-local-results">'
+            + text(clLocaleText('collection.local-search.show-all')) + '</button>' : '');
+}
+
 function render() {
     const all = chars();
     const favorites = all.filter(c => window.evaluateCollectionRule(c, { field: 'favorite', operator: 'is_true' })).length;
@@ -109,9 +152,9 @@ function render() {
     manual.sort((a, b) => Number(!!manualPins[b.uid]) - Number(!!manualPins[a.uid]) || (orderIndex.get(a.uid) ?? Infinity) - (orderIndex.get(b.uid) ?? Infinity));
     const avatars = new Set(all.map(c => c.avatar));
     const query = collectionQuery;
-    const term = query.trim().toLowerCase();
-    const dynamic = collections.filter(c => c.name.toLowerCase().includes(term)).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
-    const visibleManual = manual.filter(c => c.name.toLowerCase().includes(term));
+    const term = librarySearchText(query);
+    const dynamic = collections.filter(c => librarySearchText(c.name).includes(term)).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
+    const visibleManual = manual.filter(c => librarySearchText(c.name).includes(term));
     const cards = dynamic.map(item => {
         let count = 0;
         try { count = previewCollection(all, predicate(item), 0).count; } catch { return `<div class="cl-library-empty">${clLocaleMarkup("ui.invalid-rule-49967ed1", [(text(item.name))])}</div>`; }
@@ -119,7 +162,8 @@ function render() {
     }).join('');
     root.querySelector('.cl-library-body').innerHTML = `<div class="cl-library-intro"><button data-cl-i18n-text="ui.discover-for-you" class="glass-btn" type="button" data-action="personal">Discover for You</button><label data-cl-i18n-text="ui.open-my-library-at-startup"><input type="checkbox" data-role="startup" ${CoreAPI.getSetting('clStartMyLibrary') ? 'checked' : ''}> Open My Library at startup</label></div>
         <div class="cl-library-stats"><button data-action="all"><strong>${all.length}</strong><span data-cl-i18n-text="ui.characters">Characters</span></button><button data-action="favorites"><strong>${favorites}</strong><span data-cl-i18n-text="ui.favorites">Favorites</span></button><button data-action="recent"><strong>${recent}</strong><span data-cl-i18n-text="ui.added-in-30-days">Added in 30 days</span></button></div>
-        <div class="cl-library-toolbar">${window.libraryQualityHasResults?.() ? '<button data-cl-i18n-title="ui.results-are-from-the-last-scan-and" data-cl-i18n-text="ui.last-quality-results" class="glass-btn" data-action="quality" title="Results are from the last scan and may be out of date">Last Quality results</button>' : ''}<button class="glass-btn" data-action="saved">${clLocaleMarkup("ui.saved-for-later-216ddedd", [(bookmarksError ? text(clLocaleText('collection.unavailable')) : bookmarks.length)])}</button><input data-cl-i18n-placeholder="ui.search-collections" data-cl-i18n-aria-label="ui.search-collections" aria-label="Search collections" type="search" data-role="search" placeholder="Search collections" value="${text(query)}"><button data-cl-i18n-text="ui.dynamic-collection" class="glass-btn" data-action="create">+ Dynamic collection</button><button data-cl-i18n-text="ui.manage-playlists-2" class="glass-btn" data-action="manage">Manage playlists</button></div>
+        <div class="cl-library-toolbar">${window.libraryQualityHasResults?.() ? '<button data-cl-i18n-title="ui.results-are-from-the-last-scan-and" data-cl-i18n-text="ui.last-quality-results" class="glass-btn" data-action="quality" title="Results are from the last scan and may be out of date">Last Quality results</button>' : ''}<button class="glass-btn" data-action="saved">${clLocaleMarkup("ui.saved-for-later-216ddedd", [(bookmarksError ? text(clLocaleText('collection.unavailable')) : bookmarks.length)])}</button><input data-cl-i18n-placeholder="collection.local-search.input" data-cl-i18n-aria-label="collection.local-search.input" aria-label="${text(clLocaleText('collection.local-search.input'))}" type="search" data-role="search" placeholder="${text(clLocaleText('collection.local-search.input'))}" value="${text(query)}"><button data-cl-i18n-text="ui.dynamic-collection" class="glass-btn" data-action="create">+ Dynamic collection</button><button data-cl-i18n-text="ui.manage-playlists-2" class="glass-btn" data-action="manage">Manage playlists</button></div>
+        ${renderLocalLibraryResults(all, query)}
         <h3 data-cl-i18n-text="ui.dynamic-collections">Dynamic collections</h3><div class="cl-library-shelves">${cards || '<div data-cl-i18n-text="ui.no-collections-found-create-one-using-your" class="cl-library-empty">No collections found. Create one using your favorite filters.</div>'}</div>
         <h3 data-cl-i18n-text="ui.manual-collections">Manual collections <small data-cl-i18n-text="ui.playlists">Playlists</small></h3><div class="cl-library-shelves">${visibleManual.map(item => shelf(item, 'manual', (item.characters || []).filter(avatar => avatars.has(avatar)).length)).join('') || '<div data-cl-i18n-text="ui.no-playlists-found-create-a-playlist-to" class="cl-library-empty">No playlists found. Create a playlist to organize cards manually.</div>'}</div>`;
     root.querySelector('[data-role="search"]').addEventListener('input', e => {
@@ -191,6 +235,20 @@ async function action(button) {
         await refresh();
         root.querySelector('[data-action="' + restore + '"]')?.focus();
         return;
+    }
+    if (what === 'open-local-card') {
+        const card = chars().find(candidate => candidate.avatar === button.dataset.id);
+        if (!card) throw new Error(clLocaleText('ui.character-not-found'));
+        const {openLocalCharacterCard} = await import('./library-quality.js');
+        await openLocalCharacterCard(card);
+        close();
+        return;
+    }
+    if (what === 'open-local-results') {
+        const query = collectionQuery.trim();
+        const terms = librarySearchText(query).split(/\s+/);
+        close();
+        return window.openCollectionFilter(card => localLibraryMatch(card, terms, libraryCardName), query);
     }
     if (what === 'quality') { close(); return window.openLibraryQualityResults?.(); }
     if (what === 'saved') {
