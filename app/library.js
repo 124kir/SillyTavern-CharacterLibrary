@@ -9877,7 +9877,7 @@ function processAndRender(data, prepared = false, changes, legacyDelta = false) 
     // sort/update currentCharacters without rendering - switchView('characters') will call
     // performSearch() again with correct dimensions when the user navigates back.
     if ((getCurrentView() || 'characters') === 'characters') {
-        performSearch();
+        performSearch({ reuseVisible: !!changes });
     } else {
         // Still sort currentCharacters so the data is ready when the user switches views,
         // but don't render to a hidden grid (avoids wrong dimensions / stale virtual scroll).
@@ -10360,11 +10360,11 @@ function getGridGap() {
 /**
  * Main render function - sets up virtual scrolling
  */
-function renderGrid(chars) {
+function renderGrid(chars, { reuseVisible = false } = {}) {
     const grid = document.getElementById('characterGrid');
     const scrollContainer = document.querySelector('.gallery-content');
     
-    // Store chars reference
+    const previous = currentCharsList;
     currentCharsList = chars;
     currentCharByAvatar = new Map();
     for (let i = 0; i < chars.length; i++) {
@@ -10372,6 +10372,22 @@ function renderGrid(chars) {
         if (char?.avatar) currentCharByAvatar.set(char.avatar, char);
     }
     
+    if (reuseVisible && activeCards.size && chars.length) {
+        let changed = false;
+        for (const [index, card] of activeCards) {
+            if (previous[index] === chars[index]) continue;
+            card.remove();
+            activeCards.delete(index);
+            changed = true;
+        }
+        if (previous.length !== chars.length) {
+            updateGridHeight(grid);
+            changed = true;
+        }
+        if (changed) updateVisibleCards(grid, scrollContainer, true);
+        return;
+    }
+
     // Clear existing content and state
     grid.replaceChildren();
     activeCards.clear();
@@ -17153,7 +17169,7 @@ function openCollectionFilter(predicate, name, id = null) {
 }
 
 // Search and Filter Functionality (Global so it can be called from view switching)
-function performSearch() {
+function performSearch({ reuseVisible = false } = {}) {
     updateMobileFilterIndicator();
     const rawQuery = document.getElementById('searchInput').value;
     
@@ -17370,7 +17386,7 @@ function performSearch() {
     // the same data that was just rendered, preventing stale-order bugs.
     currentCharacters = sorted;
     
-    renderGrid(sorted);
+    renderGrid(sorted, { reuseVisible });
 }
 
 function updateMobileChatButtonVisibility() {

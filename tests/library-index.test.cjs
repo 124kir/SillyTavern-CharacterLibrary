@@ -164,6 +164,17 @@ test('reuses unchanged PNGs and emits deltas for edit, rename, delete and import
     assert.deepEqual(fs.readFileSync(editedPath), edited);
 });
 
+test('writes escaped snapshot batches with a legacy-compatible checksum', async () => {
+    const p = profile('snapshot-batches');
+    for (let i = 0; i < 260; i++) save(p, 'entry-' + String(i).padStart(3, '0') + '.png', card('Кот №' + i + ' "\\🐈"'));
+    const indexed = await request(current, p);
+    const snapshot = JSON.parse(fs.readFileSync(join(p.root, cacheFile), 'utf8'));
+    assert.equal(snapshot.version, 2);
+    assert.equal(snapshot.revision, indexed.body.revision);
+    assert.equal(snapshot.checksum, createHash('sha256').update(snapshot.entries).digest('hex'));
+    assert.deepEqual(JSON.parse(snapshot.entries).map(entry => entry.row), JSON.parse(JSON.stringify(indexed.body.rows)));
+});
+
 test('rejects unauthorized and redirected paths and excludes broken cards', async () => {
     const a = profile('account-a');
     const b = profile('account-b');

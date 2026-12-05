@@ -112,6 +112,8 @@ async function synchronize(page) {
         assert.equal(seen.filter(endpoint => endpoint === hostRead).length, 1);
         await page.keyboard.press('Escape');
         await page.locator('#searchInput').fill('');
+        const keepTile = page.locator('#characterGrid [data-avatar=' + JSON.stringify(keep) + ']');
+        await keepTile.evaluate(tile => { tile.dataset.syntheticKeepNode = 'yes'; });
 
         const change = await c.request.post(base + '/api/characters/merge-attributes', {
             headers, data: { avatar: first, data: { name: 'Synthetic Host Edit', tags: ['Changed tag'] } },
@@ -124,6 +126,7 @@ async function synchronize(page) {
         await page.waitForFunction(avatar => window.getAllCharacters().find(card => card.avatar === avatar)?.name === 'Synthetic Host Edit', first);
         assert((await getCard(first)).tags.includes('Changed tag'));
         assert.equal((await getCard(first))._slim, true);
+        assert.equal(await keepTile.getAttribute('data-synthetic-keep-node'), 'yes');
         assert.deepEqual(fs.readFileSync(tracked), afterWrite);
 
         const imported = await seed(c, 'Synthetic Host Import');

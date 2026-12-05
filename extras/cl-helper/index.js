@@ -4801,6 +4801,37 @@ function libraryEntryChanges(previous, entries, removed) {
     return changes;
 }
 
+async function* librarySnapshotChunks(entries, owner, revision) {
+    const prefix = `{"version":${LIBRARY_INDEX_VERSION},"owner":"${owner}","revision":"${revision}","entries":"`;
+    const hash = createHash('sha256');
+    let bytes = Buffer.byteLength(prefix);
+    const encode = chunk => {
+        hash.update(chunk);
+        const escaped = JSON.stringify(chunk).slice(1, -1);
+        bytes += Buffer.byteLength(escaped);
+        if (bytes > LIBRARY_CACHE_LIMIT - 80) throw new Error('Snapshot exceeds budget');
+        return escaped;
+    };
+
+    yield prefix;
+    let chunk = '[';
+    let index = 0;
+    for (const entry of entries.values()) {
+        chunk += (index ? ',' : '') + JSON.stringify(entry);
+        if (++index % 128 === 0) {
+            yield encode(chunk);
+            chunk = '';
+        }
+    }
+    yield encode(chunk + ']');
+    yield `","checksum":"${hash.digest('hex')}"}`;
+}
+
+function presentLibraryEntry(entry) {
+    return entry.status === 'current' ? entry.row
+        : entry.row && { ...entry.row, catalogState: entry.status, stale: true };
+}
+
 async function writeAtomicProfileCache(profile, filename, snapshot) {
     const temp = join(profile, '.' + randomUUID() + '.tmp');
     const handle = await open(temp, 'wx', 0o600);
@@ -4895,12 +4926,10 @@ async function reconcileLibraryIndex(directories, state, background = false) {
     const changed = !saved || entries.size !== previous.size ||
         Array.from(entries.values()).some(entry => entry !== previous.get(entry.avatar));
     const revision = changed ? createHash('sha256').update(randomUUID()).digest('hex') : saved.revision;
-    const present = entry => entry.status === 'current' ? entry.row
-        : entry.row && { ...entry.row, catalogState: entry.status, stale: true };
     const delta = changed ? { from: saved?.revision,
-        upserts: Array.from(entries.values()).filter(entry => entry.row && entry !== previous.get(entry.avatar)).map(present),
+        upserts: Array.from(entries.values()).filter(entry => entry.row && entry !== previous.get(entry.avatar)).map(presentLibraryEntry),
         removed, changes: libraryEntryChanges(previous, entries, removed) } : state.delta;
-    const rows = changed || !state.rows ? Array.from(entries.values(), present).filter(Boolean) : state.rows;
+    const rows = changed ? null : state.rows;
     const unavailable = { unavailable: 0, damaged: 0, missing: 0, stale: 0 };
     const unavailableReasons = { notRegular: 0, linkCount: 0, oversize: 0, accessDenied: 0, busy: 0, changed: 0, other: 0 };
     for (const entry of entries.values()) {
@@ -4923,11 +4952,8 @@ async function reconcileLibraryIndex(directories, state, background = false) {
         });
         if (cacheInfo && !regularFile(cacheInfo)) throw new Error('Unsafe cache path');
         if (changed || !cacheInfo || stamp !== fileStamp(cacheInfo)) {
-            const contents = JSON.stringify(Array.from(entries.values()));
-            const checksum = createHash('sha256').update(contents).digest('hex');
-            const snapshot = JSON.stringify({ version: LIBRARY_INDEX_VERSION, owner, revision, checksum, entries: contents });
-            if (Buffer.byteLength(snapshot) > LIBRARY_CACHE_LIMIT) throw new Error('Snapshot exceeds budget');
-            await withLibraryResource(profile, () => writeAtomicProfileCache(profile, filename, snapshot), { background });
+            await withLibraryResource(profile, () => writeAtomicProfileCache(
+                profile, filename, librarySnapshotChunks(entries, owner, revision)), { background });
             stamp = fileStamp(await lstat(filename, { bigint: true }));
         }
     } catch { stamp = undefined; }
@@ -4999,16 +5025,20 @@ async function libraryIndexRoute(req, res) {
         if (since && since === delta?.from) {
             return res.json({ ...meta, upserts: delta.upserts, removed: delta.removed, changes: delta.changes });
         }
-        return res.json({ ...meta, rows });
+        const currentRows = rows ?? Array.from(entries.values(), presentLibraryEntry).filter(Boolean);
+        if (state.revision === revision) state.rows = currentRows;
+        return res.json({ ...meta, rows: currentRows });
     } catch (error) {
-        if (error.status === 503 && !state.rows) {
+        if (error.status === 503 && !state.entries) {
             res.set('Retry-After', '1');
             return res.sendStatus(503);
         }
-        if (state.rows) {
+        if (state.entries) {
             const meta = { version: LIBRARY_INDEX_VERSION, scope, revision: state.revision, recovering: true,
                 persistent: Boolean(state.stamp), chatDates: null };
-            return res.json(since === state.revision ? { ...meta, unchanged: true } : { ...meta, rows: state.rows });
+            if (since === state.revision) return res.json({ ...meta, unchanged: true });
+            state.rows ??= Array.from(state.entries.values(), presentLibraryEntry).filter(Boolean);
+            return res.json({ ...meta, rows: state.rows });
         }
         const saved = await libraryEntriesFromDisk(join(profile, LIBRARY_INDEX_FILE), scope);
         if (saved) {
