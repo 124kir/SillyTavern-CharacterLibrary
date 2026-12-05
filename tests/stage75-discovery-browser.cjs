@@ -296,6 +296,87 @@ async function interruptedWriteAndMedia(browser, ctPng) {
     return sid;
 }
 
+
+async function recoverNonDiscoveryImport(browser, ctPng) {
+    const {context:c} = await context(browser);
+    const id = 'fixture-nondiscovery';
+    const invoke = characterId => window.ProviderRegistry.getProvider('spicychat').importCharacter(characterId);
+    let writes = 0;
+    try {
+        const first = await library(c);
+        await browserRoutes(first, ctPng);
+        await first.waitForFunction(() => window.getLibraryAnalysisContext?.() && window.ProviderRegistry?.getProvider('spicychat'));
+        await first.route('**/api/characters/import', async route => {
+            const response = await route.fetch();
+            assert.ok(response.ok());
+            assert.ok((await response.json()).file_name);
+            writes++;
+            await route.abort('connectionreset');
+        });
+        assert.equal((await first.evaluate(invoke, id)).success, false);
+        assert.equal(writes, 1);
+        await first.close();
+
+        const second = await library(c);
+        await browserRoutes(second, ctPng);
+        await second.waitForFunction(() => window.getLibraryAnalysisContext?.() && window.ProviderRegistry?.getProvider('spicychat'));
+        await second.route('**/api/characters/import', route => {
+            writes++;
+            return route.abort();
+        });
+        assert.equal((await second.evaluate(invoke, id)).success, false);
+        assert.equal(writes, 1);
+        const journal = await (await c.request.get(base + '/api/plugins/cl-helper/library-import-journal')).json();
+        const saved = journal.jobs.find(job => job.source === id);
+        assert.equal(saved.phase, 'completed');
+        assert.equal(typeof saved.avatar, 'string');
+
+        const firstMedia = 'https://ct-cards.storage.character-tavern.com/synthetic-media.png';
+        const secondMedia = 'https://ct-cards.storage.character-tavern.com/second-synthetic-media.png';
+        const persisted = async () => (await (await c.request.get(base + '/user/files/_cl_media_dl_queue.json')).json()).jobs;
+        let releaseFirst;
+        const holdFirst = new Promise(resolve => { releaseFirst = resolve; });
+        let captureFirst;
+        const firstStarted = new Promise(resolve => { captureFirst = resolve; });
+        await second.route(firstMedia, async route => {
+            const job = (await persisted()).find(job => job.avatar === saved.avatar && job.owner === journal.scope);
+            assert.ok(job?.id);
+            captureFirst(job.id);
+            await holdFirst;
+            return route.fulfill({body:ctPng,contentType:'image/png',headers:{'Access-Control-Allow-Origin':'*'}});
+        });
+        await second.route(secondMedia, route => route.fulfill({
+            body:png,contentType:'image/png',headers:{'Access-Control-Allow-Origin':'*'},
+        }));
+        const uploads = [];
+        second.on('response', response => {
+            if (response.url().endsWith('/library-media-save')) uploads.push(response);
+        });
+        const enqueue = media => second.evaluate(async ({ avatar, media }) => {
+            const { enqueueJob } = await import('../modules/media-download-queue.js');
+            return enqueueJob({ avatar, folderName:'Synthetic provider media', phases:['embedded'],
+                embeddedUrls:[media], lorebookUrls:[], galleryPageUrls:[] });
+        }, { avatar:saved.avatar, media });
+        try {
+            const request = second.waitForRequest(firstMedia, timeout);
+            assert.equal(await enqueue(firstMedia),true);
+            await request;
+            const firstId = await firstStarted;
+            assert.ok(firstId, 'The first job recorded its intent and started');
+            assert.equal(await enqueue(secondMedia),true);
+            await until(async () => (await persisted()).some(job => job.avatar === saved.avatar && job.id !== firstId));
+        } finally { releaseFirst(); }
+        await until(() => uploads.length === 2);
+        await until(async () => !(await persisted()).some(job => job.avatar === saved.avatar));
+        for (const [index, bytes] of [ctPng, png].entries()) {
+            assert.equal(uploads[index].status(),200);
+            const { path:mediaPath } = await uploads[index].json();
+            assert.deepEqual(await (await c.request.get(base + mediaPath)).body(),bytes);
+        }
+        console.log('PASS provider import reconciles a lost response and persists its media job before a verified upload');
+    } finally { await c.close(); }
+}
+
 async function verifyTagsAndSearch(browser) {
     const {context:c} = await context(browser);
     const avatar = await seed(c,'Smart Stage Acceptance',{}, {tags:['Smart Stage Old']});
@@ -389,6 +470,7 @@ let browser, stop;
         for (const width of [360,390]) await mobile(browser,width,ctPng);
     }
     const sid = await interruptedWriteAndMedia(browser,ctPng);
+    await recoverNonDiscoveryImport(browser,ctPng);
     await stop();
     stop = await start('new',path.join(__dirname,'discovery-network-fixture.cjs'));
     const journalResponse = await fetch(base + '/api/plugins/cl-helper/library-import-journal');

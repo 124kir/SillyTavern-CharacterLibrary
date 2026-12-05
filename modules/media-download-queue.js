@@ -1,7 +1,7 @@
 import { t as clLocaleText } from './i18n.js';
 import { markupText as clLocaleMarkup } from './i18n.js';
 import CoreAPI from './core-api.js';
-import { createLibraryJob, withLibraryMediaJob } from './library-job.js';
+import { createLibraryJob, newLibraryJobId, withLibraryMediaJob } from './library-job.js';
 import { createSafeProfileFile } from './profile-cas-store.js';
 
 // ========================================
@@ -50,11 +50,14 @@ function queueStore(owner) {
     });
 }
 
+function storedJobId(entry) {
+    return entry?.id || 'media:' + canonicalAvatar(entry?.avatar);
+}
+
 async function persistJob(job, remove = false) {
     if (!job.owner || job.owner !== currentMediaOwner()) throw new Error('Media profile changed');
     await queueStore(job.owner).change(data => {
-        const keep = entry => canonicalAvatar(entry?.avatar) !== job.avatar;
-        data.jobs = data.jobs.filter(keep);
+        data.jobs = data.jobs.filter(entry => remove ? storedJobId(entry) !== job.id : canonicalAvatar(entry?.avatar) !== job.avatar);
         if (!remove) {
             const { id, owner, avatar, name, folderName, phases } = job;
             data.jobs.push({ id, owner, avatar, name, folderName, phases });
@@ -125,7 +128,7 @@ export function enqueueJob(payload) {
     if (existing !== -1) jobs.splice(existing, 1);
     const pseudoChar = payload.pseudoChar ? { ...payload.pseudoChar, avatar } : undefined;
     const job = {
-        ...createLibraryJob({ id:'media:' + avatar, owner:currentMediaOwner(), type:'media', state:'pending' }),
+        ...createLibraryJob({ id:newLibraryJobId(), owner:currentMediaOwner(), type:'media', state:'pending' }),
         avatar,
         name: payload.name || avatar,
         folderName: payload.folderName,
@@ -194,11 +197,11 @@ export function clearFinishedJobs() {
 }
 
 export function onCharacterDeleted(avatar) {
-    const job = jobs.find(j => j.avatar === avatar);
-    if (!job) return;
-    if (job.state === 'active') abortController?.abort();
-    jobs = jobs.filter(j => j !== job);
-    void forgetJob(job);
+    const matches = jobs.filter(job => job.avatar === canonicalAvatar(avatar));
+    if (!matches.length) return;
+    if (matches.some(job => job.state === 'active')) abortController?.abort();
+    jobs = jobs.filter(job => !matches.includes(job));
+    for (const job of matches) void forgetJob(job);
     notify(true);
 }
 
@@ -236,7 +239,7 @@ async function runNext() {
         const result = await withLibraryMediaJob(job.owner, { signal }, async () => {
             if (job.owner !== currentMediaOwner()) throw new Error('Media profile changed');
             const pending = await loadQueueFile();
-            if (!pending.some(entry => canonicalAvatar(entry.avatar) === job.avatar)) return null;
+            if (!pending.some(entry => storedJobId(entry) === job.id)) return null;
             signal.throwIfAborted();
             const result = await CoreAPI.downloadCharacterMedia(char, job.folderName, {
                 embeddedUrls: job.embeddedUrls,
@@ -318,7 +321,7 @@ async function resumePersistedJobs() {
         }
         if (jobs.some(j => j.avatar === avatar)) continue;
         jobs.push({
-            ...createLibraryJob({ id:entry.id || 'media:' + avatar, owner:currentMediaOwner(), type:'media', state:'pending' }),
+            ...createLibraryJob({ id:storedJobId(entry), owner:currentMediaOwner(), type:'media', state:'pending' }),
             avatar,
             name: entry.name || avatar,
             folderName: entry.folderName,
@@ -466,10 +469,6 @@ function init() {
         CoreAPI.refreshNotificationsUI();
         if (isSectionShowing(sectionEl)) renderSection(sectionEl);
     });
-
-    // Read the persisted file immediately so saves are never gated on the
-    // resume timing below (an import can land before characters finish loading)
-
 
     // Resume needs data.extensions intact (provider gallery discovery reads the
     // link), so under ST lazy loading wait for recovery, not just the char list
