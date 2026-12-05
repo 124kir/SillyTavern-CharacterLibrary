@@ -4,7 +4,7 @@ const sha = process.argv[2];
 if (!/^[a-f0-9]{40,64}$/.test(sha || '')) throw Error('Expected commit SHA');
 const run = (args, input, encoding) => cp.execFileSync('git', args, {cwd:root, input, encoding, maxBuffer:512*1024*1024});
 const blocked = /(^|\/)(?:AGENTS\.md|[^/]*(?:ROADMAP|AUDIT|_REPORT|_ACCEPTANCE)[^/]*\.md|ACCEPTANCE\.md|PROJECT_STATUS\.md|TEST_MATRIX\.md|VISUAL_TEST_MATRIX\.md|SECURITY_REVIEW\.md|MANUAL_VALIDATION\.md|AI_CHARACTER_FINDER_QUALITY\.md|DUPLICATE_QUALITY_BENCHMARK\.md|RECOMMENDATION_QUALITY\.md|GITHUB_RELEASE_DRAFT\.md|\.env(?:\..*)?|[^/]+\.(?:log|tmp|bak|sqlite3?|dmp))$/i;
-const paths = new Set(run(['log','--format=','--name-only',sha], null, 'utf8').split('\n').filter(Boolean));
+const paths = new Set(run(['log','-m','--full-history','--format=','--name-only',sha], null, 'utf8').split('\n').filter(Boolean));
 let failures = 0;
 for (const name of paths) if (name !== 'release/windows/PERSONAL_ACCEPTANCE.md' && blocked.test(name)) { console.error('Blocked historical path:', name); failures++; }
 const ids = run(['rev-list','--objects','--no-object-names',sha], null, 'utf8');
