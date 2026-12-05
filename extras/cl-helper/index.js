@@ -4804,8 +4804,9 @@ function projectLibraryCard(card, avatar, info) {
         const link = source[provider];
         if (!record(link)) continue;
         const projection = {};
-        for (const key of new Set([...keys.split(' '), 'fullPath', 'tagline', 'url'])) {
-            const value = key === 'url' ? publicCardUrl(link[key]) : scalar(link[key]);
+        const extra = provider === 'botbooru' ? ['post_id', 'post_url'] : [];
+        for (const key of new Set([...keys.split(' '), 'fullPath', 'tagline', 'url', ...extra])) {
+            const value = key === 'url' || key === 'post_url' ? publicCardUrl(link[key]) : scalar(link[key]);
             if (value !== undefined) projection[key] = value;
         }
         extensions[provider] = projection;
@@ -4827,6 +4828,7 @@ function projectLibraryCard(card, avatar, info) {
         character_version: scalar(card.character_version || data.character_version),
         fav: record(card.data) ? scalar(source.fav) ?? false : scalar(card.fav ?? source.fav),
         spec: string(card.spec), spec_version: string(card.spec_version),
+        chub_url: publicCardUrl(card.chub_url), source_url: publicCardUrl(card.source_url),
         _recommendationDescription: (string(data.description ?? card.description) || '').slice(0, 400),
         _tokenEstimate: Math.round(length / 4), extensions,
     };

@@ -1,3 +1,5 @@
+import { sourceKey } from './library-source-index.js';
+export { sourceKey };
 import { absent, fields, localFields, tokenGroups, tokenText } from '../../extras/cl-helper/fingerprint-algorithms.js';
 export { estimateCardTokens } from '../../extras/cl-helper/fingerprint-algorithms.js';
 import { t as clLocaleText } from '../i18n.js';
@@ -17,13 +19,6 @@ const empty = value => value === '' || value === null || Array.isArray(value) &&
 const object = value => value && typeof value === 'object' && !Array.isArray(value);
 const equal = (left, right) => left === right || typeof left === 'object' && typeof right === 'object'
     && JSON.stringify(left) === JSON.stringify(right);
-
-export function sourceKey(provider, link) {
-    if (!link) return '';
-    const pathSource = provider === 'chartavern' || provider === 'chub';
-    const value = String(pathSource ? link.fullPath ?? '' : link.id ?? '').trim();
-    return pathSource ? value.toLowerCase() : value;
-}
 
 export function onlineCard(provider, id, fields, { avatarUrl, metadata, allowImport } = {}) {
     return {
@@ -90,8 +85,9 @@ export function attachLocalComparison(modal, anchorId, getOnline) {
         const characters = CoreAPI.getAllCharacters();
         const provider = window.ProviderRegistry?.getProvider(online.provider);
         const expected = sourceKey(online.provider, online.link);
-        const linked = !!expected && !!provider && characters.some(char => char
-            && sourceKey(online.provider, provider.getLinkInfo(char)) === expected);
+        const probe = window.ProviderRegistry?.probeLibrarySource?.(online.provider, online.link);
+        const linked = probe ? probe.state === 'confirmed' : !!expected && !!provider && characters.some(char => char
+            && !char.stale && sourceKey(online.provider, provider.getLinkInfo(char)) === expected);
         section.hidden = !linked && !characters.some(char => char?.avatar) && online.provider !== 'botbooru';
         presenceLabel.textContent = linked ? t("ui.linked") : '';
         presence.hidden = !linked;

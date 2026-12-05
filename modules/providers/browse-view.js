@@ -802,15 +802,16 @@ export class BrowseView {
         this._lookup.byNameAndCreator = _sharedBaseLookup.byNameAndCreator;
         this._lookup.byNormalizedName = _sharedBaseLookup.byNormalizedName;
 
-        const byProviderId = this._lookup.byProviderId;
-        byProviderId.clear();
-        for (const char of CoreAPI.getAllCharacters()) {
-            if (char) this._extractProviderIds(char, byProviderId);
+        const registry = globalThis.ProviderRegistry;
+        if (registry?.getProviderLibraryIds) this._lookup.byProviderId = registry.getProviderLibraryIds(this.provider.id);
+        else {
+            this._lookup.byProviderId = new Set();
+            for (const char of CoreAPI.getAllCharacters()) if (char) this._extractProviderIds(char, this._lookup.byProviderId);
         }
 
         CoreAPI.debugLog(`[${this.provider.name}] Library lookup built:`,
             'nameCreators:', this._lookup.byNameAndCreator.size,
-            'providerIds:', byProviderId.size,
+            'providerIds:', this._lookup.byProviderId.size,
             'normalizedNames:', this._lookup.byNormalizedName.size);
     }
 
@@ -851,7 +852,8 @@ export class BrowseView {
         const name = (char.name || '').toLowerCase().trim();
         const creator = String(char.creator || char.data?.creator || '').toLowerCase().trim();
         if (name && creator) this._lookup.byNameAndCreator.add(`${name}|${creator}`);
-        this._extractProviderIds(char, this._lookup.byProviderId);
+        if (globalThis.ProviderRegistry?.updateLibrarySourceCard) globalThis.ProviderRegistry.updateLibrarySourceCard(char);
+        else this._extractProviderIds(char, this._lookup.byProviderId);
         for (const variant of computeNameVariants(char.name || '')) {
             let creatorSet = this._lookup.byNormalizedName.get(variant);
             if (!creatorSet) { creatorSet = new Set(); this._lookup.byNormalizedName.set(variant, creatorSet); }
@@ -1061,8 +1063,14 @@ export class BrowseView {
             // Skip the top-left source-badge container (datacat reuses the base class).
             const BOTTOM_BADGES_SEL = '.browse-feature-badges:not(.browse-feature-badges-tl)';
 
-            for (const card of grid.querySelectorAll('.browse-card:not(.in-library)')) {
-                if (!checkCard(card)) continue;
+            for (const card of grid.querySelectorAll('.browse-card')) {
+                const linked = checkCard(card);
+                if (!linked) {
+                    card.classList.remove('in-library');
+                    card.querySelector(BOTTOM_BADGES_SEL)?.querySelector('.in-library')?.remove();
+                    continue;
+                }
+                if (card.classList.contains('in-library')) continue;
                 card.classList.add('in-library');
                 card.classList.remove('possible-library');
                 let badgesEl = card.querySelector(BOTTOM_BADGES_SEL);

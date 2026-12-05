@@ -280,6 +280,7 @@ export class DiscoveryView {
     }
 
     indexLibrary() {
+        if (globalThis.ProviderRegistry?.probeLibrarySource) return;
         for (const source of this.sources) {
             const ids = new Set();
             for (const char of this.api.getAllCharacters()) {
@@ -292,7 +293,10 @@ export class DiscoveryView {
         }
     }
 
-    isOwned(item) { return this.owned.get(item.provider)?.has(item.id); }
+    isOwned(item) {
+        const source = globalThis.ProviderRegistry?.probeLibrarySource?.(item.provider, item.provider === 'chartavern' ? { fullPath: item.id } : { id: item.id });
+        return source ? source.state === 'confirmed' : this.owned.get(item.provider)?.has(item.id);
+    }
 
     paintResults() {
         if (!this.active || !this.results) return;

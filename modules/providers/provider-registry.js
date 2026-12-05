@@ -1,9 +1,12 @@
 // Provider Registry - manages external source providers for the Online tab
 
 import { invalidateSharedBaseLookup } from './browse-view.js';
+import { createLibrarySourceIndex } from './library-source-index.js';
 
 /** @type {Map<string, import('./provider-interface.js').ProviderBase>} */
 const providers = new Map();
+const sourceIndex = createLibrarySourceIndex(() => providers.values());
+let sourcesReady = false;
 
 /** @type {string|null} */
 let activeProviderId = null;
@@ -102,6 +105,7 @@ export function registerProvider(provider) {
         console.warn(`[ProviderRegistry] Provider "${provider.id}" already registered, replacing`);
     }
     providers.set(provider.id, provider);
+    sourcesReady = false;
     coreAPI?.debugLog(`[ProviderRegistry] Registered provider: ${provider.name} (${provider.id})`);
 }
 
@@ -452,7 +456,41 @@ export function initProviderSelector(onSwitch) {
 // BROWSE LIBRARY LOOKUP DISPATCHERS
 // ========================================
 
+function ensureSourceIndex() {
+    if (!sourcesReady) {
+        sourceIndex.reset(coreAPI?.getAllCharacters?.() ?? []);
+        sourcesReady = true;
+    }
+}
+
+export function getProviderLibraryIds(provider) {
+    ensureSourceIndex();
+    return sourceIndex.browseIds(provider);
+}
+
+export function probeLibrarySource(providerId, link) {
+    ensureSourceIndex();
+    const provider = providers.get(providerId);
+    return provider ? sourceIndex.probe(provider, link) : { state: 'unknown', matches: [], conflicts: [] };
+}
+
+export function updateLibrarySourceCard(char) {
+    if (sourcesReady) sourceIndex.upsert(char);
+}
+
+export function applyLibrarySourceChanges(changes, chars) {
+    if (!changes || changes.some(change => change.type === 'reset')) { sourcesReady = false; return; }
+    if (!sourcesReady) return;
+    const changed = new Set(changes.map(change => change.avatar));
+    for (const change of changes) {
+        if (change.previousAvatar) sourceIndex.remove(change.previousAvatar);
+        if (change.type === 'removed') sourceIndex.remove(change.avatar);
+    }
+    for (const char of chars) if (changed.has(char.avatar)) sourceIndex.upsert(char);
+}
+
 export function rebuildAllBrowseLookups() {
+    sourcesReady = false;
     invalidateSharedBaseLookup();
     for (const p of providers.values()) {
         p.browseView?.rebuildLocalLibraryLookup();
@@ -460,7 +498,8 @@ export function rebuildAllBrowseLookups() {
 }
 
 /** Mark the shared In-Library base stale without rebuilding (lazy rebuild on next use). */
-export function invalidateBrowseLookupBase() {
+export function invalidateBrowseLookupBase(keepSources = false) {
+    if (!keepSources) sourcesReady = false;
     invalidateSharedBaseLookup();
 }
 
@@ -569,6 +608,10 @@ export default {
     renderProviderSelector,
     initProviderSelector,
     rebuildAllBrowseLookups,
+    getProviderLibraryIds,
+    probeLibrarySource,
+    updateLibrarySourceCard,
+    applyLibrarySourceChanges,
     invalidateBrowseLookupBase,
     refreshActiveBrowseBadges,
     hideRecoveryBanner,

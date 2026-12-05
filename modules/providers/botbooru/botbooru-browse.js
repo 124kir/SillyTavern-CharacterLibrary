@@ -337,7 +337,7 @@ class BotbooruBrowseView extends BrowseView {
     }
 
     _extractProviderIds(char, idSet) {
-        const id = char.data?.extensions?.botbooru?.id;
+        const id = this.provider.getLinkInfo(char)?.id;
         if (id != null) idSet.add(String(id));
     }
 

@@ -580,10 +580,7 @@ class SpicyChatBrowseView extends BrowseView {
                 importBtn: this.selected === selected ? btn : null,
                 characterName: result.characterName,
                 avatarFileName: result.fileName,
-                markImported: () => {
-                    this._lookup.byProviderId.add(String(selected.detail.id));
-                    this.refreshInLibraryBadges();
-                },
+                markImported: () => this.refreshInLibraryBadges(),
             });
         } catch (error) {
             CoreAPI.showToast?.((clLocaleText("ui.spicychat-import-failed-259e63ed") + " ") + (error?.message || error), 'error');

@@ -9219,7 +9219,7 @@ function refreshLibraryChatDates(next) {
     return changed;
 }
 
-function indexedCharacter(row) {
+function indexedCharacter(row, revision) {
     if (typeof row.mediaRevision === 'string' && /^[a-f0-9]{24}$/.test(row.mediaRevision)
         && _catalogAvatarRevisions.get(row.avatar) !== row.mediaRevision) {
         _catalogAvatarRevisions.set(row.avatar, row.mediaRevision);
@@ -9228,6 +9228,7 @@ function indexedCharacter(row) {
     // The catalog has the same grid fields as a slim host card; full details still come from ST.
     const { extensions, nickname, ...char } = row;
     char._libraryProjection = true;
+    char._sourceRevision = revision;
     char.date_last_chat = indexedChatDate(char.avatar);
     char.data = {
         name: char.name, nickname, creator: char.creator, tags: char.tags,
@@ -9297,7 +9298,7 @@ async function refreshCharacterIndex(background) {
             changes = [{ type: 'reset' }];
             _extensionsCache.clear();
             _tokenEstimateCache.clear();
-            const next = new Map(result.rows.map(row => [row.avatar, indexedCharacter(row)]));
+            const next = new Map(result.rows.map(row => [row.avatar, indexedCharacter(row, result.revision)]));
             if (partial && sameProfile) {
                 for (const previous of allCharacters) {
                     if (!next.has(previous.avatar)) next.set(previous.avatar, { ...updateDates(previous), stale: true, catalogState: 'unavailable' });
@@ -9322,7 +9323,7 @@ async function refreshCharacterIndex(background) {
             }
             for (const row of result.upserts) {
                 _extensionsCache.delete(row.avatar);
-                byAvatar.set(row.avatar, indexedCharacter(row));
+                byAvatar.set(row.avatar, indexedCharacter(row, result.revision));
             }
             // ST returns files in directory order; preserve tie order for equal names and dates.
             const characters = [...byAvatar.values()].sort((a, b) => a.avatar < b.avatar ? -1 : a.avatar > b.avatar ? 1 : 0);
@@ -9591,6 +9592,9 @@ function slimCharacter(char) {
         _tokenEstimate: char._tokenEstimate,
         _slim: true,
         _libraryProjection: char._libraryProjection,
+        _sourceRevision: char._sourceRevision,
+        chub_url: char.chub_url,
+        source_url: char.source_url,
         catalogState: char.catalogState,
         stale: char.stale,
     };
@@ -9882,8 +9886,9 @@ function processAndRender(data, prepared = false, changes, legacyDelta = false) 
         window.ProviderRegistry?.invalidateBrowseLookupBase?.();
     } else if (!changes) {
         window.ProviderRegistry?.rebuildAllBrowseLookups?.();
-    } else if (structural || changes.some(change => change.type === 'provider-links')) {
-        refreshSourcePresence();
+    } else {
+        window.ProviderRegistry?.applyLibrarySourceChanges?.(changes, allCharacters);
+        if (structural || changes.some(change => ['provider-links','unavailable'].includes(change.type))) refreshSourcePresence(true);
     }
     
     // Apply current sort/filter settings and render the grid.
@@ -28629,12 +28634,13 @@ function syncSmartImportLink(stored, providerId) {
         if (metadata !== undefined) cached[providerId] = structuredClone(metadata);
         else delete cached[providerId];
     }
-    refreshSourcePresence();
+    window.ProviderRegistry?.updateLibrarySourceCard?.({ ...getCharacterByAvatar(avatar), ...stored, _sourceRevision: null });
+    refreshSourcePresence(true);
     if (activeChar?.avatar === avatar) updateProviderLinkIndicator(activeChar);
 }
 
-function refreshSourcePresence() {
-    window.ProviderRegistry?.invalidateBrowseLookupBase();
+function refreshSourcePresence(keepSources = false) {
+    window.ProviderRegistry?.invalidateBrowseLookupBase(keepSources);
     if (getCurrentView() === 'online') {
         window.ProviderRegistry?.getActiveProvider()?.browseView?.rebuildLocalLibraryLookup?.();
         window.ProviderRegistry?.refreshActiveBrowseBadges();
