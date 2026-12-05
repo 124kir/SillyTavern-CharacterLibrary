@@ -9214,6 +9214,11 @@ function refreshLibraryChatDates(next) {
 }
 
 function indexedCharacter(row) {
+    if (typeof row.mediaRevision === 'string' && /^[a-f0-9]{24}$/.test(row.mediaRevision)
+        && _catalogAvatarRevisions.get(row.avatar) !== row.mediaRevision) {
+        _catalogAvatarRevisions.set(row.avatar, row.mediaRevision);
+        _avatarCacheBust.delete(row.avatar);
+    }
     // The catalog has the same grid fields as a slim host card; full details still come from ST.
     const { extensions, nickname, ...char } = row;
     char._libraryProjection = true;
@@ -9283,6 +9288,9 @@ async function refreshCharacterIndex(background) {
                     if (!next.has(previous.avatar)) next.set(previous.avatar, { ...updateDates(previous), stale: true, catalogState: 'unavailable' });
                 }
             }
+            for (const avatar of _catalogAvatarRevisions.keys()) {
+                if (!next.has(avatar)) _catalogAvatarRevisions.delete(avatar);
+            }
             processAndRender([...next.values()], true);
         } else if (sameProfile && requested && Array.isArray(result.upserts) && Array.isArray(result.removed)) {
             changes = result.changes ?? [
@@ -9292,6 +9300,8 @@ async function refreshCharacterIndex(background) {
             const byAvatar = new Map(allCharacters.map(char => [char.avatar, updateDates(char)]));
             for (const avatar of result.removed) {
                 byAvatar.delete(avatar);
+                _catalogAvatarRevisions.delete(avatar);
+                _avatarCacheBust.delete(avatar);
                 _extensionsCache.delete(avatar);
                 _tokenEstimateCache.delete(avatar);
             }
@@ -10976,7 +10986,7 @@ let _galleryImageObserver = null;
 const GALLERY_PAGE_SIZE = 100;
 const GALLERY_THUMB_SIZE = 384;
 const GALLERY_THUMB_CONCURRENCY = 6;
-const GALLERY_PREWARM_CONCURRENCY = 4;
+const GALLERY_PREWARM_LIMIT = 8;
 const PREWARM_EXTENSIONS = /\.(png|jpe?g|webp)$/i;
 let _galleryState = null;
 let _galleryThumbsAvailable = false;
@@ -11058,22 +11068,17 @@ function cleanupThumbCache(folderName) {
         .catch(() => {});
 }
 
-function prewarmThumbnails(folderName, fileNames) {
+async function prewarmThumbnails(folderName, fileNames, signal) {
     if (!_galleryThumbsAvailable || getSetting('galleryThumbnails') === false || getSetting('galleryThumbPrewarm') === false) return;
-    const imageFiles = fileNames.filter(f => PREWARM_EXTENSIONS.test(f));
-    if (imageFiles.length === 0) return;
-    debugLog(`[Thumbs] Pre-warming ${imageFiles.length} thumbnails for ${folderName}`);
-    let active = 0;
-    let idx = 0;
-    function drain() {
-        while (active < GALLERY_PREWARM_CONCURRENCY && idx < imageFiles.length) {
-            const file = imageFiles[idx++];
-            active++;
-            const url = buildGalleryThumbUrl(folderName, file);
-            apiRequest(url).then(() => { active--; drain(); }).catch(() => { active--; drain(); });
-        }
+    const imageFiles = fileNames.filter(file => PREWARM_EXTENSIONS.test(file)).slice(0, GALLERY_PREWARM_LIMIT);
+    for (const file of imageFiles) {
+        if (signal?.aborted || document.hidden) return;
+        try {
+            const response = await apiRequest(buildGalleryThumbUrl(folderName, file) + '&background=1',
+                'GET', null, { signal });
+            await response.body?.cancel();
+        } catch { /* pre-warming is optional */ }
     }
-    drain();
 }
 
 function getGalleryImageObserver() {
@@ -18553,7 +18558,7 @@ function getCharacterName(char, fallback = 'Unknown') {
 
 function getCharacterAvatarUrl(avatar) {
     if (!avatar) return '';
-    const bust = _avatarCacheBust.get(avatar);
+    const bust = _avatarCacheBust.get(avatar) ?? _catalogAvatarRevisions.get(avatar);
     return bust
         ? `/characters/${encodeURIComponent(avatar)}?v=${bust}`
         : `/characters/${encodeURIComponent(avatar)}`;
@@ -18597,7 +18602,7 @@ function renderProviderTaglineRow(char) {
 // ST's built-in /thumbnail (96x144). For small avatars (chat list rows, modal header thumb, message bubbles, dupe-finder cards, recommender results) where even the cl-helper thumb is overkill. Soft above ~64px target on retina; use the cl-helper helper instead for hero-sized previews.
 function getCharacterAvatarStThumbUrl(avatar) {
     if (!avatar) return '';
-    const bust = _avatarCacheBust.get(avatar);
+    const bust = _avatarCacheBust.get(avatar) ?? _catalogAvatarRevisions.get(avatar);
     return bust
         ? `/thumbnail?type=avatar&file=${encodeURIComponent(avatar)}&v=${bust}`
         : `/thumbnail?type=avatar&file=${encodeURIComponent(avatar)}`;
@@ -18608,7 +18613,7 @@ function getCharacterAvatarStThumbUrl(avatar) {
 // first; this helper assumes the user wants a thumb.
 function getCharacterAvatarThumbUrl(avatar) {
     if (!avatar) return '';
-    const bust = _avatarCacheBust.get(avatar);
+    const bust = _avatarCacheBust.get(avatar) ?? _catalogAvatarRevisions.get(avatar);
     const tail = bust ? `&v=${bust}` : '';
     if (getSetting('gridThumbnailsClHelper') !== false) {
         const size = getSetting('gridThumbnailSize') || 512;
@@ -18618,16 +18623,10 @@ function getCharacterAvatarThumbUrl(avatar) {
     return `/thumbnail?type=avatar&file=${encodeURIComponent(avatar)}${tail}`;
 }
 
-// Per-avatar cache-bust tokens for in-place image swaps, persisted so the new image survives a reload.
-const AVATAR_CACHEBUST_KEY = 'cl_avatarCacheBust';
+// Local cache-bust tokens for in-place image swaps. HTTP revalidation covers later windows.
 const AVATAR_CACHEBUST_CAP = 600;
-const _avatarCacheBust = (() => {
-    try {
-        const raw = localStorage.getItem(AVATAR_CACHEBUST_KEY);
-        if (raw) return new Map(Object.entries(JSON.parse(raw)));
-    } catch {}
-    return new Map();
-})();
+const _avatarCacheBust = new Map();
+const _catalogAvatarRevisions = new Map();
 function bumpAvatarCacheBust(avatar) {
     if (!avatar) return;
     _avatarCacheBust.set(avatar, Date.now());
@@ -18636,7 +18635,7 @@ function bumpAvatarCacheBust(avatar) {
         const stale = [..._avatarCacheBust.entries()].sort((a, b) => a[1] - b[1]).slice(0, _avatarCacheBust.size - AVATAR_CACHEBUST_CAP);
         for (const [k] of stale) _avatarCacheBust.delete(k);
     }
-    try { localStorage.setItem(AVATAR_CACHEBUST_KEY, JSON.stringify(Object.fromEntries(_avatarCacheBust))); } catch {}
+
 }
 
 /**
@@ -24582,14 +24581,14 @@ async function downloadCharacterMedia(character, folderName, options = {}) {
     const finalResult = sumTotals(result);
 
     // Pre-warm thumbnails for any newly saved images
-    if (finalResult.totals.success > 0) {
+    if (!result.aborted && finalResult.totals.success > 0) {
         try {
             const safeFolderName = sanitizeFolderName(folderName);
             const listResp = await apiRequest(ENDPOINTS.IMAGES_LIST, 'POST', { folder: safeFolderName, type: 7 });
             if (listResp.ok) {
                 const files = await listResp.json();
                 if (Array.isArray(files) && files.length > 0) {
-                    prewarmThumbnails(safeFolderName, files);
+                    void prewarmThumbnails(safeFolderName, files, signal);
                 }
             }
         } catch { /* non-critical */ }

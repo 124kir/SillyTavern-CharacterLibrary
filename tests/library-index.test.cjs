@@ -65,7 +65,7 @@ before(async () => {
     await init(router);
 });
 
-async function request(route, directories, { params = {}, query = {}, body } = {}) {
+async function request(route, directories, { params = {}, query = {}, body, headers = {} } = {}) {
     const result = {
         statusCode: 200, headers: {},
         status(code) { this.statusCode = code; return this; },
@@ -75,7 +75,7 @@ async function request(route, directories, { params = {}, query = {}, body } = {
         sendStatus(code) { return this.status(code).send(); },
         json(body) { return this.send(body); },
     };
-    await routes.get(route)({ user: directories && { directories }, params, query, body }, result);
+    await routes.get(route)({ user: directories && { directories }, params, query, body, headers }, result);
     return result;
 }
 
@@ -254,6 +254,48 @@ test('deduplicates concurrent avatar requests and keeps Populate progress within
         if (Date.now() > deadline) assert.fail('Populate did not cancel');
         await new Promise(resolve => setTimeout(resolve, 20));
     }
+});
+
+test('uses profile-scoped ETags, repairs damaged cache and keeps media revisions for metadata edits', async () => {
+    const a = profile('thumb-etag-a');
+    const b = profile('thumb-etag-b');
+    save(a, 'avatar.png', card('Before'));
+    save(b, 'avatar.png', card('Before'));
+    const index = await request(current, a);
+    await request(current, b);
+    const mediaRevision = index.body.rows[0].mediaRevision;
+    assert.match(mediaRevision, /^[a-f0-9]{24}$/);
+    const options = { params: { file: 'avatar.png' }, query: { s: 65 } };
+    const route = 'get /avatar-thumb/:file';
+    const first = await request(route, a, options);
+    const etag = first.headers.ETag;
+    assert.match(etag, /^"[a-f0-9]{64}"$/);
+    const conditional = { ...options, headers: { 'if-none-match': 'W/' + etag } };
+    assert.equal((await request(route, a, conditional)).statusCode, 304);
+    assert.equal((await request(route, b, conditional)).statusCode, 200);
+
+    const imagePath = join(a.root, 'cl_avatar_thumbs', 'avatar.png_64_' + mediaRevision + '.jpg');
+    fs.writeFileSync(imagePath, 'Damaged synthetic derivative');
+    const repaired = await request(route, a, options);
+    assert.deepEqual(repaired.body, first.body);
+    assert.deepEqual(fs.readFileSync(imagePath), first.body);
+
+    save(a, 'avatar.png', card('After metadata edit'));
+    const after = await request(current, a, { query: { since: index.body.revision } });
+    assert.equal(after.body.upserts[0].mediaRevision, mediaRevision);
+    assert(!after.body.changes.some(change => change.type === 'image'));
+    assert.equal((await request(route, a, conditional)).statusCode, 304);
+
+    const pixels = fs.readFileSync(resolve(__dirname, '../../acceptance-tools/fixture.png'));
+    const replacement = writePng(pixels, JSON.stringify(card('After metadata edit')));
+    fs.writeFileSync(join(a.characters, 'avatar.png'), replacement);
+    const changed = await request(current, a, { query: { since: after.body.revision } });
+    assert.notEqual(changed.body.upserts[0].mediaRevision, mediaRevision);
+    assert(changed.body.changes.some(change => change.type === 'image'));
+    const different = await request(route, a, conditional);
+    assert.equal(different.statusCode, 200);
+    assert.notEqual(different.headers.ETag, etag);
+    assert.deepEqual(fs.readFileSync(join(a.characters, 'avatar.png')), replacement);
 });
 
 test('retains the verified row through a damaged replacement and restores it without removal', async () => {

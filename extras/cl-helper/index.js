@@ -10,7 +10,7 @@ import { homedir, tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import { join, resolve, sep, dirname } from 'node:path';
 import { constants as fsConstants, existsSync, mkdirSync, readdirSync, rmSync, readFileSync, lstatSync, realpathSync, openSync, writeFileSync, fsyncSync, closeSync, renameSync, unlinkSync } from 'node:fs';
-import { lstat, realpath, readFile, writeFile, rename, unlink, readdir, mkdir, open } from 'node:fs/promises';
+import { lstat, realpath, readFile, writeFile, rename, unlink, readdir, mkdir, open, rm } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as zlib from 'node:zlib';
 import { promisify } from 'node:util';
@@ -60,7 +60,12 @@ if (!_isLinkedInstall) {
 // =============================================================================
 
 const THUMB_QUALITY = 82;
-const THUMB_MAX_SIZE = 1024;
+const THUMB_SIZES = [64, 128, 256, 384, 512, 768, 1024];
+const THUMB_CACHE_VERSION = 'jpeg-v1';
+const THUMB_CACHE_BUDGET = 512 * 1024 * 1024;
+const THUMB_CACHE_MAX_AGE = 30 * 24 * 60 * 60 * 1000;
+const THUMB_CACHE_CHECK_INTERVAL = 5 * 60 * 1000;
+const THUMB_MAX_OUTPUT = 5 * 1024 * 1024;
 // only types the loaded Jimp decoders handle; anything else 400s instead of decode-500ing
 const THUMB_EXTENSIONS = /\.(png|jpe?g|webp|gif)$/i;
 
@@ -205,6 +210,7 @@ async function initImageLib() {
 
 
 const pendingThumbs = new Map();
+const thumbnailMaintenance = new Map();
 const populateJobs = new Map();
 const pictureName = /^[^\x00-\x1f<>:"/\\|?*]+$/;
 const validPictureName = name => typeof name === 'string' && pictureName.test(name) && name !== '.' && name !== '..';
@@ -257,18 +263,91 @@ function thumbDimensions(buffer) {
     return null;
 }
 
-async function cachedThumbnail(filename, source) {
+async function cachedThumbnail(filename, source, imageRevision) {
     try {
         const info = await lstat(filename, { bigint: true });
-        if (info.mtimeNs <= source.mtimeNs || info.mtimeNs <= source.ctimeNs) return null;
-        return await readProfileFile(filename, info, THUMB_MAX_FILE_BYTES);
+        if (!imageRevision && (info.mtimeNs <= source.mtimeNs || info.mtimeNs <= source.ctimeNs)) return null;
+        const bytes = await readProfileFile(filename, info, THUMB_MAX_OUTPUT);
+        return bytes.length > 4 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
+            && bytes.at(-2) === 0xff && bytes.at(-1) === 0xd9 ? bytes : null;
     } catch { return null; }
 }
 
 const thumbError = (status, message) => Object.assign(new Error(message), { status });
-const thumbSize = (value, fallback) => Math.min(Math.max(parseInt(value) || fallback, 64), THUMB_MAX_SIZE);
+function thumbSize(value, fallback) {
+    const requested = parseInt(value, 10) || fallback;
+    return THUMB_SIZES.reduce((best, size) => Math.abs(size - requested) < Math.abs(best - requested) ? size : best);
+}
 
-async function makeThumbnail(profile, folder, file, size, { background = false, signal } = {}) {
+function thumbnailEvictions(files, budget, cutoff) {
+    let bytes = files.reduce((total, file) => total + file.bytes, 0);
+    const expired = [];
+    for (const file of files.sort((a, b) => a.mtime - b.mtime)) {
+        if (bytes <= budget && file.mtime >= cutoff) break;
+        expired.push(file);
+        bytes -= file.bytes;
+    }
+    return expired;
+}
+
+async function pruneThumbnailCache(owner) {
+    if (!_pathEq(await realpath(owner), owner)) return;
+    const user = await childDirectory(owner, 'user');
+    const galleryCache = user && await childDirectory(user, 'cl_thumbs');
+    const avatarCache = await childDirectory(owner, 'cl_avatar_thumbs');
+    const dirs = avatarCache ? [avatarCache] : [];
+    if (galleryCache) {
+        for (const child of await readdir(galleryCache, { withFileTypes: true })) {
+            if (!child.isDirectory() || !validPictureName(child.name)) continue;
+            const dir = await childDirectory(galleryCache, child.name);
+            if (dir) dirs.push(dir);
+        }
+    }
+
+    const files = [];
+    for (const dir of dirs) {
+        const entries = (await readdir(dir, { withFileTypes: true }))
+            .filter(entry => entry.isFile() && /_\d+(?:_[a-f0-9]{24})?\.jpg$/i.test(entry.name));
+        for (let offset = 0; offset < entries.length; offset += 32) {
+            const batch = await withLibraryResource(owner, () => Promise.all(entries.slice(offset, offset + 32).map(async entry => {
+                const target = join(dir, entry.name);
+                const stat = await lstat(target, { bigint: true }).catch(() => null);
+                return stat && regularFile(stat)
+                    ? { target, dir, stamp: fileStamp(stat), bytes: Number(stat.size), mtime: Number(stat.mtimeNs) / 1e6 }
+                    : null;
+            })), { background: true });
+            for (const file of batch) if (file) files.push(file);
+        }
+    }
+    const expired = thumbnailEvictions(files, THUMB_CACHE_BUDGET, Date.now() - THUMB_CACHE_MAX_AGE);
+    for (let offset = 0; offset < expired.length; offset += 32) {
+        await withLibraryResource(owner, () => Promise.all(expired.slice(offset, offset + 32).map(async file => {
+            try {
+                if (!_pathEq(await realpath(file.dir), file.dir)) return;
+                const current = await lstat(file.target, { bigint: true });
+                if (regularFile(current) && fileStamp(current) === file.stamp) await unlink(file.target);
+            } catch { /* an entry may already have been replaced or removed */ }
+        })), { background: true });
+    }
+}
+
+function scheduleThumbnailMaintenance(owner) {
+    const now = Date.now();
+    const previous = thumbnailMaintenance.get(owner);
+    if (previous?.pending || (previous && now - previous.checked < THUMB_CACHE_CHECK_INTERVAL)) return;
+    // Keep diagnostic bookkeeping bounded independently of the number of registered profiles.
+    if (thumbnailMaintenance.size >= 32) {
+        const expired = [...thumbnailMaintenance].find(([, item]) => !item.pending);
+        if (!expired) return;
+        thumbnailMaintenance.delete(expired[0]);
+    }
+    const job = { pending: true, checked: now };
+    thumbnailMaintenance.delete(owner);
+    thumbnailMaintenance.set(owner, job);
+    void pruneThumbnailCache(owner).catch(() => {}).finally(() => { job.pending = false; });
+}
+
+async function makeThumbnail(profile, folder, file, size, { background = false, signal, ifNoneMatch } = {}) {
     const gallery = folder != null;
     const originalDir = gallery ? await childDirectory(profile.dir, folder) : profile.dir;
     if (!originalDir) throw thumbError(404, 'Not found');
@@ -277,20 +356,34 @@ async function makeThumbnail(profile, folder, file, size, { background = false, 
     if (!originalInfo || !regularFile(originalInfo)) throw thumbError(404, 'Not found');
     const limit = gallery ? THUMB_MAX_FILE_BYTES : AVATAR_THUMB_MAX_FILE_BYTES;
     if (originalInfo.size > BigInt(limit)) throw thumbError(413, 'Image too large');
+    const owner = profile.owner ?? profile.profile;
+    const stamp = fileStamp(originalInfo);
+    const indexed = !gallery && libraryIndexes.get(owner)?.entries?.get(file);
+    const revision = indexed?.stamp === stamp ? indexed.row?.mediaRevision : null;
+    const imageRevision = typeof revision === 'string' && /^[a-f0-9]{24}$/.test(revision) ? revision : null;
+    const etag = '"' + createHash('sha256')
+        .update(JSON.stringify([THUMB_CACHE_VERSION, owner, folder, file, size, imageRevision || stamp])).digest('hex') + '"';
+    if (typeof ifNoneMatch === 'string' && ifNoneMatch.split(',')
+        .some(value => value.trim().replace(/^W\//, '') === etag)) {
+        return { etag, notModified: true };
+    }
 
     const cacheRoot = await childDirectory(profile.profile, gallery ? 'cl_thumbs' : 'cl_avatar_thumbs', true);
     const cache = gallery && cacheRoot ? await childDirectory(cacheRoot, folder, true) : cacheRoot;
     if (!cache) throw thumbError(403, 'Invalid thumbnail storage');
-    const name = file + '_' + size + '.jpg';
+    const name = file + '_' + size + (imageRevision ? '_' + imageRevision : '') + '.jpg';
     const target = join(cache, name);
-    const cached = await cachedThumbnail(target, originalInfo);
-    if (cached) return { buffer: cached, generated: false };
+    const cached = await cachedThumbnail(target, originalInfo, imageRevision);
+    if (cached) {
+        scheduleThumbnailMaintenance(owner);
+        return { buffer: cached, generated: false, etag };
+    }
 
-    const key = target + ':' + fileStamp(originalInfo);
+    const key = target + ':' + stamp;
     const pending = pendingThumbs.get(key);
     if (pending) {
         try {
-            return { buffer: await pending, generated: false };
+            return { buffer: await pending, generated: false, etag };
         } catch (error) {
             if (background || error.name !== 'AbortError') throw error;
             return makeThumbnail(profile, folder, file, size);
@@ -298,8 +391,8 @@ async function makeThumbnail(profile, folder, file, size, { background = false, 
     }
     if (pendingThumbs.size >= 256) throw thumbError(503, 'Thumbnail queue is busy');
 
-    const generation = withLibraryResource(profile.owner ?? profile.profile, async () => {
-        const found = await cachedThumbnail(target, originalInfo);
+    const generation = withLibraryResource(owner, async () => {
+        const found = await cachedThumbnail(target, originalInfo, imageRevision);
         if (found) return found;
         const bytes = await readProfileFile(original, originalInfo, limit);
         const dimensions = thumbDimensions(bytes);
@@ -313,13 +406,15 @@ async function makeThumbnail(profile, folder, file, size, { background = false, 
         try {
             const latest = await lstat(original, { bigint: true });
             if (sameCardStamp(originalInfo, latest) && _pathEq(await realpath(cache), cache)) {
-                replaceProfileFile(cache, name, buffer, 0o600);
+                await writeAtomicProfileCache(cache, target, buffer);
             }
         } catch { /* an unwritable cache must not prevent this response */ }
         return buffer;
     }, { background, signal }).finally(() => pendingThumbs.delete(key));
     pendingThumbs.set(key, generation);
-    return { buffer: await generation, generated: true };
+    const buffer = await generation;
+    scheduleThumbnailMaintenance(owner);
+    return { buffer, generated: true, etag };
 }
 
 async function sendThumbnail(req, res, gallery) {
@@ -329,15 +424,27 @@ async function sendThumbnail(req, res, gallery) {
         !(gallery ? THUMB_EXTENSIONS : /\.png$/i).test(file)) {
         return res.status(400).json({ error: 'Invalid path' });
     }
+    const controller = req.query?.background === '1' ? new AbortController() : null;
+    const stop = () => controller?.abort();
+    if (controller) res.once?.('close', stop);
     try {
         const profile = await thumbnailProfile(req, gallery);
         if (!profile) return res.status(403).json({ error: 'Profile unavailable' });
-        const { buffer } = await makeThumbnail(profile, gallery ? folder : null, file, thumbSize(req.query.s, gallery ? 384 : 512));
+        const { buffer, etag, notModified } = await makeThumbnail(profile, gallery ? folder : null, file,
+            thumbSize(req.query.s, gallery ? 384 : 512), {
+                background: !!controller, signal: controller?.signal, ifNoneMatch: req.headers?.['if-none-match'],
+            });
         res.set('Cache-Control', 'private, no-cache');
         res.set('Vary', 'Cookie, Authorization');
+        res.set('ETag', etag);
+        if (notModified) return res.sendStatus(304);
         return res.type('image/jpeg').send(buffer);
     } catch (error) {
-        return res.status(error.status || 500).json({ error: error.status ? error.message : 'Thumbnail unavailable' });
+        if (!controller?.signal.aborted) {
+            return res.status(error.status || 500).json({ error: error.status ? error.message : 'Thumbnail unavailable' });
+        }
+    } finally {
+        if (controller) res.off?.('close', stop);
     }
 }
 
@@ -373,7 +480,7 @@ function registerThumbnailRoutes(router) {
             if (!profile) return res.status(403).json({ error: 'Profile unavailable' });
             const root = await childDirectory(profile.profile, 'cl_thumbs');
             const dir = root && await childDirectory(root, folder);
-            if (dir) rmSync(dir, { recursive: true, force: true });
+            if (dir) await rm(dir, { recursive: true, force: true });
             return res.json({ ok: true, deleted: Boolean(dir) });
         } catch { return res.status(500).json({ error: 'Cleanup failed' }); }
     });
@@ -398,7 +505,7 @@ function registerThumbnailRoutes(router) {
             if (active?.status.running) return res.status(409).json({ error: 'Stop population before clearing the cache' });
             const dir = await childDirectory(profile.profile, 'cl_avatar_thumbs');
             const files = dir ? await readdir(dir) : [];
-            if (dir) rmSync(dir, { recursive: true, force: true });
+            if (dir) await rm(dir, { recursive: true, force: true });
             return res.json({ ok: true, deleted: files.length });
         } catch { return res.status(500).json({ error: 'Cleanup failed' }); }
     });
@@ -4545,6 +4652,24 @@ async function readCatalogPng(filename, info) {
     } finally { await handle.close(); }
 }
 
+const imagePngChunks = new Set(['IHDR', 'PLTE', 'IDAT', 'tRNS', 'sRGB', 'iCCP', 'gAMA', 'cHRM', 'eXIf']);
+
+function libraryImageRevision(bytes) {
+    const hash = createHash('sha256');
+    let hasImage = false;
+    for (let offset = 8; offset + 12 <= bytes.length;) {
+        const length = bytes.readUInt32BE(offset);
+        const end = offset + length + 12;
+        if (end > bytes.length) return undefined;
+        const type = bytes.toString('latin1', offset + 4, offset + 8);
+        if (type === 'IEND') return hasImage ? hash.digest('hex').slice(0, 24) : undefined;
+        if (type === 'IDAT') hasImage = true;
+        if (imagePngChunks.has(type)) hash.update(bytes.subarray(offset, end));
+        offset = end;
+    }
+    return undefined;
+}
+
 function publicCardUrl(value) {
     if (typeof value !== 'string') return undefined;
     try {
@@ -4648,8 +4773,9 @@ function libraryEntryChanges(previous, entries, removed) {
         if (old.status !== 'current') changes.push({ avatar, type: 'restored' });
         if (old.stamp === entry.stamp && old.status === 'current') continue;
 
-        const { extensions: previousExtensions, ...previousCard } = old.row;
-        const { extensions, ...card } = entry.row;
+        const { extensions: previousExtensions, mediaRevision: previousImage, ...previousCard } = old.row;
+        const { extensions, mediaRevision, ...card } = entry.row;
+        if (previousImage && mediaRevision && previousImage !== mediaRevision) changes.push({ avatar, type: 'image' });
         if (Array.from(CARD_LINK_KEYS.keys()).some(provider =>
             JSON.stringify(previousExtensions?.[provider]) !== JSON.stringify(extensions?.[provider]))) {
             changes.push({ avatar, type: 'provider-links' });
@@ -4675,7 +4801,7 @@ function libraryEntryChanges(previous, entries, removed) {
     return changes;
 }
 
-async function writeLibrarySnapshot(profile, filename, snapshot) {
+async function writeAtomicProfileCache(profile, filename, snapshot) {
     const temp = join(profile, '.' + randomUUID() + '.tmp');
     const handle = await open(temp, 'wx', 0o600);
     try {
@@ -4718,6 +4844,7 @@ async function reconcileLibraryIndex(directories, state, background = false) {
                     const row = projectLibraryCard(JSON.parse(reader.read(bytes)), avatar, info);
                     if (row) {
                         const identity = info.ino ? `${info.dev}:${info.ino}` : undefined;
+                        row.mediaRevision = libraryImageRevision(bytes);
                         return { avatar, status: 'current', stamp, row, identity };
                     }
                 } catch { /* A verified but unreadable PNG is damaged, not deleted. */ }
@@ -4800,7 +4927,7 @@ async function reconcileLibraryIndex(directories, state, background = false) {
             const checksum = createHash('sha256').update(contents).digest('hex');
             const snapshot = JSON.stringify({ version: LIBRARY_INDEX_VERSION, owner, revision, checksum, entries: contents });
             if (Buffer.byteLength(snapshot) > LIBRARY_CACHE_LIMIT) throw new Error('Snapshot exceeds budget');
-            await withLibraryResource(profile, () => writeLibrarySnapshot(profile, filename, snapshot), { background });
+            await withLibraryResource(profile, () => writeAtomicProfileCache(profile, filename, snapshot), { background });
             stamp = fileStamp(await lstat(filename, { bigint: true }));
         }
     } catch { stamp = undefined; }
