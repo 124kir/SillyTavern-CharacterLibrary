@@ -1,3 +1,7 @@
+import { t as clLocaleLabel } from '../../i18n.js';
+import { markupText as clLocaleMarkup } from '../../i18n.js';
+import { t as clLocaleText } from '../../i18n.js';
+import { attachLocalComparison, onlineCard, reviewOnlineImport, publicCardFields } from '../smart-import.js';
 // ChubBrowseView - ChubAI browse/search UI for the Online tab
 
 import { BrowseView } from '../browse-view.js';
@@ -34,13 +38,9 @@ const {
     setSettings,
     getCurrentView,
     debounce,
-    getCharacterGalleryId,
-    deleteCharacter,
     renderCreatorNotesSecure,
     renderCardHtmlSecure,
     cleanupCreatorNotesContainer,
-    checkCharacterForDuplicatesAsync,
-    showPreImportDuplicateWarning,
     getProviderExcludeTags,
 } = CoreAPI;
 /* eslint-enable no-unused-vars */
@@ -70,8 +70,8 @@ const CHUB_DISCOVERY_PRESETS = {
     'popular_month': { sort: 'download_count', days: 30 },
     'popular_year':  { sort: 'download_count', days: 365 }, // Most downloaded within the last year
     'popular_all':   { sort: 'download_count', days: 0 },
-    'rated_week':    { sort: 'star_count', days: 7 },
-    'rated_all':     { sort: 'star_count', days: 0 },
+    'rated_week':    { sort: 'rating', days: 7 },
+    'rated_all':     { sort: 'rating', days: 0 },
     'newest':        { sort: 'id', days: 30 }, // Last 30 days of new chars (id = creation order)
     'updated':       { sort: 'last_activity_at', days: 0 }, // Recently updated characters
     'recent_hits':   { sort: 'default', days: 0, special_mode: 'newcomer' }, // Recent hits - new characters getting lots of activity
@@ -133,18 +133,7 @@ let view; // module-scoped BrowseView instance reference (set once in constructo
 // Build local library lookup from allCharacters
 function isCharInLocalLibrary(chubChar) {
     const fullPath = (chubChar.fullPath || chubChar.full_path || '').toLowerCase();
-    const name = (chubChar.name || '').toLowerCase().trim();
-    const creator = fullPath.split('/')[0] || '';
-
-    if (fullPath && view._lookup.byProviderId.has(fullPath)) {
-        return true;
-    }
-
-    if (name && creator && view._lookup.byNameAndCreator.has(`${name}|${creator}`)) {
-        return true;
-    }
-
-    return false;
+    return !!fullPath && view._lookup.byProviderId.has(fullPath);
 }
 function isCharPossibleMatchObj(c) {
     if (isCharInLocalLibrary(c)) return false;
@@ -170,7 +159,7 @@ function markChubCardAsImported(fullPath) {
     if (badgesEl) {
         badgesEl.querySelector('.possible-library')?.remove();
         if (!badgesEl.querySelector('.in-library')) {
-            badgesEl.insertAdjacentHTML('afterbegin', '<span class="browse-feature-badge in-library" title="In Your Library"><i class="fa-solid fa-check"></i></span>');
+            badgesEl.insertAdjacentHTML('afterbegin', '<span data-cl-i18n-title="ui.in-your-library" class="browse-feature-badge in-library" title="In Your Library"><i class="fa-solid fa-check"></i></span>');
         }
     }
 }
@@ -201,21 +190,19 @@ class ChubBrowseView extends BrowseView {
     }
 
     _extractProviderIds(char, idSet) {
-        const chubData = char.data?.extensions?.chub;
-        const chubPath = chubData?.fullPath || chubData?.full_path || '';
-        const chubUrl = chubData?.url || char.chub_url || char.source_url || '';
+        const metadata = (char.data?.extensions || char.extensions)?.chub;
+        const path = metadata?.fullPath || metadata?.full_path;
+        if (path) idSet.add(path.toLowerCase());
 
-        if (chubPath) {
-            idSet.add(chubPath.toLowerCase());
+        const legacyChubUrl = metadata?.url || char.chub_url;
+        if (typeof legacyChubUrl === 'string' && /^[^/:?#]+\/[^/:?#]+$/.test(legacyChubUrl)) {
+            idSet.add(legacyChubUrl.toLowerCase());
         }
 
-        if (chubUrl) {
-            const match = chubUrl.match(/characters\/([^\/]+\/[^\/\?]+)/);
-            if (match) {
-                idSet.add(match[1].toLowerCase());
-            } else if (chubUrl.includes('/')) {
-                idSet.add(chubUrl.toLowerCase());
-            }
+        for (const url of [legacyChubUrl, char.source_url].filter(value => typeof value === 'string')) {
+            if (!this.provider?.canHandleUrl(url)) continue;
+            const sourcePath = this.provider.parseUrl(url);
+            if (sourcePath) idSet.add(sourcePath.toLowerCase());
         }
     }
 
@@ -246,14 +233,14 @@ class ChubBrowseView extends BrowseView {
 
     async followCreator(query) {
         if (!chubToken) {
-            showToast('Login required to follow authors on ChubAI', 'warning');
+            showToast(clLocaleText("ui.login-required-to-follow-authors-on-ea82187b"), 'warning');
             return null;
         }
         const username = query.trim().replace(/^@/, '');
         if (!username) return null;
 
         if (chubMyFollowsList?.has(username.toLowerCase())) {
-            showToast(`Already following ${username}`, 'info');
+            showToast(clLocaleText("ui.already-following-f506d4e0", { p0: (username) }), 'info');
             return null;
         }
 
@@ -265,10 +252,10 @@ class ChubBrowseView extends BrowseView {
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
 
             if (chubMyFollowsList) chubMyFollowsList.add(username.toLowerCase());
-            showToast(`Now following ${username}!`, 'success');
+            showToast(clLocaleText("ui.now-following-4485e2c3", { p0: (username) }), 'success');
             return { id: username.toLowerCase(), name: username, username };
         } catch (e) {
-            showToast(`Failed to follow ${username}: ${e.message}`, 'error');
+            showToast(clLocaleText("ui.failed-to-follow-934b1503", { p0: (username), p1: (e.message) }), 'error');
             return null;
         }
     }
@@ -283,10 +270,10 @@ class ChubBrowseView extends BrowseView {
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
 
             if (chubMyFollowsList) chubMyFollowsList.delete(id.toLowerCase());
-            showToast(`Unfollowed ${id}`, 'info');
+            showToast(clLocaleText("ui.unfollowed-c5acf82c", { p0: (id) }), 'info');
             return true;
         } catch (e) {
-            showToast(`Failed to unfollow: ${e.message}`, 'error');
+            showToast(clLocaleText("ui.failed-to-unfollow-30eb0302", { p0: (e.message) }), 'error');
             return false;
         }
     }
@@ -316,6 +303,8 @@ class ChubBrowseView extends BrowseView {
             nsfw: 'chubNsfwToggle',
             refresh: 'refreshChubBtn',
             timelineSort: 'chubTimelineSortHeader',
+            sortDirection: 'chubSortDirection',
+            creatorSort: 'chubAuthorSortSelect',
             modeBrowseSelector: '.chub-view-btn[data-chub-view="browse"]',
             modeFollowSelector: '.chub-view-btn[data-chub-view="timeline"]',
             modeBtnClass: 'chub-view-btn',
@@ -327,31 +316,31 @@ class ChubBrowseView extends BrowseView {
     getSettingsConfig() {
         return {
             browseSortOptions: [
-                { value: 'trending', label: 'Trending' },
-                { value: 'popular_week', label: 'Hot This Week' },
-                { value: 'popular_month', label: 'Hot This Month' },
-                { value: 'popular_year', label: 'Popular This Year' },
-                { value: 'popular_all', label: 'Most Downloaded' },
-                { value: 'rated_week', label: 'Top Rated (Week)' },
-                { value: 'rated_all', label: 'Top Rated (All Time)' },
-                { value: 'newest', label: 'Newest' },
-                { value: 'updated', label: 'Recently Updated' },
-                { value: 'recent_hits', label: 'Recent Hits' },
-                { value: 'random', label: 'Random' },
+                { value: 'trending', get label() { return clLocaleLabel("ui.trending-ddfe68ad"); } },
+                { value: 'popular_week', get label() { return clLocaleLabel("ui.hot-this-week-4b8ec859"); } },
+                { value: 'popular_month', get label() { return clLocaleLabel("ui.hot-this-month-16535d24"); } },
+                { value: 'popular_year', get label() { return clLocaleLabel("ui.popular-this-year-ac4dc3e5"); } },
+                { value: 'popular_all', get label() { return clLocaleLabel("ui.most-downloaded-554ed952"); } },
+                { value: 'rated_week', get label() { return clLocaleLabel("ui.top-rated-week-546378b3"); } },
+                { value: 'rated_all', get label() { return clLocaleLabel("ui.top-rated-all-time-a5e15ff9"); } },
+                { value: 'newest', get label() { return clLocaleLabel("ui.newest-f286119e"); } },
+                { value: 'updated', get label() { return clLocaleLabel("ui.recently-updated-91f5b9c7"); } },
+                { value: 'recent_hits', get label() { return clLocaleLabel("ui.recent-hits-ff8b4c30"); } },
+                { value: 'random', get label() { return clLocaleLabel("ui.random"); } },
             ],
             followingSortOptions: [
-                { value: 'newest', label: 'Newest Created' },
-                { value: 'updated', label: 'Recently Updated' },
-                { value: 'oldest', label: 'Oldest First' },
-                { value: 'name_asc', label: 'Name A-Z' },
-                { value: 'name_desc', label: 'Name Z-A' },
-                { value: 'downloads', label: 'Most Downloads' },
-                { value: 'favorites', label: 'Most Favorites' },
-                { value: 'rating', label: 'Top Rated' },
+                { value: 'newest', get label() { return clLocaleLabel("ui.newest-created-99410245"); } },
+                { value: 'updated', get label() { return clLocaleLabel("ui.recently-updated-91f5b9c7"); } },
+                { value: 'oldest', get label() { return clLocaleLabel("ui.oldest-first"); } },
+                { value: 'name_asc', get label() { return clLocaleLabel("ui.name-a-z-aa3c75d2"); } },
+                { value: 'name_desc', get label() { return clLocaleLabel("ui.name-z-a-058e9db5"); } },
+                { value: 'downloads', get label() { return clLocaleLabel("ui.most-downloads-37446481"); } },
+                { value: 'favorites', get label() { return clLocaleLabel("ui.most-favorites-64e19bd1"); } },
+                { value: 'rating', get label() { return clLocaleLabel("ui.top-rated-820691a9"); } },
             ],
             viewModes: [
-                { value: 'browse', label: 'Browse' },
-                { value: 'timeline', label: 'Following' },
+                { value: 'browse', get label() { return clLocaleLabel("ui.browse-d64fe04c"); } },
+                { value: 'timeline', get label() { return clLocaleLabel("ui.following"); } },
             ],
         };
     }
@@ -390,85 +379,85 @@ class ChubBrowseView extends BrowseView {
         return `
             <!-- Discovery Mode Toggle -->
             <div class="chub-view-toggle">
-                <button class="chub-view-btn active" data-chub-view="browse" title="Browse all characters">
-                    <i class="fa-solid fa-compass"></i> <span>Browse</span>
+                <button data-cl-i18n-title="ui.browse-all-characters-463497e9" class="chub-view-btn active" data-chub-view="browse" title="Browse all characters">
+                    <i class="fa-solid fa-compass"></i> <span data-cl-i18n-text="ui.browse-d64fe04c">Browse</span>
                 </button>
-                <button class="chub-view-btn" data-chub-view="timeline" title="New from followed authors (requires token)">
-                    <i class="fa-solid fa-users"></i> <span>Following</span>
+                <button data-cl-i18n-title="ui.new-from-followed-authors-requires-token-20b67401" class="chub-view-btn" data-chub-view="timeline" title="New from followed authors (requires token)">
+                    <i class="fa-solid fa-users"></i> <span data-cl-i18n-text="ui.following">Following</span>
                 </button>
             </div>
 
             <!-- Sort dropdown container -->
             <div class="browse-sort-container">
                 <!-- Discovery Preset (Browse mode) -->
-                <select id="chubDiscoveryPreset" class="glass-select" title="Discovery mode">
-                    <optgroup label="Popular">
-                        <option value="trending">🚀 Trending</option>
-                        <option value="popular_week" selected>🔥 Hot This Week</option>
-                        <option value="popular_month">📈 Hot This Month</option>
-                        <option value="popular_year">📅 Popular This Year</option>
-                        <option value="popular_all">👑 Most Downloaded</option>
+                <select data-cl-i18n-title="ui.discovery-mode-21458493" id="chubDiscoveryPreset" class="glass-select" title="Discovery mode">
+                    <optgroup data-cl-i18n-label="ui.popular-2a7deddb" label="Popular">
+                        <option data-cl-i18n-text="ui.trending-fb80860b" value="trending">🚀 Trending</option>
+                        <option data-cl-i18n-text="ui.hot-this-week-3a511be8" value="popular_week" selected>🔥 Hot This Week</option>
+                        <option data-cl-i18n-text="ui.hot-this-month-cf227789" value="popular_month">📈 Hot This Month</option>
+                        <option data-cl-i18n-text="ui.popular-this-year-ab36ec5d" value="popular_year">📅 Popular This Year</option>
+                        <option data-cl-i18n-text="ui.most-downloaded-5db64fc4" value="popular_all">👑 Most Downloaded</option>
                     </optgroup>
-                    <optgroup label="Quality">
-                        <option value="rated_week">⭐ Top Rated (Week)</option>
-                        <option value="rated_all">⭐ Top Rated (All Time)</option>
+                    <optgroup data-cl-i18n-label="ui.quality-06a66d8d" label="Quality">
+                        <option data-cl-i18n-text="ui.top-rated-week-7db9328e" value="rated_week">⭐ Top Rated New Cards (7 Days)</option>
+                        <option data-cl-i18n-text="ui.top-rated-all-time-2ec81245" value="rated_all">⭐ Top Rated (All Time)</option>
                     </optgroup>
-                    <optgroup label="Discovery">
-                        <option value="newest">🆕 Newest</option>
-                        <option value="updated">🔄 Recently Updated</option>
-                        <option value="recent_hits">🌟 Recent Hits</option>
-                        <option value="random">🎲 Random</option>
+                    <optgroup data-cl-i18n-label="ui.discovery-174f426d" label="Discovery">
+                        <option data-cl-i18n-text="ui.newest-687de836" value="newest">🆕 Newest</option>
+                        <option data-cl-i18n-text="ui.recently-updated-c4a273f0" value="updated">🔄 Recently Updated</option>
+                        <option data-cl-i18n-text="ui.recent-hits-eab80c31" value="recent_hits">🌟 Recent Hits</option>
+                        <option data-cl-i18n-text="ui.random-da4ff87f" value="random">🎲 Random</option>
                     </optgroup>
                 </select>
 
                 <!-- Timeline Sort (Following mode) -->
-                <select id="chubTimelineSortHeader" class="glass-select browse-filter-hidden" title="Sort timeline">
-                    <option value="newest">🆕 Newest Created</option>
-                    <option value="updated">🔄 Recently Updated</option>
-                    <option value="oldest">🕐 Oldest First</option>
-                    <option value="name_asc">📝 Name A-Z</option>
-                    <option value="name_desc">📝 Name Z-A</option>
-                    <option value="downloads">📥 Most Downloads</option>
-                    <option value="favorites">❤️ Most Favorites</option>
-                    <option value="rating">⭐ Top Rated</option>
+                <select data-cl-i18n-title="ui.sort-timeline-52991dba" id="chubTimelineSortHeader" class="glass-select browse-filter-hidden" title="Sort timeline">
+                    <option data-cl-i18n-text="ui.newest-created-e685009a" value="newest">🆕 Newest Created</option>
+                    <option data-cl-i18n-text="ui.recently-updated-c4a273f0" value="updated">🔄 Recently Updated</option>
+                    <option data-cl-i18n-text="ui.oldest-first-5262783a" value="oldest">🕐 Oldest First</option>
+                    <option data-cl-i18n-text="ui.name-a-z-b6a70c26" value="name_asc">📝 Name A-Z</option>
+                    <option data-cl-i18n-text="ui.name-z-a-73e66f73" value="name_desc">📝 Name Z-A</option>
+                    <option data-cl-i18n-text="ui.most-downloads-255b059e" value="downloads">📥 Most Downloads</option>
+                    <option data-cl-i18n-text="ui.most-favorites-bbe40993" value="favorites">❤️ Most Favorites</option>
+                    <option data-cl-i18n-text="ui.top-rated-2d1d11e2" value="rating">⭐ Top Rated</option>
                 </select>
             </div>
 
             <!-- Tags & Advanced Filters -->
             <div class="browse-tags-dropdown-container" style="position: relative;">
-                <button id="chubTagsBtn" class="glass-btn" title="Tag filters and advanced options">
-                    <i class="fa-solid fa-tags"></i> <span id="chubTagsBtnLabel">Tags</span>
+                <button data-cl-i18n-title="ui.tag-filters-and-advanced-options-e01e902e" id="chubTagsBtn" class="glass-btn" title="Tag filters and advanced options">
+                    <i class="fa-solid fa-tags"></i> <span data-cl-i18n-text="ui.tags" id="chubTagsBtnLabel">Tags</span>
                 </button>
                 <div id="chubTagsDropdown" class="dropdown-menu browse-tags-dropdown hidden">
                     <div class="browse-tags-search-row">
-                        <input type="search" id="chubTagsSearchInput" placeholder="Search tags..." autocomplete="one-time-code">
-                        <button id="chubTagsClearBtn" class="glass-btn icon-only" title="Clear all tag filters">
+                        <input data-cl-i18n-placeholder="ui.search-tags-cfb5bae7" type="search" id="chubTagsSearchInput" placeholder="Search tags..." autocomplete="one-time-code">
+                        <button data-cl-i18n-title="ui.clear-all-tag-filters" id="chubTagsClearBtn" class="glass-btn icon-only" title="Clear all tag filters">
                             <i class="fa-solid fa-rotate-left"></i>
                         </button>
                     </div>
                     <div class="browse-tags-list" id="chubTagsList">
-                        <div class="browse-tags-loading"><i class="fa-solid fa-spinner fa-spin"></i> Loading tags...</div>
+                        <div data-cl-i18n-text="ui.loading-tags" class="browse-tags-loading"><i class="fa-solid fa-spinner fa-spin"></i> Loading tags...</div>
                     </div>
                     <hr id="chubAdvancedDivider" style="margin: 10px 0; border-color: var(--glass-border);">
                     <div id="chubAdvancedOptions">
-                    <div class="dropdown-section-title"><i class="fa-solid fa-gear"></i> Advanced Options</div>
+                    <div data-cl-i18n-text="ui.advanced-options-a51bfd9c" class="dropdown-section-title"><i class="fa-solid fa-gear"></i> Advanced Options</div>
                     <div class="browse-advanced-option">
-                        <label><i class="fa-solid fa-arrow-down-wide-short"></i> Sort Direction</label>
+                        <label data-cl-i18n-text="ui.sort-direction-c429e43a"><i class="fa-solid fa-arrow-down-wide-short"></i> Sort Direction</label>
                         <select id="chubSortDirection" class="glass-select-small">
-                            <option value="desc" selected data-icon="fa-solid fa-arrow-down-wide-short">Descending</option>
-                            <option value="asc" data-icon="fa-solid fa-arrow-up-short-wide">Ascending</option>
+                            <option data-cl-i18n-text="ui.descending-7cf87882" value="desc" selected data-icon="fa-solid fa-arrow-down-wide-short">Descending</option>
+                            <option data-cl-i18n-text="ui.ascending-0000c7bc" value="asc" data-icon="fa-solid fa-arrow-up-short-wide">Ascending</option>
                         </select>
                     </div>
                     <div class="browse-advanced-option">
-                        <label><i class="fa-solid fa-text-width"></i> Min Tokens</label>
+                        <label data-cl-i18n-text="ui.min-tokens-5390c431"><i class="fa-solid fa-text-width"></i> Min Tokens</label>
                         <input type="number" id="chubMinTokens" class="glass-input-small" value="50" min="0" max="100000" step="100">
                     </div>
                     <div class="browse-advanced-option">
-                        <label><i class="fa-solid fa-text-width"></i> Max Tokens</label>
+                        <label data-cl-i18n-text="ui.max-tokens-f0b14690"><i class="fa-solid fa-text-width"></i> Max Tokens</label>
                         <input type="number" id="chubMaxTokens" class="glass-input-small" value="100000" min="0" max="500000" step="1000">
                     </div>
-                    <div class="browse-advanced-option" title="ChubAI's automated quality score from 0 to 100, not the user star rating. 0 disables the filter. ChubAI scores cards roughly two weeks after upload, so newer cards are always excluded while this is set, and the Trending, Hot This Week, Top Rated (Week), and Recent Hits sorts don't support it at all.">
-                        <label><i class="fa-solid fa-ranking-star"></i> Min AI Score</label>
+                    <div data-cl-i18n-title="ui.chubai-s-automated-quality-score-from-755f3817" class="browse-advanced-option" title="ChubAI's automated quality score from 0 to 100, not the user star rating. 0 disables the filter. ChubAI scores cards roughly two weeks after upload, so newer cards are always excluded while this is set, and the Trending, Hot This Week, Top Rated (Week), and Recent Hits sorts don't support it at all.">
+                        <label data-cl-i18n-text="ui.min-ai-score-9eac9d9e"><i class="fa-solid fa-ranking-star"></i> Min AI Score</label>
                         <input type="number" id="chubMinAiRating" class="glass-input-small" value="0" min="0" max="100" step="5">
                     </div>
                     </div>
@@ -477,35 +466,35 @@ class ChubBrowseView extends BrowseView {
 
             <!-- Feature Filters -->
             <div class="browse-more-filters" style="position: relative;">
-                <button id="chubFiltersBtn" class="glass-btn" title="Filter by character features">
-                    <i class="fa-solid fa-sliders"></i> <span>Features</span>
+                <button data-cl-i18n-title="ui.filter-by-character-features-053d043c" id="chubFiltersBtn" class="glass-btn" title="Filter by character features">
+                    <i class="fa-solid fa-sliders"></i> <span data-cl-i18n-text="ui.features">Features</span>
                 </button>
                 <div id="chubFiltersDropdown" class="dropdown-menu browse-features-dropdown hidden" style="width: 240px;">
-                    <div class="dropdown-section-title">Character must have:</div>
-                    <label class="filter-checkbox"><input type="checkbox" id="chubFilterImages"> <i class="fa-solid fa-images"></i> Image Gallery</label>
-                    <label class="filter-checkbox"><input type="checkbox" id="chubFilterLore"> <i class="fa-solid fa-book"></i> Lorebook</label>
-                    <label class="filter-checkbox"><input type="checkbox" id="chubFilterGreetings"> <i class="fa-solid fa-comments"></i> Alt Greetings</label>
-                    <label class="filter-checkbox"><input type="checkbox" id="chubFilterCustomPrompt"> <i class="fa-solid fa-terminal"></i> Custom System Prompt</label>
-                    <label class="filter-checkbox"><input type="checkbox" id="chubFilterExampleDialogues"> <i class="fa-solid fa-comment-dots"></i> Example Dialogues</label>
+                    <div data-cl-i18n-text="ui.character-must-have-c6a4a030" class="dropdown-section-title">Character must have:</div>
+                    <label data-cl-i18n-text="ui.image-gallery-90a9e238" class="filter-checkbox"><input type="checkbox" id="chubFilterImages"> <i class="fa-solid fa-images"></i> Image Gallery</label>
+                    <label data-cl-i18n-text="ui.lorebook" class="filter-checkbox"><input type="checkbox" id="chubFilterLore"> <i class="fa-solid fa-book"></i> Lorebook</label>
+                    <label data-cl-i18n-text="ui.alt-greetings" class="filter-checkbox"><input type="checkbox" id="chubFilterGreetings"> <i class="fa-solid fa-comments"></i> Alt Greetings</label>
+                    <label data-cl-i18n-text="ui.custom-system-prompt-2d298a28" class="filter-checkbox"><input type="checkbox" id="chubFilterCustomPrompt"> <i class="fa-solid fa-terminal"></i> Custom System Prompt</label>
+                    <label data-cl-i18n-text="ui.example-dialogues-37f275ec" class="filter-checkbox"><input type="checkbox" id="chubFilterExampleDialogues"> <i class="fa-solid fa-comment-dots"></i> Example Dialogues</label>
                     <hr style="margin: 8px 0; border-color: var(--glass-border);">
-                    <label class="filter-checkbox"><input type="checkbox" id="chubExcludeForks"> <i class="fa-solid fa-code-branch"></i> Exclude Forks</label>
+                    <label data-cl-i18n-text="ui.exclude-forks-e1b53787" class="filter-checkbox"><input type="checkbox" id="chubExcludeForks"> <i class="fa-solid fa-code-branch"></i> Exclude Forks</label>
                     <hr style="margin: 8px 0; border-color: var(--glass-border);">
-                    <div class="dropdown-section-title">Personal <span style="font-size: 0.8em; opacity: 0.6;">(requires login)</span>:</div>
-                    <label class="filter-checkbox"><input type="checkbox" id="chubFilterFavorites"> <i class="fa-solid fa-heart" style="color: #e74c3c;"></i> My Favorites</label>
+                    <div data-cl-i18n-text="ui.personal-73db1de3" class="dropdown-section-title">Personal <span data-cl-i18n-text="ui.requires-login-302a7c65" style="font-size: 0.8em; opacity: 0.6;">(requires login)</span>:</div>
+                    <label data-cl-i18n-text="ui.my-favorites-cc0a6fb5" class="filter-checkbox"><input type="checkbox" id="chubFilterFavorites"> <i class="fa-solid fa-heart" style="color: #e74c3c;"></i> My Favorites</label>
                     <hr style="margin: 8px 0; border-color: var(--glass-border);">
-                    <div class="dropdown-section-title">Library:</div>
-                    <label class="filter-checkbox"><input type="checkbox" id="chubFilterHideOwned"> <i class="fa-solid fa-check"></i> Hide Owned Characters</label>
-                    <label class="filter-checkbox"><input type="checkbox" id="chubFilterHidePossible"> <i class="fa-solid fa-check" style="color: #f0a500;"></i> Hide Possible Matches</label>
+                    <div data-cl-i18n-text="ui.library-a357c0f3" class="dropdown-section-title">Library:</div>
+                    <label data-cl-i18n-text="ui.hide-owned-characters-116f50ea" class="filter-checkbox"><input type="checkbox" id="chubFilterHideOwned"> <i class="fa-solid fa-check"></i> Hide Owned Characters</label>
+                    <label data-cl-i18n-text="ui.hide-possible-matches-0a3e7870" class="filter-checkbox"><input type="checkbox" id="chubFilterHidePossible"> <i class="fa-solid fa-check" style="color: #f0a500;"></i> Hide Possible Matches</label>
                 </div>
             </div>
 
             <!-- Content Toggles -->
-            <button id="chubNsfwToggle" class="glass-btn nsfw-toggle" title="Toggle NSFW content">
-                <i class="fa-solid fa-shield-halved"></i> <span>SFW Only</span>
+            <button data-cl-i18n-title="ui.toggle-nsfw-content-37b1c187" id="chubNsfwToggle" class="glass-btn nsfw-toggle" title="Toggle NSFW content">
+                <i class="fa-solid fa-shield-halved"></i> <span data-cl-i18n-text="ui.sfw-only">SFW Only</span>
             </button>
 
             <!-- Refresh -->
-            <button id="refreshChubBtn" class="glass-btn icon-only" title="Refresh">
+            <button data-cl-i18n-title="ui.refresh" id="refreshChubBtn" class="glass-btn icon-only" title="Refresh">
                 <i class="fa-solid fa-sync"></i>
             </button>
         `;
@@ -520,8 +509,8 @@ class ChubBrowseView extends BrowseView {
                 <div class="browse-search-bar">
                     <div class="browse-search-input-wrapper">
                         <i class="fa-solid fa-search"></i>
-                        <input type="search" id="chubSearchInput" placeholder="Search ChubAI characters..." autocomplete="one-time-code">
-                        <button id="chubClearSearchBtn" class="browse-search-clear hidden" title="Clear search">
+                        <input data-cl-i18n-placeholder="ui.search-chubai-characters-358a18b4" type="search" id="chubSearchInput" placeholder="Search ChubAI characters..." autocomplete="one-time-code">
+                        <button data-cl-i18n-title="ui.clear-search" id="chubClearSearchBtn" class="browse-search-clear hidden" title="Clear search">
                             <i class="fa-solid fa-xmark"></i>
                         </button>
                         <button id="chubSearchBtn" class="browse-search-submit">
@@ -531,8 +520,8 @@ class ChubBrowseView extends BrowseView {
                     <div class="browse-creator-search">
                         <div class="browse-creator-search-wrapper">
                             <i class="fa-solid fa-user"></i>
-                            <input type="search" id="chubCreatorSearchInput" placeholder="Search by creator..." autocomplete="one-time-code">
-                            <button id="chubCreatorSearchBtn" class="browse-search-submit" title="Search by creator">
+                            <input data-cl-i18n-placeholder="ui.search-by-creator-c471684b" type="search" id="chubCreatorSearchInput" placeholder="Search by creator..." autocomplete="one-time-code">
+                            <button data-cl-i18n-title="ui.search-by-creator-9c923379" id="chubCreatorSearchBtn" class="browse-search-submit" title="Search by creator">
                                 <i class="fa-solid fa-arrow-right"></i>
                             </button>
                         </div>
@@ -543,19 +532,19 @@ class ChubBrowseView extends BrowseView {
                 <div id="chubAuthorBanner" class="chub-author-banner hidden">
                     <div class="chub-author-banner-content">
                         <i class="fa-solid fa-user"></i>
-                        <span>Showing characters by <strong id="chubAuthorBannerName">Author</strong></span>
+                        <span data-cl-i18n-text="ui.showing-characters-by-3fd1e033">Showing characters by <strong data-cl-i18n-text="smart.field.creator" id="chubAuthorBannerName">Author</strong></span>
                     </div>
                     <div class="chub-author-banner-actions">
-                        <select id="chubAuthorSortSelect" class="glass-select" title="Sort author's characters">
-                            <option value="id" selected>🆕 Newest Created</option>
-                            <option value="last_activity_at">🔄 Recently Updated</option>
-                            <option value="download_count">📥 Most Downloaded</option>
-                            <option value="star_count">⭐ Top Rated</option>
+                        <select data-cl-i18n-title="ui.sort-author-s-characters-decb81b8" id="chubAuthorSortSelect" class="glass-select" title="Sort author's characters">
+                            <option data-cl-i18n-text="ui.newest-created-e685009a" value="id" selected>🆕 Newest Created</option>
+                            <option data-cl-i18n-text="ui.recently-updated-c4a273f0" value="last_activity_at">🔄 Recently Updated</option>
+                            <option data-cl-i18n-text="ui.most-downloaded-e4d1bf9a" value="download_count">📥 Most Downloaded</option>
+                            <option data-cl-i18n-text="ui.top-rated-2d1d11e2" value="rating">⭐ Top Rated</option>
                         </select>
-                        <button id="chubFollowAuthorBtn" class="glass-btn browse-author-follow-btn" title="Follow this author on ChubAI">
-                            <i class="fa-solid fa-heart"></i> <span>Follow</span>
+                        <button data-cl-i18n-title="ui.follow-this-author-on-chubai-3aac4091" id="chubFollowAuthorBtn" class="glass-btn browse-author-follow-btn" title="Follow this author on ChubAI">
+                            <i class="fa-solid fa-heart"></i> <span data-cl-i18n-text="ui.follow">Follow</span>
                         </button>
-                        <button id="chubClearAuthorBtn" class="glass-btn icon-only" title="Clear author filter">
+                        <button data-cl-i18n-title="ui.clear-author-filter" id="chubClearAuthorBtn" class="glass-btn icon-only" title="Clear author filter">
                             <i class="fa-solid fa-times"></i>
                         </button>
                     </div>
@@ -566,7 +555,7 @@ class ChubBrowseView extends BrowseView {
 
                 <!-- Load More -->
                 <div class="browse-load-more" id="chubLoadMore" style="display: none;">
-                    <button id="chubLoadMoreBtn" class="glass-btn">
+                    <button data-cl-i18n-text="ui.load-more" id="chubLoadMoreBtn" class="glass-btn">
                         <i class="fa-solid fa-plus"></i> Load More
                     </button>
                 </div>
@@ -576,11 +565,11 @@ class ChubBrowseView extends BrowseView {
             <div id="chubTimelineSection" class="browse-section hidden">
                 <div class="chub-timeline-header">
                     <div class="chub-timeline-header-left">
-                        <h3><i class="fa-solid fa-clock"></i> Timeline</h3>
-                        <p>New characters from authors you follow</p>
+                        <h3 data-cl-i18n-text="ui.timeline"><i class="fa-solid fa-clock"></i> Timeline</h3>
+                        <p data-cl-i18n-text="ui.new-characters-from-authors-you-follow-abfc4af5">New characters from authors you follow</p>
                     </div>
                     <div class="chub-timeline-header-right">
-                        <button class="follow-mgr-toggle-btn glass-btn" id="chubFollowMgrToggle"
+                        <button data-cl-i18n-title="ui.manage-followed-creators" data-cl-i18n-text="ui.manage" class="follow-mgr-toggle-btn glass-btn" id="chubFollowMgrToggle"
                                 title="Manage followed creators">
                             <i class="fa-solid fa-users-gear"></i> Manage
                         </button>
@@ -589,7 +578,7 @@ class ChubBrowseView extends BrowseView {
                 ${this.renderFollowingManagerPanel()}
                 <div id="chubTimelineGrid" class="browse-grid"></div>
                 <div class="browse-load-more" id="chubTimelineLoadMore" style="display: none;">
-                    <button id="chubTimelineLoadMoreBtn" class="glass-btn">
+                    <button data-cl-i18n-text="ui.load-more" id="chubTimelineLoadMoreBtn" class="glass-btn">
                         <i class="fa-solid fa-plus"></i> Load More
                     </button>
                 </div>
@@ -608,57 +597,57 @@ class ChubBrowseView extends BrowseView {
     <div id="chubLoginModal" class="modal-overlay hidden">
         <div class="modal-glass browse-login-modal">
             <div class="modal-header">
-                <h2><i class="fa-solid fa-key"></i> ChubAI Authentication</h2>
+                <h2 data-cl-i18n-text="ui.chubai-authentication-3488105f"><i class="fa-solid fa-key"></i> ChubAI Authentication</h2>
                 <button class="close-btn" id="chubLoginClose">&times;</button>
             </div>
             <div class="browse-login-body">
                 <p class="browse-login-info">
                     <i class="fa-solid fa-check-circle" style="color: var(--cl-success-bright);"></i>
-                    <strong>Browsing and downloading public characters works without a token!</strong>
+                    <strong data-cl-i18n-text="ui.browsing-and-downloading-public-characters-works-10e92d5f">Browsing and downloading public characters works without a token!</strong>
                 </p>
-                <p class="browse-login-info">
+                <p data-cl-i18n-text="ui.add-your-urql-token-to-access-429bb3dc" class="browse-login-info">
                     <i class="fa-solid fa-key" style="color: var(--accent);"></i>
-                    <strong>Optional:</strong> Add your URQL_TOKEN to access your favorites and restricted content.
+                    <strong data-cl-i18n-text="ui.optional">Optional:</strong> Add your URQL_TOKEN to access your favorites and restricted content.
                 </p>
 
                 <div class="browse-login-form">
                     <div class="form-group">
                         <label for="chubApiKeyInput">URQL_TOKEN</label>
-                        <input type="password" id="chubApiKeyInput" class="glass-input" placeholder="Paste your URQL_TOKEN here..." autocomplete="new-password">
+                        <input data-cl-i18n-placeholder="ui.paste-your-urql-token-here-15b24c83" type="password" id="chubApiKeyInput" class="glass-input" placeholder="Paste your URQL_TOKEN here..." autocomplete="new-password">
                     </div>
-                    <label class="checkbox-label" style="margin-top: 10px;">
+                    <label data-cl-i18n-text="ui.remember-token" class="checkbox-label" style="margin-top: 10px;">
                         <input type="checkbox" id="chubRememberKey" checked> Remember token
                     </label>
                     <div class="browse-login-status" style="display:none;"></div>
                 </div>
 
                 <details style="margin-top: 15px; background: rgba(255,255,255,0.03); padding: 10px; border-radius: var(--radius-lg);">
-                    <summary style="cursor: pointer; color: var(--accent);">
+                    <summary data-cl-i18n-text="ui.how-to-get-your-urql-token-54ac71f7" style="cursor: pointer; color: var(--accent);">
                         <i class="fa-solid fa-question-circle"></i> How to get your URQL_TOKEN
                     </summary>
                     <div style="margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--glass-border); font-size: 0.9rem; color: var(--text-secondary);">
                         <ol style="margin: 0; padding-left: 20px; line-height: 1.8;">
-                            <li>Go to <a href="https://chub.ai" target="_blank" style="color: var(--accent);">chub.ai</a> and log in</li>
-                            <li>Open your browser's Developer Tools (F12)</li>
-                            <li>Go to the <strong>Application</strong> tab (or Storage in Firefox)</li>
-                            <li>In the left sidebar, expand <strong>Local Storage</strong></li>
-                            <li>Click on <code>https://chub.ai</code></li>
-                            <li>Find the key <code style="color: var(--cl-error-bright); font-weight: bold;">URQL_TOKEN</code> and copy its value</li>
+                            <li data-cl-i18n-text="ui.go-to-87e30e2b ui.and-log-in-0ee69ecd">Go to <a href="https://chub.ai" target="_blank" style="color: var(--accent);">chub.ai</a> and log in</li>
+                            <li data-cl-i18n-text="ui.open-your-browser-s-developer-tools-f12">Open your browser's Developer Tools (F12)</li>
+                            <li data-cl-i18n-text="ui.go-to-the-ad1a9f6c ui.tab-or-storage-in-firefox-98fdb59f">Go to the <strong data-cl-i18n-text="ui.application">Application</strong> tab (or Storage in Firefox)</li>
+                            <li data-cl-i18n-text="ui.in-the-left-sidebar-expand-e06c30f9">In the left sidebar, expand <strong>Local Storage</strong></li>
+                            <li data-cl-i18n-text="ui.click-on-b029945f">Click on <code>https://chub.ai</code></li>
+                            <li data-cl-i18n-text="ui.find-the-key-280fac34 ui.and-copy-its-value-7eae96c0">Find the key <code style="color: var(--cl-error-bright); font-weight: bold;">URQL_TOKEN</code> and copy its value</li>
                         </ol>
-                        <p style="margin-top: 10px; font-style: italic;">
+                        <p data-cl-i18n-text="ui.the-token-is-a-long-string-20922b57" style="margin-top: 10px; font-style: italic;">
                             The token is a long string that authenticates you with ChubAI's API.
                         </p>
                     </div>
                 </details>
 
                 <div class="browse-login-actions">
-                    <button id="chubSaveKeyBtn" class="action-btn primary">
+                    <button data-cl-i18n-text="ui.save-token" id="chubSaveKeyBtn" class="action-btn primary">
                         <i class="fa-solid fa-save"></i> Save Token
                     </button>
-                    <button id="chubClearKeyBtn" class="action-btn secondary" style="display:none;">
+                    <button data-cl-i18n-text="ui.clear-token" id="chubClearKeyBtn" class="action-btn secondary" style="display:none;">
                         <i class="fa-solid fa-trash"></i> Clear Token
                     </button>
-                    <a href="https://chub.ai" target="_blank" class="action-btn secondary">
+                    <a data-cl-i18n-text="ui.chubai-website-5def1078" href="https://chub.ai" target="_blank" class="action-btn secondary">
                         <i class="fa-solid fa-external-link"></i> ChubAI Website
                     </a>
                 </div>
@@ -675,21 +664,21 @@ class ChubBrowseView extends BrowseView {
                 <div class="browse-char-header-info">
                     <img id="chubCharAvatar" src="" alt="" class="browse-char-avatar">
                     <div>
-                        <h2 id="chubCharName">Character Name</h2>
-                        <p class="browse-char-meta">
-                            by <a id="chubCharCreator" class="browse-meta-identity" href="#" title="Click to see all characters by this author">Creator</a>
-                            <a id="chubCreatorExternal" href="#" target="_blank" class="creator-external-link" title="Open author's ChubAI profile"><i class="fa-solid fa-external-link"></i></a> •
-                            <span id="chubCharRating" title="Rating"><i class="fa-solid fa-star"></i> 0</span> •
-                            <span id="chubCharDownloads" title="Downloads"><i class="fa-solid fa-download"></i> 0</span> •
-                            <span id="chubCharFavoriteBtn" class="chub-favorite-btn-inline browse-fav-toggle" title="Add to favorites on ChubAI"><i class="fa-regular fa-heart"></i> <span id="chubCharFavoriteCount">0</span></span>
+                        <h2 data-cl-i18n-text="ui.character-name" id="chubCharName">Character Name</h2>
+                        <p data-cl-i18n-text="ui.by-0d5228c8" class="browse-char-meta">
+                            by <a data-cl-i18n-title="ui.click-to-see-all-characters-by-this" data-cl-i18n-text="ui.creator" id="chubCharCreator" class="browse-meta-identity" href="#" title="Click to see all characters by this author">Creator</a>
+                            <a data-cl-i18n-title="ui.open-author-s-chubai-profile" id="chubCreatorExternal" href="#" target="_blank" class="creator-external-link" title="Open author's ChubAI profile"><i class="fa-solid fa-external-link"></i></a> •
+                            <span data-cl-i18n-title="ui.rating-b9330771" id="chubCharRating" title="Rating"><i class="fa-solid fa-star"></i> 0</span> •
+                            <span data-cl-i18n-title="ui.downloads" id="chubCharDownloads" title="Downloads"><i class="fa-solid fa-download"></i> 0</span> •
+                            <span data-cl-i18n-title="ui.add-to-favorites-on-chubai" id="chubCharFavoriteBtn" class="chub-favorite-btn-inline browse-fav-toggle" title="Add to favorites on ChubAI"><i class="fa-regular fa-heart"></i> <span id="chubCharFavoriteCount">0</span></span>
                         </p>
                     </div>
                 </div>
                 <div class="modal-controls">
-                    <a id="chubOpenInBrowserBtn" href="#" target="_blank" class="action-btn secondary" title="Open on ChubAI">
+                    <a data-cl-i18n-title="ui.open-on-chubai" data-cl-i18n-text="ui.open" id="chubOpenInBrowserBtn" href="#" target="_blank" class="action-btn secondary" title="Open on ChubAI">
                         <i class="fa-solid fa-external-link"></i> Open
                     </a>
-                    <button id="chubDownloadBtn" class="action-btn primary" title="Download to SillyTavern">
+                    <button data-cl-i18n-title="ui.download-to-sillytavern" data-cl-i18n-text="ui.import" id="chubDownloadBtn" class="action-btn primary" title="Download to SillyTavern">
                         <i class="fa-solid fa-download"></i> Import
                     </button>
                     <button class="close-btn" id="chubCharClose">&times;</button>
@@ -703,23 +692,23 @@ class ChubBrowseView extends BrowseView {
 
                 <div class="browse-char-meta-grid">
                     <div class="browse-char-stats">
-                        <div class="browse-stat">
+                        <div data-cl-i18n-text="ui.tokens-77a66397" class="browse-stat">
                             <i class="fa-solid fa-message"></i>
                             <span id="chubCharTokens">0</span> tokens
                         </div>
                         <div class="browse-stat">
                             <i class="fa-solid fa-calendar"></i>
-                            <span id="chubCharDate">Unknown</span>
+                            <span data-cl-i18n-text="ui.unknown" id="chubCharDate">Unknown</span>
                         </div>
-                        <div class="browse-stat" id="chubCharGreetingsStat" style="display: none;">
+                        <div data-cl-i18n-text="ui.greetings-a3661db7" class="browse-stat" id="chubCharGreetingsStat" style="display: none;">
                             <i class="fa-solid fa-comment-dots"></i>
                             <span id="chubCharGreetingsCount">0</span> greetings
                         </div>
-                        <div class="browse-stat" id="chubCharLorebookStat" style="display: none;">
+                        <div data-cl-i18n-text="ui.lorebook" class="browse-stat" id="chubCharLorebookStat" style="display: none;">
                             <i class="fa-solid fa-book"></i>
                             Lorebook
                         </div>
-                        <div class="browse-stat" id="chubCharGalleryStat" style="display: none;">
+                        <div data-cl-i18n-text="ui.gallery-2" class="browse-stat" id="chubCharGalleryStat" style="display: none;">
                             <i class="fa-solid fa-images"></i>
                             <span id="chubCharGalleryCount">0</span> gallery
                         </div>
@@ -729,7 +718,7 @@ class ChubBrowseView extends BrowseView {
 
                 <!-- Creator's Notes -->
                 <div class="browse-char-section" id="chubCharCreatorNotesSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="chubCharCreatorNotes" data-label="Creator's Notes" data-icon="fa-solid fa-feather-pointed" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="ui.creator-s-notes" class="browse-section-title" data-section="chubCharCreatorNotes" data-label="Creator's Notes" data-icon="fa-solid fa-feather-pointed" title="Click to expand">
                         <i class="fa-solid fa-feather-pointed"></i> Creator's Notes
                     </h3>
                     <div id="chubCharCreatorNotes" class="scrolling-text"></div>
@@ -737,12 +726,12 @@ class ChubBrowseView extends BrowseView {
 
                 <!-- Definition loading indicator -->
                 <div id="chubCharDefinitionLoading" class="browse-char-section" style="display: none;">
-                    <div style="color: var(--text-secondary, #888); padding: 8px 0;"><i class="fa-solid fa-spinner fa-spin"></i> Loading character definition...</div>
+                    <div data-cl-i18n-text="ui.loading-character-definition" style="color: var(--text-secondary, #888); padding: 8px 0;"><i class="fa-solid fa-spinner fa-spin"></i> Loading character definition...</div>
                 </div>
 
                 <!-- Description -->
                 <div class="browse-char-section" id="chubCharDescriptionSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="chubCharDescription" data-label="Description" data-icon="fa-solid fa-scroll" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="smart.field.description" class="browse-section-title" data-section="chubCharDescription" data-label="Description" data-icon="fa-solid fa-scroll" title="Click to expand">
                         <i class="fa-solid fa-scroll"></i> Description
                     </h3>
                     <div id="chubCharDescription" class="scrolling-text"></div>
@@ -750,7 +739,7 @@ class ChubBrowseView extends BrowseView {
 
                 <!-- Personality -->
                 <div class="browse-char-section" id="chubCharPersonalitySection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="chubCharPersonality" data-label="Personality" data-icon="fa-solid fa-brain" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="smart.field.personality" class="browse-section-title" data-section="chubCharPersonality" data-label="Personality" data-icon="fa-solid fa-brain" title="Click to expand">
                         <i class="fa-solid fa-brain"></i> Personality
                     </h3>
                     <div id="chubCharPersonality" class="scrolling-text"></div>
@@ -758,7 +747,7 @@ class ChubBrowseView extends BrowseView {
 
                 <!-- Scenario -->
                 <div class="browse-char-section" id="chubCharScenarioSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="chubCharScenario" data-label="Scenario" data-icon="fa-solid fa-theater-masks" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="smart.field.scenario" class="browse-section-title" data-section="chubCharScenario" data-label="Scenario" data-icon="fa-solid fa-theater-masks" title="Click to expand">
                         <i class="fa-solid fa-theater-masks"></i> Scenario
                     </h3>
                     <div id="chubCharScenario" class="scrolling-text"></div>
@@ -766,16 +755,16 @@ class ChubBrowseView extends BrowseView {
 
                 <!-- Example Dialogs -->
                 <div class="browse-char-section browse-section-collapsed" id="chubCharExamplesSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="chubCharExamples" data-label="Example Dialogs" data-icon="fa-solid fa-comments" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="ui.example-dialogs" class="browse-section-title" data-section="chubCharExamples" data-label="Example Dialogs" data-icon="fa-solid fa-comments" title="Click to expand">
                         <i class="fa-solid fa-comments"></i> Example Dialogs
-                        <span class="browse-section-inline-toggle" title="Toggle inline"><i class="fa-solid fa-chevron-down"></i></span>
+                        <span data-cl-i18n-title="ui.toggle-inline" class="browse-section-inline-toggle" title="Toggle inline"><i class="fa-solid fa-chevron-down"></i></span>
                     </h3>
                     <div id="chubCharExamples" class="scrolling-text"></div>
                 </div>
 
                 <!-- First Message -->
                 <div class="browse-char-section" id="chubCharFirstMsgSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="chubCharFirstMsg" data-label="First Message" data-icon="fa-solid fa-message" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="ui.first-message" class="browse-section-title" data-section="chubCharFirstMsg" data-label="First Message" data-icon="fa-solid fa-message" title="Click to expand">
                         <i class="fa-solid fa-message"></i> First Message
                     </h3>
                     <div id="chubCharFirstMsg" class="scrolling-text first-message-preview"></div>
@@ -783,7 +772,7 @@ class ChubBrowseView extends BrowseView {
 
                 <!-- Alternate Greetings -->
                 <div class="browse-char-section" id="chubCharAltGreetingsSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="browseAltGreetings" data-label="Alternate Greetings" data-icon="fa-solid fa-comments" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="ui.alternate-greetings" class="browse-section-title" data-section="browseAltGreetings" data-label="Alternate Greetings" data-icon="fa-solid fa-comments" title="Click to expand">
                         <i class="fa-solid fa-comments"></i> Alternate Greetings <span class="browse-section-count" id="chubCharAltGreetingsCount"></span>
                     </h3>
                     <div id="chubCharAltGreetings" class="browse-alt-greetings-list"></div>
@@ -791,7 +780,7 @@ class ChubBrowseView extends BrowseView {
 
                 <!-- Gallery -->
                 <div class="browse-char-section" id="chubCharGallerySection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="chubCharGalleryGrid" data-label="Gallery" data-icon="fa-solid fa-images" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="ui.gallery" class="browse-section-title" data-section="chubCharGalleryGrid" data-label="Gallery" data-icon="fa-solid fa-images" title="Click to expand">
                         <i class="fa-solid fa-images"></i> Gallery <span class="browse-section-count" id="chubCharGalleryLabel"></span>
                     </h3>
                     <div id="chubCharGalleryGrid" class="browse-gallery-grid"></div>
@@ -805,6 +794,13 @@ class ChubBrowseView extends BrowseView {
 
     init() {
         super.init();
+        chubDiscoveryPreset = this.savedSort('chubDiscoveryPreset', chubDiscoveryPreset);
+        chubTimelineSort = this.savedSort('chubTimelineSortHeader', chubTimelineSort);
+        const direction = document.getElementById('chubSortDirection');
+        if (direction) {
+            direction.value = this.savedSort(direction.id, chubSortAscending ? 'asc' : 'desc');
+            chubSortAscending = direction.value === 'asc';
+        }
         initChubView();
         this._registerDropdownDismiss([
             { dropdownId: 'chubFiltersDropdown', buttonId: 'chubFiltersBtn' },
@@ -978,7 +974,7 @@ function initChubView() {
             
             // Timeline requires token
             if (newMode === 'timeline' && !chubToken) {
-                showToast('URQL token required for Timeline. Click the key icon to add your ChubAI token.', 'warning');
+                showToast(clLocaleText("ui.urql-token-required-for-timeline-click-ae74056f"), 'warning');
                 openChubTokenModal();
                 return;
             }
@@ -1006,7 +1002,7 @@ function initChubView() {
         const originalLoadMoreHtml = loadMoreBtn ? loadMoreBtn.innerHTML : '';
         if (loadMoreBtn) {
             loadMoreBtn.disabled = true;
-            loadMoreBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Loading...';
+            loadMoreBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.loading", []) + "");
         }
 
         const prevCount = document.querySelectorAll('#chubTimelineGrid .browse-card').length;
@@ -1035,7 +1031,7 @@ function initChubView() {
             chubTimelineLoadInFlight = false;
             if (loadMoreBtn) {
                 loadMoreBtn.disabled = false;
-                loadMoreBtn.innerHTML = originalLoadMoreHtml || '<i class="fa-solid fa-plus"></i> Load More';
+                loadMoreBtn.innerHTML = originalLoadMoreHtml || ("<i class=\"fa-solid fa-plus\"></i>" + " " + clLocaleMarkup("ui.load-more", []) + "");
             }
         }
     });
@@ -1118,7 +1114,7 @@ function initChubView() {
             // Special handling for favorites - requires token
             if (id === 'chubFilterFavorites' && e.target.checked && !chubToken) {
                 e.target.checked = false;
-                showToast('URQL token required for favorites. Click the key icon to add your ChubAI token.', 'warning');
+                showToast(clLocaleText("ui.urql-token-required-for-favorites-click-e145417c"), 'warning');
                 show('chubLoginModal');
                 return;
             }
@@ -1323,7 +1319,7 @@ function saveChubToken() {
     // DevTools header copies arrive as "Bearer <token>"; strip the scheme
     const token = tokenInput.value.trim().replace(/^bearer\s+/i, '');
     if (!token) {
-        alert('Please enter your URQL token');
+        alert(clLocaleText("ui.please-enter-your-urql-token-bc5bba54"));
         return;
     }
     
@@ -1340,7 +1336,7 @@ function saveChubToken() {
     const modal = document.getElementById('chubLoginModal');
     if (modal) modal.classList.add('hidden');
     
-    showToast('Token saved! Your token is now stored persistently.', 'success');
+    showToast(clLocaleText("ui.token-saved-your-token-is-now-f114cd48"), 'success');
     
     // Refresh if we have filters that need the token
     if (chubFilterFavorites) {
@@ -1387,7 +1383,7 @@ function clearChubToken() {
         switchChubViewMode('browse');
     }
 
-    showToast('Token cleared', 'info');
+    showToast(clLocaleText("ui.token-cleared-344ae1e5"), 'info');
 }
 
 export function openChubTokenModal() {
@@ -1559,9 +1555,9 @@ function updateChubFiltersButtonState() {
     btn.classList.toggle('has-filters', count > 0);
 
     if (count > 0) {
-        btn.innerHTML = `<i class="fa-solid fa-sliders"></i> Features (${count})`;
+        btn.innerHTML = `<i class="fa-solid fa-sliders"></i> ${clLocaleMarkup("ui.features-a644e97c", [(count)])}`;
     } else {
-        btn.innerHTML = `<i class="fa-solid fa-sliders"></i> Features`;
+        btn.innerHTML = `<i class="fa-solid fa-sliders"></i> ${clLocaleMarkup("ui.features", [])}`;
     }
 }
 
@@ -1574,7 +1570,7 @@ function updateChubFeatureFilterAvailability() {
         const row = input.closest('label.filter-checkbox');
         if (!row) continue;
         row.classList.toggle('browse-option-disabled', inTimeline);
-        if (inTimeline) row.title = 'Not available in the Following tab';
+        if (inTimeline) row.title = clLocaleText("ui.not-available-in-the-following-tab-bd0cf9f3");
         else row.removeAttribute('title');
     }
     updateChubFiltersButtonState();
@@ -1586,12 +1582,12 @@ function updateNsfwToggleState() {
     
     if (chubNsfwEnabled) {
         btn.classList.add('active');
-        btn.innerHTML = '<i class="fa-solid fa-fire"></i> <span>NSFW On</span>';
-        btn.title = 'NSFW content enabled - click to show SFW only';
+        btn.innerHTML = '<i class="fa-solid fa-fire"></i> <span data-cl-i18n-text="ui.nsfw-on">NSFW On</span>';
+        btn.title = clLocaleText("ui.nsfw-content-enabled-click-to-show-db9465a4");
     } else {
         btn.classList.remove('active');
-        btn.innerHTML = '<i class="fa-solid fa-shield-halved"></i> <span>SFW Only</span>';
-        btn.title = 'Showing SFW only - click to include NSFW';
+        btn.innerHTML = '<i class="fa-solid fa-shield-halved"></i> <span data-cl-i18n-text="ui.sfw-only">SFW Only</span>';
+        btn.title = clLocaleText("ui.showing-sfw-only-click-to-include-b641aa98");
     }
 }
 
@@ -1738,7 +1734,7 @@ function renderChubTagsDropdownList(filter = '') {
     if (!container) return;
     
     if (chubTagsLoading) {
-        container.innerHTML = '<div class="browse-tags-loading"><i class="fa-solid fa-spinner fa-spin"></i> Loading tags...</div>';
+        container.innerHTML = '<div data-cl-i18n-text="ui.loading-tags" class="browse-tags-loading"><i class="fa-solid fa-spinner fa-spin"></i> Loading tags...</div>';
         return;
     }
     
@@ -1747,7 +1743,7 @@ function renderChubTagsDropdownList(filter = '') {
         if (!chubTagsLoaded) {
             fetchChubPopularTags().then(() => renderChubTagsDropdownList(filter));
         } else {
-            container.innerHTML = '<div class="browse-tags-empty">No tags available</div>';
+            container.innerHTML = '<div data-cl-i18n-text="ui.no-tags-available" class="browse-tags-empty">No tags available</div>';
         }
         return;
     }
@@ -1762,7 +1758,7 @@ function renderChubTagsDropdownList(filter = '') {
     const showCustomAdd = filter && filterLower.length >= 2 && !hasExactMatch;
     
     if (filteredTags.length === 0 && !showCustomAdd) {
-        container.innerHTML = '<div class="browse-tags-empty">No matching tags</div>';
+        container.innerHTML = '<div data-cl-i18n-text="ui.no-matching-tags" class="browse-tags-empty">No matching tags</div>';
         return;
     }
     
@@ -1781,7 +1777,7 @@ function renderChubTagsDropdownList(filter = '') {
     const customAddHtml = showCustomAdd ? `
         <div class="browse-tag-filter-item browse-tag-custom-add" data-custom-tag="${escapeHtml(filterLower)}">
             <button class="browse-tag-state-btn state-include"><i class="fa-solid fa-plus"></i></button>
-            <span class="tag-label">Add <strong>${escapeHtml(filterLower)}</strong> as filter</span>
+            <span data-cl-i18n-text="ui.add ui.as-filter-113f74d7" class="tag-label">Add <strong>${escapeHtml(filterLower)}</strong> as filter</span>
         </div>
     ` : '';
 
@@ -1854,15 +1850,15 @@ function updateChubTagStateButton(btn, state) {
     if (state === 'include') {
         btn.classList.add('state-include');
         btn.innerHTML = '<i class="fa-solid fa-check"></i>';
-        btn.title = 'Included - click to exclude';
+        btn.title = clLocaleText("ui.included-click-to-exclude-7f1c0417");
     } else if (state === 'exclude') {
         btn.classList.add('state-exclude');
         btn.innerHTML = '<i class="fa-solid fa-minus"></i>';
-        btn.title = 'Excluded - click to clear';
+        btn.title = clLocaleText("ui.excluded-click-to-clear-9af2a15c");
     } else {
         btn.classList.add('state-neutral');
         btn.innerHTML = '';
-        btn.title = 'Neutral - click to include';
+        btn.title = clLocaleText("ui.neutral-click-to-include-4a481dc2");
     }
 }
 
@@ -2164,7 +2160,7 @@ async function loadChubTimeline(forceRefresh = false, _isAutoPage = false, _appe
             renderBrowseError(grid, {
                 provider: 'chub',
                 error: e,
-                title: 'Failed to Load Timeline',
+                title: clLocaleText("ui.failed-to-load-timeline-fb8be023"),
                 view: 'timeline',
                 flags: { token: !!chubToken },
                 retry: () => loadChubTimeline(true),
@@ -2264,9 +2260,9 @@ function renderTimelineEmpty(reason) {
         grid.innerHTML = `
             <div class="chub-timeline-empty">
                 <i class="fa-solid fa-key"></i>
-                <h3>Token Required</h3>
-                <p>Add your ChubAI URQL token to see new characters from authors you follow.</p>
-                <button class="action-btn primary browse-add-token-btn">
+                <h3 data-cl-i18n-text="ui.token-required">Token Required</h3>
+                <p data-cl-i18n-text="ui.add-your-chubai-urql-token-to-cd24d3ef">Add your ChubAI URQL token to see new characters from authors you follow.</p>
+                <button data-cl-i18n-text="ui.add-token" class="action-btn primary browse-add-token-btn">
                     <i class="fa-solid fa-key"></i> Add Token
                 </button>
             </div>
@@ -2275,9 +2271,9 @@ function renderTimelineEmpty(reason) {
         grid.innerHTML = `
             <div class="chub-timeline-empty">
                 <i class="fa-solid fa-user-plus"></i>
-                <h3>No Followed Authors</h3>
-                <p>Follow some character creators on ChubAI to see their new characters here!</p>
-                <a href="https://chub.ai" target="_blank" class="action-btn primary">
+                <h3 data-cl-i18n-text="ui.no-followed-authors">No Followed Authors</h3>
+                <p data-cl-i18n-text="ui.follow-some-character-creators-on-chubai-4d390ffa">Follow some character creators on ChubAI to see their new characters here!</p>
+                <a data-cl-i18n-text="ui.find-authors-on-chubai-f91d7ed3" href="https://chub.ai" target="_blank" class="action-btn primary">
                     <i class="fa-solid fa-external-link"></i> Find Authors on ChubAI
                 </a>
             </div>
@@ -2286,9 +2282,9 @@ function renderTimelineEmpty(reason) {
         grid.innerHTML = `
             <div class="chub-timeline-empty">
                 <i class="fa-solid fa-inbox"></i>
-                <h3>No New Characters</h3>
-                <p>Authors you follow haven't posted new characters recently.</p>
-                <a href="https://chub.ai" target="_blank" class="action-btn primary">
+                <h3 data-cl-i18n-text="ui.no-new-characters">No New Characters</h3>
+                <p data-cl-i18n-text="ui.authors-you-follow-haven-t-posted-39656d0a">Authors you follow haven't posted new characters recently.</p>
+                <a data-cl-i18n-text="ui.browse-chubai-f78d6a8b" href="https://chub.ai" target="_blank" class="action-btn primary">
                     <i class="fa-solid fa-external-link"></i> Browse ChubAI
                 </a>
             </div>
@@ -2440,8 +2436,8 @@ function renderChubTimeline(appendOnly = false) {
         grid.innerHTML = `
             <div class="chub-timeline-empty">
                 <i class="fa-solid fa-filter"></i>
-                <h3>No Matching Characters</h3>
-                <p>No characters match your current filters. Try adjusting the filters.</p>
+                <h3 data-cl-i18n-text="ui.no-matching-characters">No Matching Characters</h3>
+                <p data-cl-i18n-text="ui.no-characters-match-your-current-filters-0bb98f7d">No characters match your current filters. Try adjusting the filters.</p>
             </div>
         `;
         return;
@@ -2449,18 +2445,20 @@ function renderChubTimeline(appendOnly = false) {
 
     buildChubLookup(chubTimelineLookup, sortedCharacters);
 
-    // Append-only: only add new cards without destroying existing DOM
+    // A later page can contain cards that belong before the ones already shown.
     if (appendOnly && grid.children.length > 0) {
-        const existingPaths = new Set();
-        for (const card of grid.querySelectorAll('.browse-card[data-full-path]')) {
-            existingPaths.add(card.dataset.fullPath);
+        const rendered = [...grid.querySelectorAll('.browse-card[data-full-path]')];
+        const samePrefix = rendered.length > 0 && rendered.length <= sortedCharacters.length
+            && rendered.every((card, index) => card.dataset.fullPath === getChubFullPath(sortedCharacters[index]));
+        if (samePrefix) {
+            chubTimelineRenderToken++;
+            const remaining = sortedCharacters.slice(rendered.length);
+            if (remaining.length) {
+                grid.insertAdjacentHTML('beforeend', remaining.map(char => createChubCard(char, true)).join(''));
+                chubBrowseView.observeImages(grid);
+            }
+            return;
         }
-        const newChars = sortedCharacters.filter(c => !existingPaths.has(getChubFullPath(c)));
-        if (newChars.length > 0) {
-            grid.insertAdjacentHTML('beforeend', newChars.map(char => createChubCard(char, true)).join(''));
-            chubBrowseView.observeImages(grid);
-        }
-        return;
     }
 
     chubBrowseView.disconnectImageObserver();
@@ -2504,7 +2502,7 @@ function performChubCreatorSearch() {
     const creatorName = creatorInput?.value.trim();
     
     if (!creatorName) {
-        showToast('Please enter a creator name', 'warning');
+        showToast(clLocaleText("ui.please-enter-a-creator-name-a356b2af"), 'warning');
         return;
     }
     
@@ -2522,10 +2520,9 @@ function filterByAuthor(authorName) {
     chubCharacters = [];
     chubCurrentPage = 1;
 
-    // Reset author sort to newest (most useful default when viewing an author)
-    chubAuthorSort = 'id';
+    chubAuthorSort = view.savedSort('chubAuthorSortSelect', 'id');
     const sortSelect = document.getElementById('chubAuthorSortSelect');
-    if (sortSelect) sortSelect.value = 'id';
+    if (sortSelect) sortSelect.value = chubAuthorSort;
 
     // Switch to browse mode (will trigger loadChubCharacters with author filter)
     if (chubViewMode !== 'browse') {
@@ -2670,20 +2667,20 @@ async function updateFollowAuthorButton(authorName) {
     // Update button state
     followBtn.disabled = false;
     if (chubIsFollowingCurrentAuthor) {
-        followBtn.innerHTML = '<i class="fa-solid fa-heart"></i> <span>Following</span>';
+        followBtn.innerHTML = '<i class="fa-solid fa-heart"></i> <span data-cl-i18n-text="ui.following">Following</span>';
         followBtn.classList.add('following');
-        followBtn.title = `Unfollow ${authorName} on ChubAI`;
+        followBtn.title = clLocaleText("ui.unfollow-on-chubai-9bef10ef", { p0: (authorName) });
     } else {
-        followBtn.innerHTML = '<i class="fa-solid fa-heart"></i> <span>Follow</span>';
+        followBtn.innerHTML = '<i class="fa-solid fa-heart"></i> <span data-cl-i18n-text="ui.follow">Follow</span>';
         followBtn.classList.remove('following');
-        followBtn.title = `Follow ${authorName} on ChubAI`;
+        followBtn.title = clLocaleText("ui.follow-on-chubai-c85e7939", { p0: (authorName) });
     }
 }
 
 // Follow/unfollow the currently viewed author
 async function toggleFollowAuthor() {
     if (!chubAuthorFilter || !chubToken) {
-        showToast('Login required to follow authors', 'warning');
+        showToast(clLocaleText("ui.login-required-to-follow-authors-44503801"), 'warning');
         return;
     }
     
@@ -2728,15 +2725,15 @@ async function toggleFollowAuthor() {
         }
         
         if (chubIsFollowingCurrentAuthor) {
-            showToast(`Now following ${chubAuthorFilter}!`, 'success');
+            showToast(clLocaleText("ui.now-following-4485e2c3", { p0: (chubAuthorFilter) }), 'success');
             if (followBtn) {
-                followBtn.innerHTML = '<i class="fa-solid fa-heart"></i> <span>Following</span>';
+                followBtn.innerHTML = '<i class="fa-solid fa-heart"></i> <span data-cl-i18n-text="ui.following">Following</span>';
                 followBtn.classList.add('following');
             }
         } else {
-            showToast(`Unfollowed ${chubAuthorFilter}`, 'info');
+            showToast(clLocaleText("ui.unfollowed-c5acf82c", { p0: (chubAuthorFilter) }), 'info');
             if (followBtn) {
-                followBtn.innerHTML = '<i class="fa-solid fa-heart"></i> <span>Follow</span>';
+                followBtn.innerHTML = '<i class="fa-solid fa-heart"></i> <span data-cl-i18n-text="ui.follow">Follow</span>';
                 followBtn.classList.remove('following');
             }
         }
@@ -2745,15 +2742,15 @@ async function toggleFollowAuthor() {
         
     } catch (e) {
         console.error('[ChubFollow] Error:', e);
-        showToast(`Failed: ${e.message}`, 'error');
+        showToast(clLocaleText("ui.failed-c0554638", { p0: (e.message) }), 'error');
         
         if (followBtn) {
             followBtn.disabled = false;
             // Restore previous state
             if (chubIsFollowingCurrentAuthor) {
-                followBtn.innerHTML = '<i class="fa-solid fa-heart"></i> <span>Following</span>';
+                followBtn.innerHTML = '<i class="fa-solid fa-heart"></i> <span data-cl-i18n-text="ui.following">Following</span>';
             } else {
-                followBtn.innerHTML = '<i class="fa-solid fa-heart"></i> <span>Follow</span>';
+                followBtn.innerHTML = '<i class="fa-solid fa-heart"></i> <span data-cl-i18n-text="ui.follow">Follow</span>';
             }
         }
     }
@@ -2789,6 +2786,11 @@ function performChubSearch() {
     loadChubCharacters();
 }
 
+function chubPresetDayLimit(preset) {
+    // Keep an explicit rating window during search. The default popularity preset searches all dates.
+    return !chubCurrentSearch || preset.sort === 'rating' ? preset.days : 0;
+}
+
 // Chub assigns AI scores roughly two weeks after upload and min_ai_rating excludes unscored cards,
 // so any all-fresh result set returns 0 rows: trending, newcomer, and windows up to 14 days
 // (boundary verified live: max_days_ago=14 breaks, 15 works). Author views filter correctly but
@@ -2797,9 +2799,9 @@ function chubAiRatingSupported() {
     if (chubAuthorFilter) return true;
     const preset = CHUB_DISCOVERY_PRESETS[chubDiscoveryPreset] || CHUB_DISCOVERY_PRESETS['popular_week'];
     if (preset.sort === 'trending' || preset.sort === 'trending_downloads') return false;
-    // Search mode drops special_mode and max_days_ago from the query, so those only block general browsing
-    if (chubCurrentSearch) return true;
-    return !preset.special_mode && !(preset.days > 0 && preset.days <= 14);
+    const dayLimit = chubPresetDayLimit(preset);
+    const newcomerMode = !chubCurrentSearch && preset.special_mode;
+    return !newcomerMode && !(dayLimit > 0 && dayLimit <= 14);
 }
 
 function updateChubAiRatingFieldState() {
@@ -2833,7 +2835,7 @@ async function loadChubCharacters(forceRefresh = false) {
 
     if (loadMoreBtn) {
         loadMoreBtn.disabled = true;
-        loadMoreBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Loading...';
+        loadMoreBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.loading", []) + "");
     }
     
     try {
@@ -2860,26 +2862,11 @@ async function loadChubCharacters(forceRefresh = false) {
             params.set('sort', chubAuthorSort);
             // Don't apply time period filter when viewing an author's profile
             // We want to see all their characters, not just recent ones
-        } else if (chubCurrentSearch) {
-            // When searching, drop time period and special_mode so older
-            // characters aren't excluded. Keep the preset sort unless it's
-            // 'default' (which triggers server-side relevance).
-            if (preset.sort !== 'default') {
-                params.set('sort', preset.sort);
-            }
         } else {
-            // Use preset sort for general browsing
-            if (preset.sort !== 'default') {
-                params.set('sort', preset.sort);
-            }
-            // Add special_mode filter if preset has one (e.g., newcomer for recent hits)
-            if (preset.special_mode) {
-                params.set('special_mode', preset.special_mode);
-            }
-            // Add time period filter from preset (max_days_ago) only for general browsing
-            if (preset.days > 0) {
-                params.set('max_days_ago', preset.days.toString());
-            }
+            if (preset.sort !== 'default') params.set('sort', preset.sort);
+            const dayLimit = chubPresetDayLimit(preset);
+            if (dayLimit > 0) params.set('max_days_ago', String(dayLimit));
+            if (!chubCurrentSearch && preset.special_mode) params.set('special_mode', preset.special_mode);
         }
         
         // Add additional filters
@@ -2937,7 +2924,7 @@ async function loadChubCharacters(forceRefresh = false) {
                 params.set('min_ai_rating', chubMinAiRating.toString());
             } else if (!chubAiRatingSortWarned) {
                 chubAiRatingSortWarned = true;
-                showToast('Min AI Score is ignored for the Trending, Hot This Week, Top Rated (Week), and Recent Hits sorts (ChubAI limitation)', 'info');
+                showToast(clLocaleText("ui.min-ai-score-is-ignored-for-723cffda"), 'info');
             }
         }
 
@@ -3049,19 +3036,19 @@ async function loadChubCharacters(forceRefresh = false) {
             renderBrowseError(grid, {
                 provider: 'chub',
                 error: e,
-                title: 'Failed to load ChubAI',
+                title: clLocaleText("ui.failed-to-load-chubai-59cd3120"),
                 flags: { token: !!chubToken, nsfw: chubNsfwEnabled },
                 retry: () => loadChubCharacters(true),
             });
         } else {
-            showToast('Failed to load more: ' + e.message, 'error');
+            showToast((clLocaleText("ui.failed-to-load-more-cceef44a") + " ") + e.message, 'error');
         }
     } finally {
         if (thisToken === chubLoadToken) {
             chubIsLoading = false;
             if (loadMoreBtn) {
                 loadMoreBtn.disabled = false;
-                loadMoreBtn.innerHTML = '<i class="fa-solid fa-plus"></i> Load More';
+                loadMoreBtn.innerHTML = ("<i class=\"fa-solid fa-plus\"></i>" + " " + clLocaleMarkup("ui.load-more", []) + "");
             }
         }
     }
@@ -3223,13 +3210,13 @@ async function loadChubFavorites(forceRefresh = false, loadToken = 0) {
             renderBrowseError(grid, {
                 provider: 'chub',
                 error: e,
-                title: 'Failed to load favorites',
+                title: clLocaleText("ui.failed-to-load-favorites-5355324e"),
                 view: 'favorites',
                 flags: { token: !!chubToken },
                 retry: () => loadChubCharacters(true),
             });
         } else {
-            showToast('Failed to load more: ' + e.message, 'error');
+            showToast((clLocaleText("ui.failed-to-load-more-cceef44a") + " ") + e.message, 'error');
         }
     } finally {
         if (!loadToken || loadToken === chubLoadToken) {
@@ -3260,7 +3247,7 @@ function renderChubGrid(appendOnly = false) {
         grid.innerHTML = `
             <div class="browse-empty">
                 <i class="fa-solid fa-search"></i>
-                <h3>No Characters Found</h3>
+                <h3 data-cl-i18n-text="ui.no-characters-found">No Characters Found</h3>
                 <p>${message}</p>
             </div>
         `;
@@ -3339,21 +3326,21 @@ function createChubCard(char, isTimeline = false) {
     // Build feature badges
     const badges = [];
     if (inLibrary) {
-        badges.push('<span class="browse-feature-badge in-library" title="In Your Library"><i class="fa-solid fa-check"></i></span>');
+        badges.push('<span data-cl-i18n-title="ui.in-your-library" class="browse-feature-badge in-library" title="In Your Library"><i class="fa-solid fa-check"></i></span>');
     } else if (possibleMatch) {
         badges.push(`<span class="browse-feature-badge possible-library pl-${possibleTier.tier}" title="${possibleTier.tooltip}"><i class="fa-solid fa-check"></i></span>`);
     }
     if (char.hasGallery) {
-        badges.push('<span class="browse-feature-badge gallery" title="Has Gallery"><i class="fa-solid fa-images"></i></span>');
+        badges.push("<span data-cl-i18n-title=\"ui.has-gallery-bce98de0\" class=\"browse-feature-badge gallery\" title=\"Has Gallery\"><i class=\"fa-solid fa-images\"></i></span>");
     }
     if (char.has_lore || char.related_lorebooks?.length > 0) {
-        badges.push('<span class="browse-feature-badge" title="Has Lorebook"><i class="fa-solid fa-book"></i></span>');
+        badges.push('<span data-cl-i18n-title="ui.has-lorebook" class="browse-feature-badge" title="Has Lorebook"><i class="fa-solid fa-book"></i></span>');
     }
     if (char.alternate_greetings?.length > 0 || char.n_greetings > 1) {
-        badges.push('<span class="browse-feature-badge" title="Alt Greetings"><i class="fa-solid fa-comment-dots"></i></span>');
+        badges.push('<span data-cl-i18n-title="ui.alt-greetings" class="browse-feature-badge" title="Alt Greetings"><i class="fa-solid fa-comment-dots"></i></span>');
     }
     if (char.recommended || char.verified) {
-        badges.push('<span class="browse-feature-badge verified" title="Verified"><i class="fa-solid fa-check-circle"></i></span>');
+        badges.push("<span data-cl-i18n-title=\"ui.verified-a67ba5f7\" class=\"browse-feature-badge verified\" title=\"Verified\"><i class=\"fa-solid fa-check-circle\"></i></span>");
     }
     
     // Show date on cards - createdAt for all cards
@@ -3370,20 +3357,20 @@ function createChubCard(char, isTimeline = false) {
         <div class="${cardClass}" data-full-path="${escapeHtml(fullPath)}" ${taglineTooltip ? `title="${taglineTooltip}"` : ''}>
             <div class="browse-card-image">
                 <img data-src="${escapeHtml(avatarUrl)}" src="${IMG_PLACEHOLDER}" alt="${escapeHtml(name)}" decoding="async" fetchpriority="low" onerror="this.dataset.failed='1';this.src='/img/ai4.png'">
-                ${char.nsfw ? '<span class="browse-nsfw-badge">NSFW</span>' : ''}
+                ${char.nsfw ? '<span data-cl-i18n-text="ui.nsfw" class="browse-nsfw-badge">NSFW</span>' : ''}
                 ${badges.length > 0 ? `<div class="browse-feature-badges">${badges.join('')}</div>` : ''}
             </div>
             <div class="browse-card-body">
                 <div class="browse-card-name">${escapeHtml(name)}</div>
-                <span class="browse-card-creator-link" data-author="${escapeHtml(creatorName)}" title="Click to see all characters by ${escapeHtml(creatorName)}">${escapeHtml(creatorName)}</span>
+                <span class="browse-card-creator-link" data-author="${escapeHtml(creatorName)}" title="${clLocaleMarkup("ui.click-to-see-all-characters-by-adeb0408", [(escapeHtml(creatorName))])}">${escapeHtml(creatorName)}</span>
                 <div class="browse-card-tags">
                     ${tags.map(t => `<span class="browse-card-tag" title="${escapeHtml(t)}">${escapeHtml(t)}</span>`).join('')}
                 </div>
             </div>
             <div class="browse-card-footer">
-                <span class="browse-card-stat" title="${ratingCount} rating${ratingCount !== 1 ? 's' : ''}"><i class="fa-solid fa-star"></i> ${rating}</span>
-                <span class="browse-card-stat" title="Downloads"><i class="fa-solid fa-download"></i> ${downloads}</span>
-                <span class="browse-card-stat" title="Favorites"><i class="fa-solid fa-heart"></i> ${favorites}</span>
+                <span class="browse-card-stat" title="${clLocaleMarkup("ui.ratings-580e3b9a", [(ratingCount)])}"><i class="fa-solid fa-star"></i> ${rating}</span>
+                <span data-cl-i18n-title="ui.downloads" class="browse-card-stat" title="Downloads"><i class="fa-solid fa-download"></i> ${downloads}</span>
+                <span data-cl-i18n-title="ui.favorites" class="browse-card-stat" title="Favorites"><i class="fa-solid fa-heart"></i> ${favorites}</span>
                 ${dateInfo}
             </div>
         </div>
@@ -3466,12 +3453,29 @@ function closeChubCharPreview() {
     hideModal('chubCharModal');
 }
 
+function smartCard(char) {
+    const id = char.fullPath || char.full_path;
+    const detail = chubDetailCache.get(id);
+    const definition = detail?.definition;
+    const fields = publicCardFields({
+        ...definition,
+        first_mes:definition?.first_mes ?? definition?.first_message,
+        creator_notes:detail?.description,
+        tags:detail?.topics,
+    }, { name:char.name, creator:String(id ?? '').split('/')[0] });
+    return onlineCard('chub', id, fields, {
+        avatarUrl:char.avatar_url || (id && `${CHUB_AVATAR_BASE}${id}/avatar.webp`),
+        metadata:{ id:char.id ?? char.project_id },
+    });
+}
+
 async function openChubCharPreview(char) {
     // Abort any in-flight detail fetch from a previous preview
     abortChubDetailFetch();
     chubSelectedChar = char;
     
     const modal = document.getElementById('chubCharModal');
+    attachLocalComparison(modal, 'chubDownloadBtn', () => smartCard(char));
     CoreAPI.resetBrowseSectionCollapseState(modal);
     const avatarImg = document.getElementById('chubCharAvatar');
     const nameEl = document.getElementById('chubCharName');
@@ -3535,10 +3539,10 @@ async function openChubCharPreview(char) {
     avatarImg.src = avatarUrl;
     avatarImg.onerror = () => { avatarImg.src = '/img/ai4.png'; };
     BrowseView.adjustPortraitPosition(avatarImg);
-    nameEl.textContent = char.name || 'Unknown';
+    nameEl.textContent = char.name || clLocaleText("ui.unknown");
     creatorLink.textContent = creatorName;
     creatorLink.href = '#'; // In-app filter action
-    creatorLink.title = `Click to see all characters by ${creatorName}`;
+    creatorLink.title = clLocaleText("ui.click-to-see-all-characters-by-adeb0408", { p0: (creatorName) });
     creatorLink.onclick = (e) => {
         e.preventDefault();
         modal.classList.add('hidden');
@@ -3552,12 +3556,12 @@ async function openChubCharPreview(char) {
     openInBrowserBtn.href = `https://chub.ai/characters/${fullPath}`;
     const ratingCount = char.ratingCount || 0;
     ratingEl.innerHTML = `<i class="fa-solid fa-star"></i> ${char.rating ? char.rating.toFixed(1) : '0.0'}`;
-    ratingEl.title = `${ratingCount} rating${ratingCount !== 1 ? 's' : ''}`;
+    ratingEl.title = clLocaleText("ui.ratings-580e3b9a", { p0: (ratingCount) });
     // ChubAI's weird naming: starCount is actually downloads, n_favorites is the heart/favorite count
     const downloadCount = char.starCount || 0;
     const favoritesCount = char.n_favorites || char.nFavorites || 0;
     downloadsEl.innerHTML = `<i class="fa-solid fa-download"></i> ${formatNumber(downloadCount)}`;
-    downloadsEl.title = 'Downloads';
+    downloadsEl.title = clLocaleText("ui.downloads");
     
     // Tags
     const tags = char.topics || [];
@@ -3566,7 +3570,7 @@ async function openChubCharPreview(char) {
     
     // Stats
     tokensEl.textContent = formatNumber(char.nTokens || 0);
-    dateEl.textContent = char.createdAt ? new Date(char.createdAt).toLocaleDateString() : 'Unknown';
+    dateEl.textContent = char.createdAt ? new Date(char.createdAt).toLocaleDateString() : clLocaleText("ui.unknown");
     
     // Favorite button - n_favorites is the actual favorite count
     const favoriteBtn = document.getElementById('chubCharFavoriteBtn');
@@ -3634,15 +3638,15 @@ async function openChubCharPreview(char) {
     const downloadBtn = document.getElementById('chubDownloadBtn');
     if (downloadBtn) {
         if (inLibrary) {
-            downloadBtn.innerHTML = '<i class="fa-solid fa-check"></i> In Library';
+            downloadBtn.innerHTML = ("<i class=\"fa-solid fa-check\"></i>" + " " + clLocaleMarkup("ui.in-library-c6672811", []) + "");
             downloadBtn.classList.add('secondary');
             downloadBtn.classList.remove('primary', 'warning');
         } else if (possibleMatch) {
-            downloadBtn.innerHTML = '<i class="fa-solid fa-download"></i> Import (Possible Match)';
+            downloadBtn.innerHTML = ("<i class=\"fa-solid fa-download\"></i>" + " " + clLocaleMarkup("ui.import-possible-match-6c8c9a87", []) + "");
             downloadBtn.classList.add('warning');
             downloadBtn.classList.remove('primary', 'secondary');
         } else {
-            downloadBtn.innerHTML = '<i class="fa-solid fa-download"></i> Import';
+            downloadBtn.innerHTML = ("<i class=\"fa-solid fa-download\"></i>" + " " + clLocaleMarkup("ui.import", []) + "");
             downloadBtn.classList.add('primary');
             downloadBtn.classList.remove('secondary', 'warning');
         }
@@ -3766,7 +3770,7 @@ async function openChubCharPreview(char) {
         // Visible text stays plain "Lorebook", the kind lives in the hover tooltip.
         if (node.hasLinkedLorebook || node.hasWorldRef) {
             lorebookStat.style.display = 'flex';
-            lorebookStat.title = node.hasLinkedLorebook ? 'Linked lorebook' : 'Embedded lorebook';
+            lorebookStat.title = node.hasLinkedLorebook ? clLocaleText("ui.linked-lorebook-df1b3b51") : clLocaleText("duplicate.rule.lorebook");
         }
 
         // Alternate greetings list
@@ -3785,7 +3789,7 @@ async function openChubCharPreview(char) {
                 gallerySection.style.display = 'block';
                 if (galleryLabel) galleryLabel.textContent = `(${count})`;
                 galleryGrid.innerHTML = node.galleryImages.map(img =>
-                    `<div class="browse-gallery-cell"><img class="browse-gallery-thumb" src="${escapeHtml(img.url)}" alt="Gallery image" title="Gallery image" loading="lazy" onload="this.parentElement.classList.add('loaded')" onerror="this.parentElement.classList.add('load-failed')"></div>`
+                    `<div class="browse-gallery-cell"><img data-cl-i18n-alt="ui.gallery-image-ad79a321" data-cl-i18n-title="ui.gallery-image-ad79a321" class="browse-gallery-thumb" src="${escapeHtml(img.url)}" alt="Gallery image" title="Gallery image" loading="lazy" onload="this.parentElement.classList.add('loaded')" onerror="this.parentElement.classList.add('load-failed')"></div>`
                 ).join('');
             }
         } else if (node.hasGallery && gallerySection && galleryGrid) {
@@ -3794,8 +3798,8 @@ async function openChubCharPreview(char) {
             gallerySection.style.display = 'block';
             if (galleryLabel) galleryLabel.textContent = '';
             galleryGrid.innerHTML = node.galleryAuthRequired
-                ? '<div class="browse-gallery-auth"><i class="fa-solid fa-lock"></i> Gallery requires login to view</div>'
-                : '<div class="browse-gallery-auth"><i class="fa-solid fa-images"></i> Gallery could not be loaded</div>';
+                ? "<div data-cl-i18n-text=\"ui.gallery-requires-login-to-view-ff60fa19\" class=\"browse-gallery-auth\"><i class=\"fa-solid fa-lock\"></i> Gallery requires login to view</div>"
+                : "<div data-cl-i18n-text=\"ui.gallery-could-not-be-loaded-2e2ac9b8\" class=\"browse-gallery-auth\"><i class=\"fa-solid fa-images\"></i> Gallery could not be loaded</div>";
         }
     };
 
@@ -3909,7 +3913,7 @@ async function openChubCharPreview(char) {
                     examplesSection.style.display = 'none';
                     firstMsgSection.style.display = 'none';
                     if (defLoading) {
-                        defLoading.innerHTML = '<em style="color: var(--text-secondary, #888)">Could not load character definition. The character can still be imported with basic info.</em>';
+                        defLoading.innerHTML = '<em data-cl-i18n-text="ui.could-not-load-character-definition-the-character" style="color: var(--text-secondary, #888)">Could not load character definition. The character can still be imported with basic info.</em>';
                         defLoading.style.display = 'block';
                     }
                 }
@@ -3931,17 +3935,17 @@ async function updateChubFavoriteButton(char) {
     
     // If no token, show but disable with tooltip
     if (!chubToken) {
-        favoriteBtn.title = 'Login to ChubAI to add favorites';
+        favoriteBtn.title = clLocaleText("ui.login-to-chubai-to-add-favorites-b4b5d34f");
         return;
     }
     
-    favoriteBtn.title = 'Add to favorites on ChubAI';
+    favoriteBtn.title = clLocaleText("ui.add-to-favorites-on-chubai");
     
     // If we already know the favorited state (from previous check or toggle), use it
     if (char._isFavorited === true) {
         favoriteBtn.classList.add('favorited');
         favoriteBtn.querySelector('i').className = 'fa-solid fa-heart';
-        favoriteBtn.title = 'Remove from favorites on ChubAI';
+        favoriteBtn.title = clLocaleText("ui.remove-from-favorites-on-chubai-8866cd04");
         return;
     } else if (char._isFavorited === false) {
         // Already checked and not favorited
@@ -3971,7 +3975,7 @@ async function updateChubFavoriteButton(char) {
         if (isFavorited) {
             favoriteBtn.classList.add('favorited');
             favoriteBtn.querySelector('i').className = 'fa-solid fa-heart';
-            favoriteBtn.title = 'Remove from favorites on ChubAI';
+            favoriteBtn.title = clLocaleText("ui.remove-from-favorites-on-chubai-8866cd04");
         }
     } catch (e) {
         favoriteBtn.classList.remove('loading');
@@ -3985,7 +3989,7 @@ async function updateChubFavoriteButton(char) {
 async function toggleChubCharFavorite() {
     if (!chubSelectedChar || !chubToken) {
         if (!chubToken) {
-            showToast('Login to ChubAI to add favorites', 'info');
+            showToast(clLocaleText("ui.login-to-chubai-to-add-favorites-b4b5d34f"), 'info');
             openChubTokenModal();
         }
         return;
@@ -3998,7 +4002,7 @@ async function toggleChubCharFavorite() {
     // ChubAI favorites API uses numeric project id at gateway.chub.ai
     const charId = chubSelectedChar.id || chubSelectedChar.project_id;
     if (!charId) {
-        showToast('Cannot favorite this character - missing ID', 'error');
+        showToast(clLocaleText("ui.cannot-favorite-this-character-missing-id-8b2d0898"), 'error');
         return;
     }
     
@@ -4032,7 +4036,7 @@ async function toggleChubCharFavorite() {
             if (isCurrentlyFavorited) {
                 favoriteBtn.classList.remove('favorited');
                 favoriteBtn.querySelector('i').className = 'fa-regular fa-heart';
-                favoriteBtn.title = 'Add to favorites on ChubAI';
+                favoriteBtn.title = clLocaleText("ui.add-to-favorites-on-chubai");
                 chubSelectedChar._isFavorited = false;
                 // Keep the session Set honest so aged reads (other card objects) agree.
                 chubUserFavoriteIds.delete(charId);
@@ -4042,27 +4046,27 @@ async function toggleChubCharFavorite() {
                     chubSelectedChar.n_favorites = (chubSelectedChar.n_favorites || 1) - 1;
                     favoriteCountEl.textContent = formatNumber(chubSelectedChar.n_favorites);
                 }
-                showToast('Removed from ChubAI favorites', 'info');
+                showToast(clLocaleText("ui.removed-from-chubai-favorites-e8a7e8d1"), 'info');
             } else {
                 favoriteBtn.classList.add('favorited');
                 favoriteBtn.querySelector('i').className = 'fa-solid fa-heart';
-                favoriteBtn.title = 'Remove from favorites on ChubAI';
+                favoriteBtn.title = clLocaleText("ui.remove-from-favorites-on-chubai-8866cd04");
                 chubSelectedChar._isFavorited = true;
                 chubUserFavoriteIds.add(charId);
                 chubSelectedChar.n_favorites = (chubSelectedChar.n_favorites || 0) + 1;
                 favoriteCountEl.textContent = formatNumber(chubSelectedChar.n_favorites);
-                showToast('Added to ChubAI favorites!', 'success');
+                showToast(clLocaleText("ui.added-to-chubai-favorites-8c1725d5"), 'success');
             }
         } else {
             const errorText = await response.text().catch(() => '');
             console.error('[ChubAI] Favorite toggle error response:', response.status, errorText);
             const errorData = JSON.parse(errorText || '{}');
-            showToast(errorData.message || `Failed to update favorite (${response.status})`, 'error');
+            showToast(errorData.message || clLocaleText("ui.failed-to-update-favorite-0ae680a9", { p0: (response.status) }), 'error');
         }
     } catch (e) {
         favoriteBtn.classList.remove('loading');
         console.error('[ChubAI] Favorite toggle error:', e);
-        showToast('Failed to update favorite', 'error');
+        showToast(clLocaleText("ui.failed-to-update-favorite-650ad39c"), 'error');
     }
 }
 
@@ -4076,7 +4080,7 @@ function cleanupChubCharModal() {
     CoreAPI.setBrowseAltGreetings(null);
 
     const defLoading = document.getElementById('chubCharDefinitionLoading');
-    if (defLoading) { defLoading.style.display = 'none'; defLoading.innerHTML = '<div style="color: var(--text-secondary, #888); padding: 8px 0;"><i class="fa-solid fa-spinner fa-spin"></i> Loading character definition...</div>'; }
+    if (defLoading) { defLoading.style.display = 'none'; defLoading.innerHTML = '<div data-cl-i18n-text="ui.loading-character-definition" style="color: var(--text-secondary, #888); padding: 8px 0;"><i class="fa-solid fa-spinner fa-spin"></i> Loading character definition...</div>'; }
     
     const modal = document.getElementById('chubCharModal');
     if (modal) {
@@ -4113,69 +4117,20 @@ async function downloadChubCharacter() {
     
     const downloadBtn = document.getElementById('chubDownloadBtn');
     const originalHtml = downloadBtn.innerHTML;
-    downloadBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Checking...';
+    downloadBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.checking", []) + "");
     downloadBtn.disabled = true;
-    
-    let inheritedGalleryId = null;
     
     try {
         const fullPath = chubSelectedChar.fullPath;
-        const characterName = chubSelectedChar.name || fullPath.split('/').pop();
-        const characterCreator = fullPath.split('/')[0] || '';
-
-        // Use cached detail data from the preview panel for richer comparison
-        const cachedDetail = chubDetailCache.get(fullPath);
-        const definition = cachedDetail?.definition;
-
-        // === PRE-IMPORT DUPLICATE CHECK ===
-        const duplicateMatches = await checkCharacterForDuplicatesAsync({
-            name: characterName,
-            creator: characterCreator,
-            fullPath: fullPath,
-            description: cachedDetail?.description || chubSelectedChar.description || '',
-            first_mes: definition?.first_message || definition?.first_mes || '',
-            personality: definition?.personality || '',
-            scenario: definition?.scenario || ''
-        });
-        
-        if (duplicateMatches.length > 0) {
-            downloadBtn.innerHTML = '<i class="fa-solid fa-exclamation-triangle"></i> Duplicate found...';
-            
-            const result = await showPreImportDuplicateWarning({
-                name: characterName,
-                creator: characterCreator,
-                fullPath: fullPath,
-                avatarUrl: chubSelectedChar.avatar_url || `${CHUB_AVATAR_BASE}${fullPath}/avatar.webp`
-            }, duplicateMatches);
-            
-            if (result.choice === 'skip') {
-                showToast('Import cancelled', 'info');
-                return;
-            }
-            
-            if (result.choice === 'replace') {
-                const toReplace = duplicateMatches[0].char;
-                inheritedGalleryId = getCharacterGalleryId(toReplace);
-                if (inheritedGalleryId) {
-                    debugLog('[ChubDownload] Inheriting gallery_id from replaced character:', inheritedGalleryId);
-                }
-                downloadBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Replacing...';
-                const deleteSuccess = await deleteCharacter(toReplace, false);
-                if (deleteSuccess) {
-                    debugLog('[ChubDownload] Deleted existing character:', toReplace.avatar);
-                } else {
-                    console.warn('[ChubDownload] Could not delete existing character, proceeding with import anyway');
-                }
-            }
-        }
+        if (!await reviewOnlineImport(smartCard(chubSelectedChar))) return;
         // === END DUPLICATE CHECK ===
         
-        downloadBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Downloading...';
+        downloadBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.downloading-a1dc6a6c", []) + "");
 
         const provider = CoreAPI.getProvider('chub');
         if (!provider?.importCharacter) throw new Error('Chub provider not available');
 
-        const result = await provider.importCharacter(fullPath, chubSelectedChar, { inheritedGalleryId });
+        const result = await provider.importCharacter(fullPath, chubSelectedChar);
         if (!result.success) throw new Error(result.error || 'Import failed');
 
         const localAvatarFileName = result.fileName;
@@ -4219,7 +4174,7 @@ async function downloadChubCharacter() {
 
     } catch (e) {
         console.error('[ChubDownload] Download error:', e);
-        showToast('Import failed: ' + e.message, 'error');
+        showToast((clLocaleText("ui.import-failed-81669373") + " ") + e.message, 'error');
     } finally {
         downloadBtn.innerHTML = originalHtml;
         downloadBtn.disabled = false;

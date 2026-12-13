@@ -1,3 +1,7 @@
+import { t as clLocaleLabel } from '../../i18n.js';
+import { markupText as clLocaleMarkup } from '../../i18n.js';
+import { t as clLocaleText } from '../../i18n.js';
+import { attachLocalComparison, onlineCard, reviewOnlineImport, publicCardFields } from '../smart-import.js';
 // ChartavernBrowseView - CharacterTavern browse/search UI for the Online tab
 
 import { BrowseView } from '../browse-view.js';
@@ -5,9 +9,12 @@ import CoreAPI from '../../core-api.js';
 import { IMG_PLACEHOLDER, formatNumber, BROWSE_PURIFY_CONFIG, skeletonLines, deferRender, deferCall, isMobileMode, finishBrowseImport, renderBrowseError } from '../provider-utils.js';
 import {
     searchCards,
+    CT_SORT_OPTIONS,
+    normalizeCtSort,
     fetchCharacterDetail,
     fetchTopTags,
     getAvatarUrl,
+    getCardPngUrl,
     getCharacterPageUrl,
     stripHtml,
     parseTags,
@@ -28,10 +35,6 @@ const {
     debugLog,
     getSetting,
     setSetting,
-    checkCharacterForDuplicatesAsync,
-    showPreImportDuplicateWarning,
-    deleteCharacter,
-    getCharacterGalleryId,
     formatRichText,
     debounce,
     apiRequest,
@@ -55,7 +58,7 @@ let ctIsLoading = false;
 let ctCurrentSearch = '';
 let ctNsfwEnabled = false;
 let ctNsfwWarnedThisSession = false;
-let ctSortMode = 'most_popular';
+let ctSortMode = 'best';
 let ctSelectedChar = null;
 let ctGridRenderedCount = 0;
 let ctLoadToken = 0; // Generation counter for search requests
@@ -89,14 +92,7 @@ let view; // module-scoped BrowseView instance reference (set once in constructo
 // ========================================
 
 function isCharInLocalLibrary(hit) {
-    if (hit.path && view._lookup.byProviderId.has(hit.path)) return true;
-
-    // Both name forms: cards imported before the inChatName remap carry the listing title
-    const names = [getCtCharName(hit).toLowerCase(), (hit.name || '').toLowerCase().trim()];
-    const creator = (hit.author_username || hit.author || '').toLowerCase().trim();
-    if (creator && names.some(n => n && view._lookup.byNameAndCreator.has(`${n}|${creator}`))) return true;
-
-    return false;
+    return !!hit.path && view._lookup.byProviderId.has(hit.path.toLowerCase());
 }
 
 function isCharPossibleMatchObj(h) {
@@ -185,15 +181,15 @@ function createCtCard(hit) {
 
     const badges = [];
     if (inLibrary) {
-        badges.push('<span class="browse-feature-badge in-library" title="In Your Library"><i class="fa-solid fa-check"></i></span>');
+        badges.push('<span data-cl-i18n-title="ui.in-your-library" class="browse-feature-badge in-library" title="In Your Library"><i class="fa-solid fa-check"></i></span>');
     } else if (possibleMatch) {
         badges.push(`<span class="browse-feature-badge possible-library pl-${possibleTier.tier}" title="${possibleTier.tooltip}"><i class="fa-solid fa-check"></i></span>`);
     }
     if (hit.hasLorebook) {
-        badges.push('<span class="browse-feature-badge" title="Has Lorebook"><i class="fa-solid fa-book"></i></span>');
+        badges.push('<span data-cl-i18n-title="ui.has-lorebook" class="browse-feature-badge" title="Has Lorebook"><i class="fa-solid fa-book"></i></span>');
     }
     if (hit.isOC) {
-        badges.push('<span class="browse-feature-badge" title="Original Character"><i class="fa-solid fa-star"></i></span>');
+        badges.push("<span data-cl-i18n-title=\"ui.original-character-053d7e43\" class=\"browse-feature-badge\" title=\"Original Character\"><i class=\"fa-solid fa-star\"></i></span>");
     }
 
     const createdDate = hit.createdAt
@@ -206,21 +202,21 @@ function createCtCard(hit) {
     return `
         <div class="${cardClass}" data-ct-path="${escapeHtml(hit.path || '')}" ${desc ? `title="${escapeHtml(desc)}"` : ''}>
             <div class="browse-card-image">
-                <img data-src="${escapeHtml(avatarUrl)}" src="${IMG_PLACEHOLDER}" alt="${escapeHtml(name)}" decoding="async" fetchpriority="low" onerror="this.dataset.failed='1';this.src='/img/ai4.png'">
-                ${hit.isNSFW ? '<span class="browse-nsfw-badge">NSFW</span>' : ''}
+                <img data-src="${escapeHtml(avatarUrl)}" data-fallback-src="${hit.path ? escapeHtml(getCardPngUrl(hit.path)) : '/img/ai4.png'}" src="${IMG_PLACEHOLDER}" alt="${escapeHtml(name)}" decoding="async" fetchpriority="low">
+                ${hit.isNSFW ? '<span data-cl-i18n-text="ui.nsfw" class="browse-nsfw-badge">NSFW</span>' : ''}
                 ${badges.length > 0 ? `<div class="browse-feature-badges">${badges.join('')}</div>` : ''}
             </div>
             <div class="browse-card-body">
                 <div class="browse-card-name">${escapeHtml(name)}</div>
-                ${author ? `<span class="browse-card-creator-link" data-author="${escapeHtml(author)}" title="Click to see all characters by ${escapeHtml(author)}">${escapeHtml(author)}</span>` : ''}
+                ${author ? `<span class="browse-card-creator-link" data-author="${escapeHtml(author)}" title="${clLocaleMarkup("ui.click-to-see-all-characters-by-adeb0408", [(escapeHtml(author))])}">${escapeHtml(author)}</span>` : ''}
                 <div class="browse-card-tags">
                     ${tags.map(t => `<span class="browse-card-tag" title="${escapeHtml(t)}">${escapeHtml(t)}</span>`).join('')}
                 </div>
             </div>
             <div class="browse-card-footer">
-                <span class="browse-card-stat" title="Tokens"><i class="fa-solid fa-font"></i> ${tokens}</span>
-                <span class="browse-card-stat" title="Downloads"><i class="fa-solid fa-download"></i> ${formatNumber(hit.downloads || 0)}</span>
-                <span class="browse-card-stat" title="Likes"><i class="fa-solid fa-heart"></i> ${formatNumber(hit.likes || 0)}</span>
+                <span data-cl-i18n-title="ui.tokens-726934ea" class="browse-card-stat" title="Tokens"><i class="fa-solid fa-font"></i> ${tokens}</span>
+                <span data-cl-i18n-title="ui.downloads" class="browse-card-stat" title="Downloads"><i class="fa-solid fa-download"></i> ${formatNumber(hit.downloads || 0)}</span>
+                <span data-cl-i18n-title="ui.likes" class="browse-card-stat" title="Likes"><i class="fa-solid fa-heart"></i> ${formatNumber(hit.likes || 0)}</span>
                 ${dateInfo}
             </div>
         </div>
@@ -279,7 +275,7 @@ async function loadCharacters(append = false) {
 
     if (loadMoreBtn) {
         loadMoreBtn.disabled = true;
-        loadMoreBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Loading...';
+        loadMoreBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.loading", []) + "");
     }
 
     try {
@@ -362,7 +358,7 @@ async function loadCharacters(append = false) {
             grid.innerHTML = `
                 <div style="grid-column: 1 / -1; padding: 40px; text-align: center; color: var(--text-muted);">
                     <i class="fa-solid fa-search" style="font-size: 2rem; opacity: 0.5;"></i>
-                    <p style="margin-top: 12px;">No characters found</p>
+                    <p data-cl-i18n-text="ui.no-characters-found-2" style="margin-top: 12px;">No characters found</p>
                 </div>
             `;
         }
@@ -373,12 +369,12 @@ async function loadCharacters(append = false) {
         if (thisToken !== ctLoadToken) return;
 
         console.error('[CTBrowse] Search error:', err);
-        showToast(`CharacterTavern search failed: ${err.message}`, 'error');
+        showToast(clLocaleText("ui.charactertavern-search-failed-a3f1b4fd", { p0: (err.message) }), 'error');
         if (!append && grid) {
             renderBrowseError(grid, {
                 provider: 'chartavern',
                 error: err,
-                message: `Search failed: ${err.message}`,
+                message: clLocaleText("ui.search-failed-d5060a8a", { p0: (err.message) }),
                 flags: { nsfw: ctNsfwEnabled },
                 retry: () => loadCharacters(false),
             });
@@ -388,7 +384,7 @@ async function loadCharacters(append = false) {
             ctIsLoading = false;
             if (loadMoreBtn) {
                 loadMoreBtn.disabled = false;
-                loadMoreBtn.innerHTML = '<i class="fa-solid fa-plus"></i> Load More';
+                loadMoreBtn.innerHTML = ("<i class=\"fa-solid fa-plus\"></i>" + " " + clLocaleMarkup("ui.load-more", []) + "");
             }
         }
     }
@@ -400,11 +396,20 @@ async function loadCharacters(append = false) {
 
 let ctDetailFetchToken = 0;
 
+function ctSmartCard(hit) {
+    const raw = hit._publicFields || {};
+    return onlineCard('chartavern', hit.path, publicCardFields(raw, {
+        name:getCtCharName(hit), creator:hit.author, tags:hit.tags == null ? undefined : parseTags(hit.tags),
+    }, { complete:!!hit._publicFields }), { avatarUrl:getAvatarUrl(hit.path), metadata:{ id:hit._fullDetail?.id || hit.id } });
+}
+
 function openPreviewModal(hit) {
     ctSelectedChar = hit;
 
     const modal = document.getElementById('ctCharModal');
     if (!modal) return;
+    attachLocalComparison(modal, 'ctImportBtn', () => ctSmartCard(hit));
+    window.clAttachBookmarkPreview?.(modal, { provider:'chartavern', id:hit.path, name:hit.name, author:hit.author });
     CoreAPI.resetBrowseSectionCollapseState(modal);
 
     const name = hit.name || 'Unknown';
@@ -432,9 +437,9 @@ function openPreviewModal(hit) {
         // Header
         const avatarImg = document.getElementById('ctCharAvatar');
         if (avatarImg) {
-            avatarImg.src = avatarUrl;
-            avatarImg.onerror = () => { avatarImg.src = '/img/ai4.png'; };
-            BrowseView.adjustPortraitPosition(avatarImg);
+            delete avatarImg.dataset.failed;
+            avatarImg.dataset.fallbackSrc = hit.path ? getCardPngUrl(hit.path) : '/img/ai4.png';
+            BrowseView.loadImage(avatarImg, avatarUrl);
         }
         const nameEl = document.getElementById('ctCharName');
         if (nameEl) nameEl.textContent = name;
@@ -442,7 +447,7 @@ function openPreviewModal(hit) {
         if (creatorEl) {
             creatorEl.textContent = author;
             creatorEl.href = '#';
-            creatorEl.title = `Click to see all characters by ${author}`;
+            creatorEl.title = clLocaleText("ui.click-to-see-all-characters-by-adeb0408", { p0: (author) });
             creatorEl.onclick = (e) => {
                 e.preventDefault();
                 filterByAuthor(author);
@@ -471,7 +476,7 @@ function openPreviewModal(hit) {
         const likesEl = document.getElementById('ctCharLikes');
         if (likesEl) likesEl.textContent = likes;
         const dateEl = document.getElementById('ctCharDate');
-        if (dateEl) dateEl.textContent = createdDate || 'Unknown';
+        if (dateEl) dateEl.textContent = createdDate || clLocaleText("ui.unknown");
 
         // Greetings stat
         const greetingsStat = document.getElementById('ctCharGreetingsStat');
@@ -618,15 +623,15 @@ function openPreviewModal(hit) {
         const importBtn = document.getElementById('ctImportBtn');
         if (importBtn) {
             if (inLibrary) {
-                importBtn.innerHTML = '<i class="fa-solid fa-check"></i> In Library';
+                importBtn.innerHTML = ("<i class=\"fa-solid fa-check\"></i>" + " " + clLocaleMarkup("ui.in-library-c6672811", []) + "");
                 importBtn.classList.add('secondary');
                 importBtn.classList.remove('primary', 'warning');
             } else if (possibleMatch) {
-                importBtn.innerHTML = '<i class="fa-solid fa-download"></i> Import (Possible Match)';
+                importBtn.innerHTML = ("<i class=\"fa-solid fa-download\"></i>" + " " + clLocaleMarkup("ui.import-possible-match-6c8c9a87", []) + "");
                 importBtn.classList.add('warning');
                 importBtn.classList.remove('primary', 'secondary');
             } else {
-                importBtn.innerHTML = '<i class="fa-solid fa-download"></i> Import';
+                importBtn.innerHTML = ("<i class=\"fa-solid fa-download\"></i>" + " " + clLocaleMarkup("ui.import", []) + "");
                 importBtn.classList.add('primary');
                 importBtn.classList.remove('secondary', 'warning');
             }
@@ -659,7 +664,7 @@ async function fetchAndPopulateDetails(hit, token) {
 
         if (!data?.card) {
             const descEl = document.getElementById('ctCharDescription');
-            if (descEl) descEl.innerHTML = '<em style="color: var(--text-secondary, #888)">Could not load character definition. The character can still be imported with basic info.</em>';
+            if (descEl) descEl.innerHTML = '<em data-cl-i18n-text="ui.could-not-load-character-definition-the-character" style="color: var(--text-secondary, #888)">Could not load character definition. The character can still be imported with basic info.</em>';
             return;
         }
 
@@ -668,6 +673,7 @@ async function fetchAndPopulateDetails(hit, token) {
         // Store full data on the selected char for import
         if (ctSelectedChar?.path === hit.path) {
             ctSelectedChar._fullDetail = card;
+            ctSelectedChar._publicFields = data.publicFields;
         }
 
         // Detail-API populate (richer than the search hit). RAF defer in case the modal-open transition is still running.
@@ -734,7 +740,7 @@ async function fetchAndPopulateDetails(hit, token) {
         debugLog('[CTBrowse] Detail fetch error:', err);
         if (token === ctDetailFetchToken) {
             const descEl = document.getElementById('ctCharDescription');
-            if (descEl) descEl.innerHTML = '<em style="color: var(--text-secondary, #888)">Could not load character definition. The character can still be imported with basic info.</em>';
+            if (descEl) descEl.innerHTML = '<em data-cl-i18n-text="ui.could-not-load-character-definition-the-character" style="color: var(--text-secondary, #888)">Could not load character definition. The character can still be imported with basic info.</em>';
         }
     }
 }
@@ -771,69 +777,27 @@ function closePreviewModal() {
 // ========================================
 
 async function importCharacter(charData) {
+    if (document.getElementById('ctCharModal')?.hasAttribute('data-discovery-preview')) return;
     if (!charData?.path) return;
 
     const importBtn = document.getElementById('ctImportBtn');
     if (importBtn) {
         importBtn.disabled = true;
-        importBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Checking...';
+        importBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.checking", []) + "");
     }
-
-    let inheritedGalleryId = null;
 
     try {
         const provider = CoreAPI.getProvider('chartavern');
         if (!provider?.importCharacter) throw new Error('CharacterTavern provider not available');
 
-        const charName = charData.name || charData.path.split('/').pop() || '';
-        const charCreator = charData.author || charData.path?.split('/')[0] || '';
 
         // === PRE-IMPORT DUPLICATE CHECK ===
-        const duplicateMatches = await checkCharacterForDuplicatesAsync({
-            name: charName,
-            creator: charCreator,
-            fullPath: charData.path,
-            description: charData.characterDescription || '',
-            first_mes: charData.characterFirstMessage || '',
-            personality: charData.characterPersonality || '',
-            scenario: charData.characterScenario || ''
-        });
-
-        if (duplicateMatches && duplicateMatches.length > 0) {
-            if (importBtn) importBtn.innerHTML = '<i class="fa-solid fa-exclamation-triangle"></i> Duplicate found...';
-
-            const avatarUrl = getAvatarUrl(charData.path);
-            const result = await showPreImportDuplicateWarning({
-                name: charName,
-                creator: charCreator,
-                fullPath: charData.path,
-                avatarUrl
-            }, duplicateMatches);
-
-            if (result.choice === 'skip') {
-                showToast('Import cancelled', 'info');
-                if (importBtn) {
-                    importBtn.disabled = false;
-                    importBtn.innerHTML = '<i class="fa-solid fa-download"></i> Import';
-                }
-                return;
-            }
-
-            if (result.choice === 'replace') {
-                const toReplace = duplicateMatches[0].char;
-                inheritedGalleryId = getCharacterGalleryId(toReplace);
-                if (importBtn) importBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Replacing...';
-                const deleteSuccess = await deleteCharacter(toReplace, false);
-                if (!deleteSuccess) {
-                    console.warn('[CTBrowse] Could not delete existing character, proceeding with import anyway');
-                }
-            }
-        }
+        if (!await reviewOnlineImport(ctSmartCard(charData))) return;
         // === END DUPLICATE CHECK ===
 
-        if (importBtn) importBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Importing...';
+        if (importBtn) importBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.importing-89a91ff8", []) + "");
 
-        const result = await provider.importCharacter(charData.path, charData, { inheritedGalleryId });
+        const result = await provider.importCharacter(charData.path, charData);
         if (!result.success) throw new Error(result.error || 'Import failed');
 
         const mediaUrls = result.embeddedMediaUrls || [];
@@ -866,10 +830,10 @@ async function importCharacter(charData) {
 
     } catch (err) {
         console.error('[CTBrowse] Import failed:', err);
-        showToast(`Import failed: ${err.message}`, 'error');
+        showToast(clLocaleText("ui.import-failed-6b6cfa63", { p0: (err.message) }), 'error');
         if (importBtn) {
             importBtn.disabled = false;
-            importBtn.innerHTML = '<i class="fa-solid fa-download"></i> Import';
+            importBtn.innerHTML = ("<i class=\"fa-solid fa-download\"></i>" + " " + clLocaleMarkup("ui.import", []) + "");
         }
     }
 }
@@ -892,7 +856,7 @@ function markCardAsImported(path) {
     if (badgesEl) {
         badgesEl.querySelector('.possible-library')?.remove();
         if (!badgesEl.querySelector('.in-library')) {
-            badgesEl.insertAdjacentHTML('afterbegin', '<span class="browse-feature-badge in-library" title="In Your Library"><i class="fa-solid fa-check"></i></span>');
+            badgesEl.insertAdjacentHTML('afterbegin', '<span data-cl-i18n-title="ui.in-your-library" class="browse-feature-badge in-library" title="In Your Library"><i class="fa-solid fa-check"></i></span>');
         }
     }
 }
@@ -917,7 +881,7 @@ function renderTagsList(filter = '') {
     if (!container) return;
 
     if (!ctTopTagsFetched) {
-        container.innerHTML = '<div class="browse-tags-loading"><i class="fa-solid fa-spinner fa-spin"></i> Loading tags...</div>';
+        container.innerHTML = '<div data-cl-i18n-text="ui.loading-tags" class="browse-tags-loading"><i class="fa-solid fa-spinner fa-spin"></i> Loading tags...</div>';
         return;
     }
 
@@ -926,7 +890,7 @@ function renderTagsList(filter = '') {
         : ctTopTags;
 
     if (filtered.length === 0) {
-        container.innerHTML = '<div class="browse-tags-empty">No matching tags</div>';
+        container.innerHTML = '<div data-cl-i18n-text="ui.no-matching-tags" class="browse-tags-empty">No matching tags</div>';
         return;
     }
 
@@ -986,15 +950,15 @@ function cycleTagState(btn, tagName) {
     if (ctIncludeTags.has(tagName)) {
         btn.classList.add('state-include');
         btn.innerHTML = '<i class="fa-solid fa-plus"></i>';
-        btn.title = 'Included — click to exclude';
+        btn.title = clLocaleText("ui.included-click-to-exclude-de27c162");
     } else if (ctExcludeTags.has(tagName)) {
         btn.classList.add('state-exclude');
         btn.innerHTML = '<i class="fa-solid fa-minus"></i>';
-        btn.title = 'Excluded — click to clear';
+        btn.title = clLocaleText("ui.excluded-click-to-clear-bb41f62c");
     } else {
         btn.classList.add('state-neutral');
         btn.innerHTML = '';
-        btn.title = 'Click to include';
+        btn.title = clLocaleText("ui.click-to-include-3f78c5a8");
     }
 }
 
@@ -1009,7 +973,7 @@ function updateCtTagsButton() {
         if (label) label.innerHTML = `Tags <span class="tag-count">(${count})</span>`;
     } else {
         btn.classList.remove('has-filters');
-        if (label) label.textContent = 'Tags';
+        if (label) label.textContent = clLocaleText("ui.tags");
     }
 }
 
@@ -1020,7 +984,7 @@ function updateCtFiltersButton() {
     const count = [ctFilterHideOwned, ctFilterHidePossible, ctFilterHasLorebook, ctFilterIsOC].filter(Boolean).length;
     btn.classList.toggle('has-filters', count > 0);
     const span = btn.querySelector('span');
-    if (span) span.textContent = count > 0 ? `Features (${count})` : 'Features';
+    if (span) span.textContent = count > 0 ? clLocaleText("ui.features-a644e97c", { p0: (count) }) : clLocaleText("ui.features");
 }
 
 // ========================================
@@ -1096,7 +1060,7 @@ function initCtView() {
             // NSFW needs a cookie session, which needs cl-helper. If cl-helper is the blocker the
             // login modal cant work anyway, so name that instead of sending them into a dead form.
             if (!(await CoreAPI.ensureFeatureClHelper('chartavern', 'nsfw'))) return;
-            showToast('Login required for NSFW content. Use the login option in Settings or click here to log in.', 'warning');
+            showToast(clLocaleText("ui.login-required-for-nsfw-content-use-7a4982cd"), 'warning');
             openCtLoginModal();
             return;
         }
@@ -1224,6 +1188,10 @@ function initCtView() {
     ]);
 
     // ── Preview modal events (attached once - modal DOM persists across provider switches) ──
+    wireCtPreview();
+}
+
+function wireCtPreview() {
     if (!modalEventsAttached) {
         modalEventsAttached = true;
 
@@ -1241,7 +1209,7 @@ function initCtView() {
                 e.stopPropagation();
                 if (!ctAvatar.src || ctAvatar.src.endsWith('/img/ai4.png')) return;
                 // Strip CDN resize params to get original full-size PNG
-                const fullSrc = ctAvatar.src.replace(/\/cdn-cgi\/image\/[^/]+\//, '/');
+                const fullSrc = ctAvatar.dataset.fallbackSrc || ctAvatar.src;
                 BrowseView.openAvatarViewer(fullSrc, ctAvatar.src);
             });
         }
@@ -1264,7 +1232,7 @@ function initCtView() {
             const cookieInput = document.getElementById('ctCookieInput');
             let cookieStr = cookieInput?.value?.trim();
             if (!cookieStr) {
-                showToast('Please paste your session cookie value', 'warning');
+                showToast(clLocaleText("ui.please-paste-your-session-cookie-value-64f6784c"), 'warning');
                 return;
             }
             // Accept bare value or session=VALUE format
@@ -1360,12 +1328,12 @@ function updateNsfwToggle() {
 
     if (ctNsfwEnabled && sessionActive) {
         btn.classList.add('active');
-        btn.innerHTML = '<i class="fa-solid fa-fire"></i> <span>NSFW On</span>';
-        btn.title = 'NSFW content enabled (logged in) - click to show SFW only';
+        btn.innerHTML = '<i class="fa-solid fa-fire"></i> <span data-cl-i18n-text="ui.nsfw-on">NSFW On</span>';
+        btn.title = clLocaleText("ui.nsfw-content-enabled-logged-in-click-72b545d2");
     } else {
         btn.classList.remove('active');
-        btn.innerHTML = '<i class="fa-solid fa-shield-halved"></i> <span>SFW Only</span>';
-        btn.title = 'Showing SFW only - click to include NSFW (requires login)';
+        btn.innerHTML = '<i class="fa-solid fa-shield-halved"></i> <span data-cl-i18n-text="ui.sfw-only">SFW Only</span>';
+        btn.title = clLocaleText("ui.showing-sfw-only-click-to-include-nsfw");
     }
 
     btn.style.opacity = sessionActive ? '' : '0.5';
@@ -1410,15 +1378,15 @@ function updateCtLoginUI() {
 
     if (saveBtn) {
         saveBtn.innerHTML = ctLoginInProgress
-            ? '<i class="fa-solid fa-spinner fa-spin"></i> Connecting...'
-            : '<i class="fa-solid fa-plug"></i> Save & Connect';
+            ? ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.connecting-33e4cd0d", []) + "")
+            : ("<i class=\"fa-solid fa-plug\"></i>" + " " + clLocaleMarkup("ui.save-connect", []) + "");
     }
 
     // Session status
     const statusArea = document.getElementById('ctSessionStatus');
     if (statusArea) {
         if (sessionActive) {
-            statusArea.innerHTML = '<i class="fa-solid fa-check-circle" style="color: var(--cl-success-bright);"></i> <strong>Connected</strong>, NSFW content available';
+            statusArea.innerHTML = ("<i class=\"fa-solid fa-check-circle\" style=\"color: var(--cl-success-bright);\"></i> <strong data-cl-i18n-text=\"ui.connected-538dddf5\">Connected</strong>" + "" + clLocaleMarkup("ui.nsfw-content-available-03c2872f", []) + "");
             statusArea.style.display = '';
         } else {
             statusArea.style.display = 'none';
@@ -1442,14 +1410,14 @@ async function saveCookieAndConnect(cookieStr) {
     try {
         const result = await ctSetCookie(apiRequest, cookieStr);
         if (!result.ok) {
-            showToast(result.error || 'Failed to store cookies', 'error');
+            showToast(result.error || clLocaleText("ui.failed-to-store-cookies-3954d3e2"), 'error');
             return;
         }
 
         // Validate the cookies work
         const validation = await ctValidateSession(apiRequest);
         if (!validation.valid) {
-            showToast(`Cookie validation failed: ${validation.reason || 'unknown'}`, 'error');
+            showToast(clLocaleText("ui.cookie-validation-failed-2b768de1", { p0: (validation.reason || 'unknown') }), 'error');
             await ctLogout(apiRequest);
             return;
         }
@@ -1461,9 +1429,9 @@ async function saveCookieAndConnect(cookieStr) {
         updateNsfwToggle();
 
         if (validation.hasNsfw) {
-            showToast('Connected to CharacterTavern — NSFW content available!', 'success');
+            showToast(clLocaleText("ui.connected-to-charactertavern-nsfw-content-available-f99d6a21"), 'success');
         } else {
-            showToast('Connected, but NSFW content not detected. Check that your content preferences are enabled on character-tavern.com, or your session may be expired.', 'warning', 6000);
+            showToast(clLocaleText("ui.connected-but-nsfw-content-not-detected-ad78a764"), 'warning', 6000);
         }
         closeCtLoginModal();
 
@@ -1471,7 +1439,7 @@ async function saveCookieAndConnect(cookieStr) {
         loadCharacters(false);
     } catch (err) {
         console.error('[CTAuth] Cookie save error:', err);
-        showToast(`Connection error: ${err.message}`, 'error');
+        showToast(clLocaleText("ui.connection-error-5d37674d", { p0: (err.message) }), 'error');
     } finally {
         ctLoginInProgress = false;
         updateCtLoginUI();
@@ -1489,7 +1457,7 @@ async function ctLogoutAction() {
     const cookieInput = document.getElementById('ctCookieInput');
     if (cookieInput) cookieInput.value = '';
 
-    showToast('Disconnected from CharacterTavern', 'info');
+    showToast(clLocaleText("ui.disconnected-from-charactertavern-f327039e"), 'info');
     closeCtLoginModal();
 
     ctCurrentPage = 1;
@@ -1516,7 +1484,7 @@ async function tryCheckSession() {
             // cookie; an unmarked invalid (older cl-helper) keeps it, fail-open.
             if (validation.definitive) setSetting('ctCookie', null);
             updateNsfwToggle();
-            showToast('CharacterTavern session expired - please re-authenticate.', 'warning', 5000);
+            showToast(clLocaleText("ui.charactertavern-session-expired-please-re-authenticate-b30db057"), 'warning', 5000);
             openCtLoginModal();
             return;
         }
@@ -1527,7 +1495,7 @@ async function tryCheckSession() {
             updateNsfwToggle();
             if (!ctNsfwWarnedThisSession) {
                 ctNsfwWarnedThisSession = true;
-                showToast('CharacterTavern session is active but NSFW content is not available. Check your content preferences on character-tavern.com.', 'warning', 6000);
+                showToast(clLocaleText("ui.charactertavern-session-is-active-but-nsfw-75a9374e"), 'warning', 6000);
             }
             return;
         }
@@ -1556,7 +1524,7 @@ async function tryCheckSession() {
                     // This clear used to be silent, which read as the cookie vanishing for no
                     // reason; say what happened.
                     setSetting('ctCookie', null);
-                    showToast('Saved CharacterTavern session has expired. Log in again to restore it.', 'warning', 5000);
+                    showToast(clLocaleText("ui.saved-charactertavern-session-has-expired-log-c4864988"), 'warning', 5000);
                     debugLog('[CTAuth] Saved cookies expired, cleared');
                 } else {
                     debugLog('[CTAuth] Saved-cookie validation failed without a definitive marker (older cl-helper?), keeping cookie:', validation.reason);
@@ -1578,21 +1546,15 @@ class ChartavernBrowseView extends BrowseView {
     }
 
     _extractProviderIds(char, idSet) {
-        const ctData = char.data?.extensions?.chartavern;
-        if (ctData?.path) idSet.add(ctData.path);
+        const link = (char.data?.extensions || char.extensions)?.chartavern;
+        if (link?.path) idSet.add(link.path.toLowerCase());
     }
 
     get previewModalId() { return 'ctCharModal'; }
 
     getSettingsConfig() {
         return {
-            browseSortOptions: [
-                { value: 'most_popular', label: 'Most Popular' },
-                { value: 'trending', label: 'Trending' },
-                { value: 'newest', label: 'Newest' },
-                { value: 'oldest', label: 'Oldest' },
-                { value: 'most_likes', label: 'Most Liked' },
-            ],
+            browseSortOptions: Object.keys(CT_SORT_OPTIONS).map(value => ({ value, get label() { return CT_SORT_OPTIONS[value]; } })),
             followingSortOptions: [],
             viewModes: [],
         };
@@ -1618,66 +1580,64 @@ class ChartavernBrowseView extends BrowseView {
         return `
             <!-- Sort -->
             <div class="browse-sort-container">
-                <select id="ctSortSelect" class="glass-select" title="Sort order">
-                    <option value="most_popular" selected>🔥 Most Popular</option>
-                    <option value="trending">📈 Trending</option>
-                    <option value="newest">🆕 Newest</option>
-                    <option value="oldest">🕐 Oldest</option>
-                    <option value="most_likes">❤️ Most Liked</option>
+                <select data-cl-i18n-title="ui.sort-order-799585ae" id="ctSortSelect" class="glass-select" title="Sort order">
+                    <option data-cl-i18n-text="ui.chartavern-best" value="best" selected>Best match</option>
+                    <option data-cl-i18n-text="ui.newest-687de836" value="newest">🆕 Newest</option>
+                    <option data-cl-i18n-text="ui.most-liked-97c5689a" value="most_likes">❤️ Most Liked</option>
                 </select>
             </div>
 
             <!-- Tags & Advanced Filters -->
             <div class="browse-tags-dropdown-container" style="position: relative;">
-                <button id="ctTagsBtn" class="glass-btn" title="Tag filters and advanced options">
-                    <i class="fa-solid fa-tags"></i> <span id="ctTagsBtnLabel">Tags</span>
+                <button data-cl-i18n-title="ui.tag-filters-and-advanced-options-e01e902e" id="ctTagsBtn" class="glass-btn" title="Tag filters and advanced options">
+                    <i class="fa-solid fa-tags"></i> <span data-cl-i18n-text="ui.tags" id="ctTagsBtnLabel">Tags</span>
                 </button>
                 <div id="ctTagsDropdown" class="dropdown-menu browse-tags-dropdown hidden">
                     <div class="browse-tags-search-row">
-                        <input type="search" id="ctTagsSearchInput" placeholder="Search tags..." autocomplete="one-time-code">
-                        <button id="ctTagsClearBtn" class="glass-btn icon-only" title="Clear all tag filters">
+                        <input data-cl-i18n-placeholder="ui.search-tags-cfb5bae7" type="search" id="ctTagsSearchInput" placeholder="Search tags..." autocomplete="one-time-code">
+                        <button data-cl-i18n-title="ui.clear-all-tag-filters" id="ctTagsClearBtn" class="glass-btn icon-only" title="Clear all tag filters">
                             <i class="fa-solid fa-rotate-left"></i>
                         </button>
                     </div>
                     <div class="browse-tags-list" id="ctTagsList">
-                        <div class="browse-tags-loading"><i class="fa-solid fa-spinner fa-spin"></i> Loading tags...</div>
+                        <div data-cl-i18n-text="ui.loading-tags" class="browse-tags-loading"><i class="fa-solid fa-spinner fa-spin"></i> Loading tags...</div>
                     </div>
                     <hr style="margin: 10px 0; border-color: var(--glass-border);">
-                    <div class="dropdown-section-title"><i class="fa-solid fa-gear"></i> Advanced Options</div>
+                    <div data-cl-i18n-text="ui.advanced-options-a51bfd9c" class="dropdown-section-title"><i class="fa-solid fa-gear"></i> Advanced Options</div>
                     <div class="browse-advanced-option">
-                        <label><i class="fa-solid fa-text-width"></i> Min Tokens</label>
+                        <label data-cl-i18n-text="ui.min-tokens-5390c431"><i class="fa-solid fa-text-width"></i> Min Tokens</label>
                         <input type="number" id="ctMinTokens" class="glass-input-small" value="0" min="0" max="100000" step="100">
                     </div>
                     <div class="browse-advanced-option">
-                        <label><i class="fa-solid fa-text-width"></i> Max Tokens</label>
-                        <input type="number" id="ctMaxTokens" class="glass-input-small" value="0" min="0" max="500000" step="1000" placeholder="No limit">
+                        <label data-cl-i18n-text="ui.max-tokens-f0b14690"><i class="fa-solid fa-text-width"></i> Max Tokens</label>
+                        <input data-cl-i18n-placeholder="ui.no-limit-2c0e8716" type="number" id="ctMaxTokens" class="glass-input-small" value="0" min="0" max="500000" step="1000" placeholder="No limit">
                     </div>
                 </div>
             </div>
 
             <!-- Feature Filters -->
             <div class="browse-more-filters" style="position: relative;">
-                <button id="ctFiltersBtn" class="glass-btn" title="Additional filters">
-                    <i class="fa-solid fa-sliders"></i> <span>Features</span>
+                <button data-cl-i18n-title="ui.additional-filters-993bd546" id="ctFiltersBtn" class="glass-btn" title="Additional filters">
+                    <i class="fa-solid fa-sliders"></i> <span data-cl-i18n-text="ui.features">Features</span>
                 </button>
                 <div id="ctFiltersDropdown" class="dropdown-menu browse-features-dropdown hidden" style="width: 240px;">
-                    <div class="dropdown-section-title">Character must have:</div>
-                    <label class="filter-checkbox"><input type="checkbox" id="ctFilterHasLorebook"> <i class="fa-solid fa-book"></i> Lorebook</label>
-                    <label class="filter-checkbox"><input type="checkbox" id="ctFilterIsOC"> <i class="fa-solid fa-star"></i> Original Character</label>
+                    <div data-cl-i18n-text="ui.character-must-have-c6a4a030" class="dropdown-section-title">Character must have:</div>
+                    <label data-cl-i18n-text="ui.lorebook" class="filter-checkbox"><input type="checkbox" id="ctFilterHasLorebook"> <i class="fa-solid fa-book"></i> Lorebook</label>
+                    <label data-cl-i18n-text="ui.original-character-053d7e43" class="filter-checkbox"><input type="checkbox" id="ctFilterIsOC"> <i class="fa-solid fa-star"></i> Original Character</label>
                     <hr style="margin: 8px 0; border-color: var(--glass-border);">
-                    <div class="dropdown-section-title">Library:</div>
-                    <label class="filter-checkbox"><input type="checkbox" id="ctFilterHideOwned"> <i class="fa-solid fa-check"></i> Hide Owned Characters</label>
-                    <label class="filter-checkbox"><input type="checkbox" id="ctFilterHidePossible"> <i class="fa-solid fa-check" style="color: #f0a500;"></i> Hide Possible Matches</label>
+                    <div data-cl-i18n-text="ui.library-a357c0f3" class="dropdown-section-title">Library:</div>
+                    <label data-cl-i18n-text="ui.hide-owned-characters-116f50ea" class="filter-checkbox"><input type="checkbox" id="ctFilterHideOwned"> <i class="fa-solid fa-check"></i> Hide Owned Characters</label>
+                    <label data-cl-i18n-text="ui.hide-possible-matches-0a3e7870" class="filter-checkbox"><input type="checkbox" id="ctFilterHidePossible"> <i class="fa-solid fa-check" style="color: #f0a500;"></i> Hide Possible Matches</label>
                 </div>
             </div>
 
             <!-- NSFW toggle -->
-            <button id="ctNsfwToggle" class="glass-btn nsfw-toggle" title="Showing SFW only - click to include NSFW (requires login)" style="opacity: 0.5;">
-                <i class="fa-solid fa-shield-halved"></i> <span>SFW Only</span>
+            <button data-cl-i18n-title="ui.showing-sfw-only-click-to-include-nsfw" id="ctNsfwToggle" class="glass-btn nsfw-toggle" title="Showing SFW only - click to include NSFW (requires login)" style="opacity: 0.5;">
+                <i class="fa-solid fa-shield-halved"></i> <span data-cl-i18n-text="ui.sfw-only">SFW Only</span>
             </button>
 
             <!-- Refresh -->
-            <button id="ctRefreshBtn" class="glass-btn icon-only" title="Refresh">
+            <button data-cl-i18n-title="ui.refresh" id="ctRefreshBtn" class="glass-btn icon-only" title="Refresh">
                 <i class="fa-solid fa-sync"></i>
             </button>
         `;
@@ -1691,8 +1651,8 @@ class ChartavernBrowseView extends BrowseView {
                 <div class="browse-search-bar">
                     <div class="browse-search-input-wrapper">
                         <i class="fa-solid fa-search"></i>
-                        <input type="search" id="ctSearchInput" placeholder="Search CharacterTavern characters..." autocomplete="one-time-code">
-                        <button id="ctClearSearchBtn" class="browse-search-clear hidden" title="Clear search">
+                        <input data-cl-i18n-placeholder="ui.search-charactertavern-characters-541f4fb9" type="search" id="ctSearchInput" placeholder="Search CharacterTavern characters..." autocomplete="one-time-code">
+                        <button data-cl-i18n-title="ui.clear-search" id="ctClearSearchBtn" class="browse-search-clear hidden" title="Clear search">
                             <i class="fa-solid fa-xmark"></i>
                         </button>
                         <button id="ctSearchBtn" class="browse-search-submit">
@@ -1704,10 +1664,10 @@ class ChartavernBrowseView extends BrowseView {
                 <div id="ctAuthorBanner" class="browse-author-banner hidden">
                     <div class="browse-author-banner-content">
                         <i class="fa-solid fa-magnifying-glass"></i>
-                        <span>Searching for <strong id="ctAuthorBannerName">Author</strong> <span class="browse-author-banner-hint">(keyword search — may include unrelated results)</span></span>
+                        <span data-cl-i18n-text="ui.searching-for">Searching for <strong data-cl-i18n-text="smart.field.creator" id="ctAuthorBannerName">Author</strong> <span data-cl-i18n-text="ui.keyword-search-may-include-unrelated-results-dd1db803" class="browse-author-banner-hint">(keyword search — may include unrelated results)</span></span>
                     </div>
                     <div class="browse-author-banner-actions">
-                        <button id="ctClearAuthorBtn" class="glass-btn icon-only" title="Clear author filter">
+                        <button data-cl-i18n-title="ui.clear-author-filter" id="ctClearAuthorBtn" class="glass-btn icon-only" title="Clear author filter">
                             <i class="fa-solid fa-times"></i>
                         </button>
                     </div>
@@ -1718,7 +1678,7 @@ class ChartavernBrowseView extends BrowseView {
 
                 <!-- Load More -->
                 <div class="browse-load-more" id="ctLoadMore" style="display: none;">
-                    <button id="ctLoadMoreBtn" class="glass-btn">
+                    <button data-cl-i18n-text="ui.load-more" id="ctLoadMoreBtn" class="glass-btn">
                         <i class="fa-solid fa-plus"></i> Load More
                     </button>
                 </div>
@@ -1737,17 +1697,17 @@ class ChartavernBrowseView extends BrowseView {
     <div id="ctLoginModal" class="modal-overlay hidden">
         <div class="modal-glass browse-login-modal">
             <div class="modal-header">
-                <h2><i class="fa-solid fa-cookie-bite"></i> CharacterTavern Session</h2>
+                <h2 data-cl-i18n-text="ui.charactertavern-session-f69ec0ca"><i class="fa-solid fa-cookie-bite"></i> CharacterTavern Session</h2>
                 <button class="close-btn" id="ctLoginClose">&times;</button>
             </div>
             <div class="browse-login-body">
                 <p class="browse-login-info">
                     <i class="fa-solid fa-check-circle" style="color: var(--cl-success-bright);"></i>
-                    <strong>Browsing and downloading public characters works without logging in!</strong>
+                    <strong data-cl-i18n-text="ui.browsing-and-downloading-public-characters-works-without">Browsing and downloading public characters works without logging in!</strong>
                 </p>
-                <p class="browse-login-info">
+                <p data-cl-i18n-text="ui.paste-your-session-cookies-to-see-39601c23" class="browse-login-info">
                     <i class="fa-solid fa-cookie-bite" style="color: var(--accent);"></i>
-                    <strong>Optional:</strong> Paste your session cookies to see NSFW-tagged content.
+                    <strong data-cl-i18n-text="ui.optional">Optional:</strong> Paste your session cookies to see NSFW-tagged content.
                 </p>
 
                 <!-- Session status -->
@@ -1756,40 +1716,40 @@ class ChartavernBrowseView extends BrowseView {
                 <!-- Cookie form (requires cl-helper plugin) -->
                 <div class="pyg-login-section">
                     <div class="pyg-plugin-status">
-                        <span id="ctPluginStatusOk" style="display:none;">
+                        <span data-cl-i18n-text="ui.cl-helper-plugin-detected" id="ctPluginStatusOk" style="display:none;">
                             <i class="fa-solid fa-plug-circle-check" style="color: var(--cl-success-bright);"></i> cl-helper plugin detected
                         </span>
-                        <span id="ctPluginStatusMissing" style="display:none;">
+                        <span data-cl-i18n-text="ui.cl-helper-plugin-not-found-see" id="ctPluginStatusMissing" style="display:none;">
                             <i class="fa-solid fa-plug-circle-xmark" style="color: var(--cl-warning-bright-darker);"></i>
-                            cl-helper plugin not found — see <a href="https://github.com/Sillyanonymous/SillyTavern-CharacterLibrary#cl-helper-plugin-not-detected" target="_blank" style="color: var(--accent);">setup instructions</a>
+                            cl-helper plugin not found — see <a data-cl-i18n-text="ui.setup-instructions" href="https://github.com/Sillyanonymous/SillyTavern-CharacterLibrary#cl-helper-plugin-not-detected" target="_blank" style="color: var(--accent);">setup instructions</a>
                         </span>
                     </div>
 
                     <div id="ctCookieForm" class="browse-login-form">
                         <div id="ctCookieFields">
                             <div class="form-group">
-                                <label for="ctCookieInput">Cookie String</label>
-                                <textarea id="ctCookieInput" class="glass-input" rows="2" placeholder="Paste your session cookie value here" style="font-family: monospace; font-size: 12px; resize: vertical;"></textarea>
+                                <label data-cl-i18n-text="ui.cookie-string-9aa80c13" for="ctCookieInput">Cookie String</label>
+                                <textarea data-cl-i18n-placeholder="ui.paste-your-session-cookie-value-here-fcbe4425" id="ctCookieInput" class="glass-input" rows="2" placeholder="Paste your session cookie value here" style="font-family: monospace; font-size: 12px; resize: vertical;"></textarea>
                             </div>
                             <div class="ct-cookie-instructions">
                                 <details>
-                                    <summary><i class="fa-solid fa-circle-question"></i> How to get your session cookie</summary>
+                                    <summary data-cl-i18n-text="ui.how-to-get-your-session-cookie-c1126340"><i class="fa-solid fa-circle-question"></i> How to get your session cookie</summary>
                                     <ol>
-                                        <li>Log in to <a href="https://character-tavern.com" target="_blank">character-tavern.com</a> in your browser</li>
-                                        <li>Open DevTools (<code>F12</code>) → <strong>Application</strong> tab → <strong>Cookies</strong></li>
-                                        <li>Find the <code>session</code> cookie for <code>character-tavern.com</code></li>
-                                        <li>Copy and paste the value here</li>
+                                        <li data-cl-i18n-text="ui.log-in-to-1ccafd97 ui.in-your-browser-6b4c9f2a">Log in to <a href="https://character-tavern.com" target="_blank">character-tavern.com</a> in your browser</li>
+                                        <li data-cl-i18n-text="ui.open-devtools-a7b1d8a9 ui.tab-f2c82d34">Open DevTools (<code>F12</code>) → <strong data-cl-i18n-text="ui.application">Application</strong> tab → <strong data-cl-i18n-text="ui.cookies-8dc8cbbb">Cookies</strong></li>
+                                        <li data-cl-i18n-text="ui.find-the-1d84e3ca ui.cookie-for-ca7aeae2">Find the <code>session</code> cookie for <code>character-tavern.com</code></li>
+                                        <li data-cl-i18n-text="ui.copy-and-paste-the-value-here-7f1f5e09">Copy and paste the value here</li>
                                     </ol>
-                                    <p class="ct-cookie-note"><i class="fa-solid fa-clock"></i> The session cookie expires after ~10 days. You'll need to re-paste when it expires.</p>
+                                    <p data-cl-i18n-text="ui.the-session-cookie-expires-after-10-0d3f9206" class="ct-cookie-note"><i class="fa-solid fa-clock"></i> The session cookie expires after ~10 days. You'll need to re-paste when it expires.</p>
                                 </details>
                             </div>
                         </div>
 
                         <div class="browse-login-actions" style="margin-top: 12px;">
-                            <button id="ctSaveCookieBtn" class="action-btn primary">
+                            <button data-cl-i18n-text="ui.save-connect" id="ctSaveCookieBtn" class="action-btn primary">
                                 <i class="fa-solid fa-plug"></i> Save &amp; Connect
                             </button>
-                            <button id="ctLogoutBtn" class="action-btn danger" style="display:none;">
+                            <button data-cl-i18n-text="ui.disconnect-492fa1fd" id="ctLogoutBtn" class="action-btn danger" style="display:none;">
                                 <i class="fa-solid fa-plug-circle-xmark"></i> Disconnect
                             </button>
                             <a href="https://character-tavern.com" target="_blank" class="action-btn secondary">
@@ -1811,17 +1771,17 @@ class ChartavernBrowseView extends BrowseView {
                 <div class="browse-char-header-info">
                     <img id="ctCharAvatar" src="/img/ai4.png" alt="" class="browse-char-avatar">
                     <div>
-                        <h2 id="ctCharName">Character Name</h2>
-                        <p class="browse-char-meta">
-                            by <a id="ctCharCreator" class="browse-meta-identity" href="#" title="Click to see all characters by this author">Creator</a>
+                        <h2 data-cl-i18n-text="ui.character-name" id="ctCharName">Character Name</h2>
+                        <p data-cl-i18n-text="ui.by-0d5228c8" class="browse-char-meta">
+                            by <a data-cl-i18n-title="ui.click-to-see-all-characters-by-this" data-cl-i18n-text="ui.creator" id="ctCharCreator" class="browse-meta-identity" href="#" title="Click to see all characters by this author">Creator</a>
                         </p>
                     </div>
                 </div>
                 <div class="modal-controls">
-                    <a id="ctOpenInBrowserBtn" href="#" target="_blank" class="action-btn secondary" title="Open on CharacterTavern">
+                    <a data-cl-i18n-title="ui.open-on-charactertavern" data-cl-i18n-text="ui.open" id="ctOpenInBrowserBtn" href="#" target="_blank" class="action-btn secondary" title="Open on CharacterTavern">
                         <i class="fa-solid fa-external-link"></i> Open
                     </a>
-                    <button id="ctImportBtn" class="action-btn primary" title="Download to SillyTavern">
+                    <button data-cl-i18n-title="ui.download-to-sillytavern" data-cl-i18n-text="ui.import" id="ctImportBtn" class="action-btn primary" title="Download to SillyTavern">
                         <i class="fa-solid fa-download"></i> Import
                     </button>
                     <button class="close-btn" id="ctCharClose">&times;</button>
@@ -1835,27 +1795,27 @@ class ChartavernBrowseView extends BrowseView {
 
                 <div class="browse-char-meta-grid">
                     <div class="browse-char-stats">
-                        <div class="browse-stat">
+                        <div data-cl-i18n-text="ui.tokens-77a66397" class="browse-stat">
                             <i class="fa-solid fa-message"></i>
                             <span id="ctCharTokens">0</span> tokens
                         </div>
-                        <div class="browse-stat">
+                        <div data-cl-i18n-text="ui.downloads-1182c122" class="browse-stat">
                             <i class="fa-solid fa-download"></i>
                             <span id="ctCharDownloads">0</span> downloads
                         </div>
-                        <div class="browse-stat">
+                        <div data-cl-i18n-text="ui.likes-f205d557" class="browse-stat">
                             <i class="fa-solid fa-heart"></i>
                             <span id="ctCharLikes">0</span> likes
                         </div>
                         <div class="browse-stat">
                             <i class="fa-solid fa-calendar"></i>
-                            <span id="ctCharDate">Unknown</span>
+                            <span data-cl-i18n-text="ui.unknown" id="ctCharDate">Unknown</span>
                         </div>
-                        <div class="browse-stat" id="ctCharGreetingsStat" style="display: none;">
+                        <div data-cl-i18n-text="ui.greetings-a3661db7" class="browse-stat" id="ctCharGreetingsStat" style="display: none;">
                             <i class="fa-solid fa-comment-dots"></i>
                             <span id="ctCharGreetingsCount">0</span> greetings
                         </div>
-                        <div class="browse-stat" id="ctCharLorebookStat" style="display: none;">
+                        <div data-cl-i18n-text="ui.lorebook" class="browse-stat" id="ctCharLorebookStat" style="display: none;">
                             <i class="fa-solid fa-book"></i>
                             Lorebook
                         </div>
@@ -1865,7 +1825,7 @@ class ChartavernBrowseView extends BrowseView {
 
                 <!-- Creator's Notes -->
                 <div class="browse-char-section" id="ctCharCreatorNotesSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="ctCharCreatorNotes" data-label="Creator's Notes" data-icon="fa-solid fa-feather-pointed" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="ui.creator-s-notes" class="browse-section-title" data-section="ctCharCreatorNotes" data-label="Creator's Notes" data-icon="fa-solid fa-feather-pointed" title="Click to expand">
                         <i class="fa-solid fa-feather-pointed"></i> Creator's Notes
                     </h3>
                     <div id="ctCharCreatorNotes" class="scrolling-text"></div>
@@ -1873,7 +1833,7 @@ class ChartavernBrowseView extends BrowseView {
 
                 <!-- Description -->
                 <div class="browse-char-section" id="ctCharDescriptionSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="ctCharDescription" data-label="Description" data-icon="fa-solid fa-scroll" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="smart.field.description" class="browse-section-title" data-section="ctCharDescription" data-label="Description" data-icon="fa-solid fa-scroll" title="Click to expand">
                         <i class="fa-solid fa-scroll"></i> Description
                     </h3>
                     <div id="ctCharDescription" class="scrolling-text"></div>
@@ -1881,7 +1841,7 @@ class ChartavernBrowseView extends BrowseView {
 
                 <!-- Scenario -->
                 <div class="browse-char-section" id="ctCharScenarioSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="ctCharScenario" data-label="Scenario" data-icon="fa-solid fa-theater-masks" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="smart.field.scenario" class="browse-section-title" data-section="ctCharScenario" data-label="Scenario" data-icon="fa-solid fa-theater-masks" title="Click to expand">
                         <i class="fa-solid fa-theater-masks"></i> Scenario
                     </h3>
                     <div id="ctCharScenario" class="scrolling-text"></div>
@@ -1889,16 +1849,16 @@ class ChartavernBrowseView extends BrowseView {
 
                 <!-- Example Dialogs -->
                 <div class="browse-char-section browse-section-collapsed" id="ctCharExamplesSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="ctCharExamples" data-label="Example Dialogs" data-icon="fa-solid fa-comments" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="ui.example-dialogs" class="browse-section-title" data-section="ctCharExamples" data-label="Example Dialogs" data-icon="fa-solid fa-comments" title="Click to expand">
                         <i class="fa-solid fa-comments"></i> Example Dialogs
-                        <span class="browse-section-inline-toggle" title="Toggle inline"><i class="fa-solid fa-chevron-down"></i></span>
+                        <span data-cl-i18n-title="ui.toggle-inline" class="browse-section-inline-toggle" title="Toggle inline"><i class="fa-solid fa-chevron-down"></i></span>
                     </h3>
                     <div id="ctCharExamples" class="scrolling-text"></div>
                 </div>
 
                 <!-- First Message -->
                 <div class="browse-char-section" id="ctCharFirstMsgSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="ctCharFirstMsg" data-label="First Message" data-icon="fa-solid fa-message" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="ui.first-message" class="browse-section-title" data-section="ctCharFirstMsg" data-label="First Message" data-icon="fa-solid fa-message" title="Click to expand">
                         <i class="fa-solid fa-message"></i> First Message
                     </h3>
                     <div id="ctCharFirstMsg" class="scrolling-text first-message-preview"></div>
@@ -1906,7 +1866,7 @@ class ChartavernBrowseView extends BrowseView {
 
                 <!-- Alternate Greetings -->
                 <div class="browse-char-section" id="ctCharAltGreetingsSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="browseAltGreetings" data-label="Alternate Greetings" data-icon="fa-solid fa-comments" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="ui.alternate-greetings" class="browse-section-title" data-section="browseAltGreetings" data-label="Alternate Greetings" data-icon="fa-solid fa-comments" title="Click to expand">
                         <i class="fa-solid fa-comments"></i> Alternate Greetings <span class="browse-section-count" id="ctCharAltGreetingsCount"></span>
                     </h3>
                     <div id="ctCharAltGreetings" class="browse-alt-greetings-list"></div>
@@ -1944,9 +1904,12 @@ class ChartavernBrowseView extends BrowseView {
 
     applyDefaults(defaults) {
         if (defaults.sort) {
-            ctSortMode = defaults.sort;
+            ctSortMode = normalizeCtSort(defaults.sort);
             const el = document.getElementById('ctSortSelect');
-            if (el) el.value = defaults.sort;
+            if (el) {
+                el.value = ctSortMode;
+                el._customSelect?.refresh?.();
+            }
         }
         if (defaults.hideOwned) {
             ctFilterHideOwned = true;
@@ -1977,7 +1940,7 @@ class ChartavernBrowseView extends BrowseView {
             ctExcludeTags = new Set();
             ctMinTokens = 0;
             ctMaxTokens = 0;
-            ctSortMode = 'most_popular';
+            ctSortMode = 'best';
             ctNsfwEnabled = false;
             ctSelectedChar = null;
         }
@@ -2021,7 +1984,8 @@ class ChartavernBrowseView extends BrowseView {
 const chartavernBrowseView = new ChartavernBrowseView(null);
 
 // Expose for library.js to call from viewOnProvider (linked character preview)
-window.openCtCharPreview = function(hit) {
+window.openCtCharPreview = function(hit, { discovery = false } = {}) {
+    if (discovery) wireCtPreview();
     openPreviewModal(hit);
 };
 

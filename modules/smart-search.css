@@ -1,0 +1,23 @@
+#smartSearchControls:has(.ss-panel:not([hidden])) { padding: .3rem .6rem 0; }
+#smartSearchControls[hidden], #smartSearchToggle[hidden], #findSimilarCharacter[hidden] { display: none; }
+#findSimilarCharacter:not([hidden]) { margin: 0 .4rem .6rem 0; }
+.ss-panel { padding: .65rem 1rem; border-bottom: 1px solid var(--glass-border); color: var(--text-primary); }
+.ss-panel [hidden], .ss-panel[hidden] { display: none; }
+.ss-row { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; margin-bottom: .35rem; }
+.ss-row label { display: grid; gap: .15rem; min-width: 0; max-width: 100%; }
+.ss-row .ss-query { flex: 1 1 16rem; }
+.ss-panel select, .ss-panel input {
+    background: var(--bg-secondary, #262626); color: inherit; border: 1px solid var(--glass-border);
+    border-radius: .4rem; max-width: 100%; min-width: 0; padding: .35rem .5rem;
+}
+.ss-panel input[type=number] { width: 7rem; }
+.ss-panel .action-btn { white-space: normal; }
+.ss-panel p { margin: .25rem 0; line-height: 1.4; overflow-wrap: anywhere; }
+.ss-panel p:empty { display: none; }
+.ss-panel details { margin: .25rem 0; }
+.ss-panel ol { margin: .35rem 0; max-height: 9rem; overflow: auto; overflow-wrap: anywhere; }
+.ss-rank { margin-inline-end: .3em; font-weight: 650; color: var(--accent); }
+@media (max-width: 620px) {
+    .ss-panel { padding: .5rem .75rem; }
+    .ss-row .ss-query { flex-basis: 100%; order: 2; }
+}

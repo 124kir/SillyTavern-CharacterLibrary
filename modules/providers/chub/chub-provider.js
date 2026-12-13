@@ -1,3 +1,4 @@
+import { t as clLocaleLabel } from '../../i18n.js';
 // ChubAI Provider - full implementation for the Chub character source
 //
 // Handles browsing, linking, metadata fetching, update checking, and
@@ -239,8 +240,8 @@ class ChubProvider extends ProviderBase {
 
     // ── Remote Data ─────────────────────────────────────────
 
-    async fetchMetadata(fullPath) {
-        return fetchChubMetadata(fullPath);
+    async fetchMetadata(fullPath, options) {
+        return fetchChubMetadata(fullPath, options);
     }
 
     /**
@@ -370,7 +371,7 @@ class ChubProvider extends ProviderBase {
         return [
             {
                 path: 'extensions.chub.tagline',
-                label: 'Chub Tagline',
+                get label() { return clLocaleLabel("ui.chub-tagline-b4c980f4"); },
                 icon: 'fa-solid fa-quote-left',
                 optional: true,
                 group: 'tagline',
@@ -548,7 +549,7 @@ class ChubProvider extends ProviderBase {
         return [
             {
                 key: 'chubToken',
-                label: 'URQL Token',
+                get label() { return clLocaleLabel("ui.urql-token-e443b700"); },
                 type: 'password',
                 defaultValue: null,
                 hint: 'Token for ChubAI API authentication',
@@ -556,28 +557,28 @@ class ChubProvider extends ProviderBase {
             },
             {
                 key: 'chubRememberToken',
-                label: 'Remember token between sessions',
+                get label() { return clLocaleLabel("ui.remember-token-between-sessions-58b4b57c"); },
                 type: 'checkbox',
                 defaultValue: false,
                 section: 'Authentication'
             },
             {
                 key: 'includeProviderGallery',
-                label: 'Include provider gallery images',
+                get label() { return clLocaleLabel("ui.include-provider-gallery-images-cf1c42c7"); },
                 type: 'checkbox',
                 defaultValue: true,
                 section: 'Media'
             },
             {
                 key: 'showProviderTagline',
-                label: 'Show Chub tagline in character details',
+                get label() { return clLocaleLabel("ui.show-chub-tagline-in-character-details-9ee529c9"); },
                 type: 'checkbox',
                 defaultValue: true,
                 section: 'Display'
             },
             {
                 key: 'chubUseV4Api',
-                label: 'Use V4 Git API for card updates',
+                get label() { return clLocaleLabel("ui.use-v4-git-api-for-card-2df95726"); },
                 type: 'checkbox',
                 defaultValue: false,
                 hint: 'More accurate but slower. Uses the Git repository directly.',
@@ -690,8 +691,9 @@ class ChubProvider extends ProviderBase {
 
     async importCharacter(fullPath, hitData, options = {}) {
         try {
-            let metadata = await this.fetchMetadata(fullPath);
-            if (!metadata || !metadata.definition) {
+            let metadata = await this.fetchMetadata(fullPath, { strict:true, signal:options.signal });
+            if (!metadata) throw Object.assign(new Error('Chub card was not found'), { status:404, code:'not-found' });
+            if (!metadata.definition) {
                 throw new Error('Could not fetch character data from API');
             }
 
@@ -741,6 +743,7 @@ class ChubProvider extends ProviderBase {
             chubMetadataCache.delete(fullPath);
 
             return await importFromPng({
+                provider: this, signal: options.signal,
                 characterCard, imageBuffer,
                 fileName: `chub_${slugify(characterName)}.png`,
                 characterName, hasGallery,
@@ -751,7 +754,7 @@ class ChubProvider extends ProviderBase {
             });
         } catch (error) {
             console.error(`[ChubProvider] importCharacter failed for ${fullPath}:`, error);
-            return { success: false, error: error.message };
+            return { success:false, error:error.message, status:error.status, retryAfter:error.retryAfter, code:error.code };
         }
     }
 

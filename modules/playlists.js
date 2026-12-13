@@ -1,4 +1,6 @@
+import { t as clLocaleText } from './i18n.js';
 import CoreAPI from './core-api.js';
+import { QUARANTINE_ID, readReview } from './duplicate-review-storage.js';
 
 const esc = (s) => CoreAPI.escapeHtml(s);
 
@@ -13,6 +15,20 @@ let playlistsData = null;   // { version, playlists: {}, order: [] }
 let loaded = false;
 let saving = false;
 let saveQueued = false;
+let quarantine = null, quarantineEpoch = 0, quarantineAvatars = new Set();
+
+export function showDuplicateQuarantine(members) {
+    quarantineEpoch++;
+    const characters = Object.keys(members);
+    quarantineAvatars = new Set(characters);
+    quarantine = characters.length ? {
+        uid:QUARANTINE_ID, get name() { return clLocaleText('ui.duplicate-quarantine'); },
+        get description() { return clLocaleText("ui.virtual-collection-managed-in-duplicate-manager-c7b99d64"); },
+        icon:'fa-solid fa-box-archive', characters, virtual:true,
+    } : null;
+    CoreAPI.refreshPlaylistFilterIfActive(QUARANTINE_ID);
+    CoreAPI.refreshPlaylistBadges();
+}
 
 // ========================================
 // FILE I/O
@@ -93,7 +109,7 @@ async function savePlaylists() {
         await fileUpload(PLAYLISTS_FILE, playlistsData);
     } catch (e) {
         console.error('[Playlists] Save failed:', e.message);
-        CoreAPI.showToast('Failed to save playlists', 'error');
+        CoreAPI.showToast(clLocaleText("ui.failed-to-save-playlists-afa0ef64"), 'error');
     } finally {
         saving = false;
         if (saveQueued) {
@@ -200,41 +216,39 @@ function playlistNameExists(name, excludeUid = null) {
 }
 
 function getAllPlaylists() {
-    if (!playlistsData) return [];
-    return playlistsData.order
+    const manual = (playlistsData?.order || [])
         .filter(id => playlistsData.playlists[id])
         .map(id => ({ uid: id, ...playlistsData.playlists[id] }));
+    return quarantine ? [...manual, quarantine] : manual;
 }
 
 function getPlaylist(uid) {
+    if (uid === QUARANTINE_ID) return quarantine;
     if (!playlistsData?.playlists[uid]) return null;
     return { uid, ...playlistsData.playlists[uid] };
 }
 
 function getPlaylistCharacters(uid) {
-    if (!playlistsData?.playlists[uid]) return [];
-    const avatars = playlistsData.playlists[uid].characters;
+    const avatars = getPlaylist(uid)?.characters || [];
     const all = CoreAPI.getAllCharacters() || [];
     const byAvatar = new Map(all.map(c => [c.avatar, c]));
     return avatars.map(a => byAvatar.get(a)).filter(Boolean);
 }
 
 function getPlaylistAvatarSet(uid) {
-    if (!playlistsData?.playlists[uid]) return new Set();
-    return new Set(playlistsData.playlists[uid].characters);
+    return new Set(getPlaylist(uid)?.characters || []);
 }
 
 function getPlaylistsForChar(avatar) {
-    if (!playlistsData) return [];
-    return playlistsData.order
-        .filter(id => {
-            const pl = playlistsData.playlists[id];
-            return pl && pl.characters.includes(avatar);
-        })
-        .map(id => ({ uid: id, ...playlistsData.playlists[id] }));
+    const lists = (playlistsData?.order || [])
+        .filter(id => playlistsData.playlists[id]?.characters.includes(avatar))
+        .map(id => ({ uid:id, ...playlistsData.playlists[id] }));
+    if (quarantineAvatars.has(avatar)) lists.push(quarantine);
+    return lists;
 }
 
 function isCharInAnyPlaylist(avatar) {
+    if (quarantineAvatars.has(avatar)) return true;
     if (!playlistsData) return false;
     for (const id of playlistsData.order) {
         const pl = playlistsData.playlists[id];
@@ -260,17 +274,6 @@ async function onCharacterDeleted(avatar) {
     if (changed) await savePlaylists();
 }
 
-async function pruneDeletedCharacters() {
-    if (!playlistsData) return;
-    const validAvatars = new Set(CoreAPI.getAllCharacters().map(c => c.avatar));
-    let changed = false;
-    for (const pl of Object.values(playlistsData.playlists)) {
-        const before = pl.characters.length;
-        pl.characters = pl.characters.filter(a => validAvatars.has(a));
-        if (pl.characters.length !== before) changed = true;
-    }
-    if (changed) await savePlaylists();
-}
 
 // ========================================
 // PLAYLIST PICKER MODAL
@@ -289,17 +292,17 @@ function injectPickerModal() {
     <div id="playlistPickerModal" class="cl-modal cl-modal-drawer cl-drawer-partial">
         <div class="cl-modal-content" style="max-width: calc(420px * var(--modal-scale, 1));">
             <div class="cl-modal-header">
-                <h3><i class="fa-solid fa-list-ul"></i> Add to Playlist</h3>
+                <h3 data-cl-i18n-text="ui.add-to-playlist-9b35a3bd"><i class="fa-solid fa-list-ul"></i> Add to Playlist</h3>
                 <span id="playlistPickerCount" class="pl-picker-count"></span>
                 <button id="playlistPickerCloseBtn" class="cl-modal-close"><i class="fa-solid fa-xmark"></i></button>
             </div>
             <div class="cl-modal-body" style="padding: 0;">
                 <div class="pl-picker-search-wrap">
                     <i class="fa-solid fa-magnifying-glass pl-picker-search-icon"></i>
-                    <input type="search" id="playlistPickerSearch" class="cl-input pl-picker-search" placeholder="Search or create..." maxlength="100" autocomplete="one-time-code">
+                    <input data-cl-i18n-placeholder="ui.search-or-create-45444d20" type="search" id="playlistPickerSearch" class="cl-input pl-picker-search" placeholder="Search or create..." maxlength="100" autocomplete="one-time-code">
                 </div>
                 <div id="playlistPickerList" class="pl-picker-list"></div>
-                <div id="playlistPickerEmpty" class="pl-picker-empty">No playlists yet. Type a name above to create one.</div>
+                <div data-cl-i18n-text="ui.no-playlists-yet-type-a-name-41115d38" id="playlistPickerEmpty" class="pl-picker-empty">No playlists yet. Type a name above to create one.</div>
             </div>
         </div>
     </div>`;
@@ -322,7 +325,7 @@ function injectPickerModal() {
     window.registerOverlay?.({ id: 'playlistPickerModal', tier: 7, close: () => closePlaylistPicker(), visible: (el) => el.classList.contains('visible') });
 }
 
-const plCreateRowHtml = (q) => `<i class="fa-solid fa-plus pl-create-row-icon"></i><span class="pl-create-row-text">Create <strong>${esc(q)}</strong></span>`;
+const plCreateRowHtml = (q) => `<i class="fa-solid fa-plus pl-create-row-icon"></i><span data-cl-i18n-text="ui.create-06c35960" class="pl-create-row-text">Create <strong>${esc(q)}</strong></span>`;
 
 function filterPickerList() {
     CoreAPI.filterListWithInlineCreate({
@@ -348,7 +351,7 @@ async function openPlaylistPicker(avatars) {
     renderPickerList();
 
     const countEl = document.getElementById('playlistPickerCount');
-    countEl.textContent = avatars.length === 1 ? '1 character' : `${avatars.length} characters`;
+    countEl.textContent = avatars.length === 1 ? clLocaleText("ui.1-character-fa5e2097") : clLocaleText("ui.characters-b7c3cf1e", { p0: (avatars.length) });
 
     document.getElementById('playlistPickerModal').classList.add('visible');
 }
@@ -361,7 +364,7 @@ function closePlaylistPicker() {
 function renderPickerList() {
     const listEl = document.getElementById('playlistPickerList');
     const emptyEl = document.getElementById('playlistPickerEmpty');
-    const playlists = getAllPlaylists();
+    const playlists = getAllPlaylists().filter(playlist => !playlist.virtual);
 
     if (!playlists.length) {
         listEl.innerHTML = '';
@@ -413,10 +416,10 @@ async function handlePickerRowClick(e) {
 
     if (inCount === pickerAvatars.length) {
         await removeFromPlaylist(uid, pickerAvatars);
-        CoreAPI.showToast(`Removed from "${pl.name}"`, 'info');
+        CoreAPI.showToast(clLocaleText("ui.removed-from-9b176c20", { p0: (pl.name) }), 'info');
     } else {
         const added = await addToPlaylist(uid, pickerAvatars);
-        if (added > 0) CoreAPI.showToast(`Added to "${pl.name}"`, 'success');
+        if (added > 0) CoreAPI.showToast(clLocaleText("ui.added-to-c387e106", { p0: (pl.name) }), 'success');
     }
     renderPickerList();
     // badges + sidebar refresh now lives in the mutation primitives
@@ -428,7 +431,7 @@ async function handlePickerCreate() {
     if (!name) return;
 
     if (playlistNameExists(name)) {
-        CoreAPI.showToast(`A playlist named "${name}" already exists`, 'warning');
+        CoreAPI.showToast(clLocaleText("ui.a-playlist-named-already-exists-e0571b84", { p0: (name) }), 'warning');
         return;
     }
 
@@ -438,7 +441,7 @@ async function handlePickerCreate() {
     }
     input.value = '';
     renderPickerList();
-    CoreAPI.showToast(`Created "${name}"`, 'success');
+    CoreAPI.showToast(clLocaleText("ui.created-9b97fd35", { p0: (name) }), 'success');
 }
 
 // ========================================
@@ -496,16 +499,16 @@ function injectManageModal() {
     <div id="playlistManageModal" class="cl-modal">
         <div class="cl-modal-content" style="max-width: calc(500px * var(--modal-scale, 1));">
             <div class="cl-modal-header">
-                <h3><i class="fa-solid fa-list-ul"></i> Manage Playlists</h3>
+                <h3 data-cl-i18n-text="ui.manage-playlists"><i class="fa-solid fa-list-ul"></i> Manage Playlists</h3>
                 <button id="playlistManageCloseBtn" class="cl-modal-close"><i class="fa-solid fa-xmark"></i></button>
             </div>
             <div class="cl-modal-body" style="padding: 0;">
                 <div class="pl-manage-search-wrap">
                     <i class="fa-solid fa-magnifying-glass pl-manage-search-icon"></i>
-                    <input type="search" id="playlistManageSearch" class="cl-input pl-manage-search" placeholder="Search or create..." maxlength="100" autocomplete="one-time-code">
+                    <input data-cl-i18n-placeholder="ui.search-or-create-45444d20" type="search" id="playlistManageSearch" class="cl-input pl-manage-search" placeholder="Search or create..." maxlength="100" autocomplete="one-time-code">
                 </div>
                 <div id="playlistManageList" class="pl-manage-list"></div>
-                <div id="playlistManageEmpty" class="pl-picker-empty">No playlists yet. Type a name above to create one.</div>
+                <div data-cl-i18n-text="ui.no-playlists-yet-type-a-name-41115d38" id="playlistManageEmpty" class="pl-picker-empty">No playlists yet. Type a name above to create one.</div>
             </div>
         </div>
     </div>`;
@@ -590,7 +593,7 @@ function closePlaylistManager() {
 function renderManageList() {
     const listEl = document.getElementById('playlistManageList');
     const emptyEl = document.getElementById('playlistManageEmpty');
-    const playlists = getAllPlaylists();
+    const playlists = getAllPlaylists().filter(playlist => !playlist.virtual);
 
     if (!playlists.length) {
         listEl.innerHTML = '';
@@ -605,10 +608,10 @@ function renderManageList() {
         const iconInner = pl.icon ? `<i class="${esc(pl.icon)}"${iconColor}></i>` : `<i class="fa-solid fa-icons" style="opacity:0.3"></i>`;
         const count = pl.characters.length;
         return `<div class="pl-manage-row" data-uid="${esc(pl.uid)}">
-            <button class="pl-manage-icon-btn" title="Change icon">${iconInner}</button>
+            <button data-cl-i18n-title="ui.change-icon-c59a09f9" class="pl-manage-icon-btn" title="Change icon">${iconInner}</button>
             <input type="text" class="pl-manage-name cl-input" value="${esc(pl.name)}" maxlength="100" autocomplete="one-time-code">
             <span class="pl-manage-count">${count}</span>
-            <button class="pl-manage-delete" title="Delete playlist"><i class="fa-solid fa-trash"></i></button>
+            <button data-cl-i18n-title="ui.delete-playlist-a9d8ff89" class="pl-manage-delete" title="Delete playlist"><i class="fa-solid fa-trash"></i></button>
         </div>`;
     }).join('');
 
@@ -651,7 +654,7 @@ function toggleIconPicker(btn) {
             const title = c || 'No color';
             return `<button class="pl-color-swatch" data-color="${c}" style="${style}" title="${title}"></button>`;
         }).join('');
-        iconPickerEl.innerHTML = `<div class="pl-icon-picker-icons">${iconsHtml}</div><div class="pl-icon-picker-colors"><span class="pl-icon-picker-label">Color</span>${swatchesHtml}</div>`;
+        iconPickerEl.innerHTML = `<div class="pl-icon-picker-icons">${iconsHtml}</div><div class="pl-icon-picker-colors"><span data-cl-i18n-text="ui.color" class="pl-icon-picker-label">Color</span>${swatchesHtml}</div>`;
         document.body.appendChild(iconPickerEl);
 
         iconPickerEl.addEventListener('click', (e) => {
@@ -705,7 +708,7 @@ async function handleManageRename(uid, newName) {
     const trimmed = newName.trim();
     if (!trimmed) return;
     if (playlistNameExists(trimmed, uid)) {
-        CoreAPI.showToast(`A playlist named "${trimmed}" already exists`, 'warning');
+        CoreAPI.showToast(clLocaleText("ui.a-playlist-named-already-exists-e0571b84", { p0: (trimmed) }), 'warning');
         renderManageList();
         return;
     }
@@ -724,7 +727,7 @@ async function handleManageDelete(uid) {
 
     await deletePlaylist(uid);
     renderManageList();
-    CoreAPI.showToast(`Deleted "${pl.name}"`, 'info');
+    CoreAPI.showToast(clLocaleText("ui.deleted-66c7fce0", { p0: (pl.name) }), 'info');
 }
 
 async function handleManageCreate() {
@@ -733,14 +736,14 @@ async function handleManageCreate() {
     if (!name) return;
 
     if (playlistNameExists(name)) {
-        CoreAPI.showToast(`A playlist named "${name}" already exists`, 'warning');
+        CoreAPI.showToast(clLocaleText("ui.a-playlist-named-already-exists-e0571b84", { p0: (name) }), 'warning');
         return;
     }
 
     await createPlaylist(name);
     input.value = '';
     renderManageList();
-    CoreAPI.showToast(`Created "${name}"`, 'success');
+    CoreAPI.showToast(clLocaleText("ui.created-9b97fd35", { p0: (name) }), 'success');
 }
 
 // ========================================
@@ -748,11 +751,15 @@ async function handleManageCreate() {
 // ========================================
 
 function init() {
+    const epoch = quarantineEpoch;
+    void readReview().then(({ doc }) => {
+        if (quarantineEpoch === epoch && Object.keys(doc.quarantine).length) showDuplicateQuarantine(doc.quarantine);
+    }).catch(() => {});
     loadPlaylists()
         .then(() => CoreAPI.refreshPlaylistBadges())
         .catch(err => {
             console.error('[Playlists] init load failed:', err);
-            CoreAPI.showToast?.('Could not load playlists. Existing playlists may not appear until the issue is fixed.', 'error', 6000);
+            CoreAPI.showToast?.(clLocaleText("ui.could-not-load-playlists-existing-playlists-d0e2e5d4"), 'error', 6000);
         });
 }
 
@@ -770,7 +777,6 @@ export {
     getPlaylistsForChar,
     isCharInAnyPlaylist,
     onCharacterDeleted,
-    pruneDeletedCharacters,
     openPlaylistPicker,
     openPlaylistManager,
 };

@@ -460,7 +460,7 @@
 }
 
 .chat-card.active::before {
-    content: "CURRENT";
+    content: var(--cl-label-current, "CURRENT");
     position: absolute;
     top: 8px;
     right: 8px;

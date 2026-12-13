@@ -1,3 +1,6 @@
+import { markupText as clLocaleMarkup } from './i18n.js';
+import { t as clLocaleText } from './i18n.js';
+import { t as clText } from './i18n.js';
 // Lorebook Manager: full-screen manager for standalone World Info files (list/edit/create/rename/
 // duplicate/import/export) via ST's /worldinfo helpers. Character-embedded books edit in the detail modal.
 
@@ -11,43 +14,43 @@ const esc = (s) => CoreAPI.escapeHtml(String(s ?? ''));
 // ========================================
 
 const POSITION_OPTIONS = [
-    [0, 'Before Character Defs'],
-    [1, 'After Character Defs'],
-    [2, "Top of Author's Note"],
-    [3, "Bottom of Author's Note"],
-    [4, '@ Depth'],
-    [5, 'Top of Example Msgs'],
-    [6, 'Bottom of Example Msgs'],
-    [7, 'Outlet (named macro)'],
+    [0, "ui.before-character-defs-40589f3f"],
+    [1, "ui.after-character-defs-96fecd1f"],
+    [2, "ui.top-of-author-s-note-287cb040"],
+    [3, "ui.bottom-of-author-s-note-5e38db87"],
+    [4, "ui.depth-d9082ad4"],
+    [5, "ui.top-of-example-msgs-c6214b7b"],
+    [6, "ui.bottom-of-example-msgs-24007a4f"],
+    [7, "ui.outlet-named-macro-f9c0cd15"],
 ];
 
 const LOGIC_OPTIONS = [
-    [0, 'AND ANY'],
-    [3, 'AND ALL'],
-    [2, 'NOT ANY'],
-    [1, 'NOT ALL'],
+    [0, "ui.and-any-f2f80ee9"],
+    [3, "ui.and-all-465270d4"],
+    [2, "ui.not-any-e0b4e6d9"],
+    [1, "ui.not-all-6de21d8e"],
 ];
 
 const ROLE_OPTIONS = [
-    [0, 'System'],
-    [1, 'User'],
-    [2, 'Assistant'],
+    [0, "ui.system-4a4f9709"],
+    [1, "ui.user-6f8ce2fc"],
+    [2, "ui.assistant"],
 ];
 
 const TRISTATE_OPTIONS = [
-    ['', 'Use global'],
-    ['true', 'Yes'],
-    ['false', 'No'],
+    ['', "ui.use-global-a974dfbb"],
+    ['true', "ui.yes"],
+    ['false', "ui.no"],
 ];
 
 // Matching-source toggles ST scans beyond the chat log (newer WI feature).
 const MATCH_SOURCES = [
-    ['matchPersonaDescription', 'Persona description'],
-    ['matchCharacterDescription', 'Character description'],
-    ['matchCharacterPersonality', 'Character personality'],
-    ['matchCharacterDepthPrompt', 'Character depth prompt'],
-    ['matchScenario', 'Scenario'],
-    ['matchCreatorNotes', 'Creator notes'],
+    ['matchPersonaDescription', "ui.persona-description-e3ee3829"],
+    ['matchCharacterDescription', "ui.character-description-a7bbedb6"],
+    ['matchCharacterPersonality', "ui.character-personality-24da18e9"],
+    ['matchCharacterDepthPrompt', "ui.character-depth-prompt-80978bb9"],
+    ['matchScenario', "smart.field.scenario"],
+    ['matchCreatorNotes', "collection.field.creatorNotes"],
 ];
 
 // Nullable numeric fields: empty input means "inherit the global WI setting".
@@ -229,9 +232,9 @@ function createModal() {
     <div id="lorebookModal" class="modal-overlay hidden">
         <div class="modal-glass lb-modal-glass">
             <div class="modal-header lb-header">
-                <h2><i class="fa-solid fa-book-atlas"></i> Lorebooks</h2>
+                <h2 data-cl-i18n-text="ui.lorebooks"><i class="fa-solid fa-book-atlas"></i> Lorebooks</h2>
                 <div class="modal-controls">
-                    <button class="close-btn" id="lbCloseBtn" title="Close">&times;</button>
+                    <button data-cl-i18n-title="ui.close" class="close-btn" id="lbCloseBtn" title="Close">&times;</button>
                 </div>
             </div>
 
@@ -239,19 +242,19 @@ function createModal() {
                 <aside class="lb-sidebar">
                     <div class="lb-sidebar-actions">
                         <div class="lb-split-btn">
-                            <button class="lb-newbook-btn" id="lbNewBtn" title="Create a new blank lorebook">
+                            <button data-cl-i18n-title="ui.create-a-new-blank-lorebook-93d4ad05" data-cl-i18n-text="ui.new-05466283" class="lb-newbook-btn" id="lbNewBtn" title="Create a new blank lorebook">
                                 <i class="fa-solid fa-plus"></i> New
                             </button>
-                            <button class="lb-newbook-btn lb-split-caret" id="lbNewCaret" title="More ways to create" aria-label="More ways to create">
+                            <button data-cl-i18n-title="ui.more-ways-to-create-38a05b96" data-cl-i18n-aria-label="ui.more-ways-to-create-38a05b96" class="lb-newbook-btn lb-split-caret" id="lbNewCaret" title="More ways to create" aria-label="More ways to create">
                                 <i class="fa-solid fa-caret-down"></i>
                             </button>
                             <div class="lb-split-menu hidden" id="lbNewMenu">
-                                <button class="dropdown-item" id="lbAiBtn">
+                                <button data-cl-i18n-text="ui.generate-with-ai-5b2b623f" class="dropdown-item" id="lbAiBtn">
                                     <i class="fa-solid fa-wand-magic-sparkles"></i> Generate with AI
                                 </button>
                             </div>
                         </div>
-                        <button class="lb-import-btn" id="lbImportBtn" title="Import a lorebook file (.json)">
+                        <button data-cl-i18n-title="ui.import-a-lorebook-file-json-b89ee188" data-cl-i18n-text="ui.import" class="lb-import-btn" id="lbImportBtn" title="Import a lorebook file (.json)">
                             <i class="fa-solid fa-file-import"></i> Import
                         </button>
                         <input type="file" id="lbImportInput" accept=".json,application/json" multiple style="display:none;">
@@ -259,18 +262,18 @@ function createModal() {
                     <div class="lb-sidebar-tools">
                         <div class="lb-search-wrap">
                             <i class="fa-solid fa-magnifying-glass"></i>
-                            <input type="search" id="lbWorldSearch" class="cl-input" placeholder="Search lorebooks or characters..." autocomplete="off">
+                            <input data-cl-i18n-placeholder="ui.search-lorebooks-or-characters" type="search" id="lbWorldSearch" class="cl-input" placeholder="Search lorebooks or characters..." autocomplete="off">
                         </div>
                         <div class="lb-tools-row">
-                            <div class="lb-usedby-seg" role="group" aria-label="Used-by view">
-                                <button class="lb-usedby-opt active" data-action="usedby-mode" data-mode="characters" title="Used by characters (primary links)" aria-label="Used by characters"><i class="fa-solid fa-user"></i></button>
-                                <button class="lb-usedby-opt" data-action="usedby-mode" data-mode="chats" title="Used by chats (chat-bound)" aria-label="Used by chats"><i class="fa-solid fa-comment-dots"></i></button>
+                            <div data-cl-i18n-aria-label="ui.used-by-view-fe2618db" class="lb-usedby-seg" role="group" aria-label="Used-by view">
+                                <button data-cl-i18n-title="ui.used-by-characters-primary-links-9f7cde8f" data-cl-i18n-aria-label="ui.used-by-characters-1fced3c7" class="lb-usedby-opt active" data-action="usedby-mode" data-mode="characters" title="Used by characters (primary links)" aria-label="Used by characters"><i class="fa-solid fa-user"></i></button>
+                                <button data-cl-i18n-title="ui.used-by-chats-chat-bound-a4b965e9" data-cl-i18n-aria-label="ui.used-by-chats-7fb00431" class="lb-usedby-opt" data-action="usedby-mode" data-mode="chats" title="Used by chats (chat-bound)" aria-label="Used by chats"><i class="fa-solid fa-comment-dots"></i></button>
                             </div>
                             <select id="lbWorldSort" class="lb-sort-select">
-                                <option value="name">Name A-Z</option>
-                                <option value="name_desc">Name Z-A</option>
-                                <option value="entries">Most entries</option>
-                                <option value="linked">Most linked</option>
+                                <option data-cl-i18n-text="ui.name-a-z-aa3c75d2" value="name">Name A-Z</option>
+                                <option data-cl-i18n-text="ui.name-z-a-058e9db5" value="name_desc">Name Z-A</option>
+                                <option data-cl-i18n-text="ui.most-entries-686d6aef" value="entries">Most entries</option>
+                                <option data-cl-i18n-text="ui.most-linked-ee307c13" value="linked">Most linked</option>
                             </select>
                         </div>
                     </div>
@@ -280,7 +283,7 @@ function createModal() {
                 <section class="lb-content" id="lbContent">
                     <div class="lb-empty">
                         <i class="fa-solid fa-book-atlas"></i>
-                        <p>Select a lorebook to edit, or create a new one.</p>
+                        <p data-cl-i18n-text="ui.select-a-lorebook-to-edit-or-3e3c6d2e">Select a lorebook to edit, or create a new one.</p>
                     </div>
                 </section>
             </div>
@@ -290,8 +293,8 @@ function createModal() {
     <div id="lbLinkModal" class="cl-modal">
         <div class="cl-modal-content lb-link-modal-content">
             <div class="cl-modal-header">
-                <h3><i class="fa-solid fa-link cl-modal-header-icon"></i> <span id="lbLinkVerb">Link</span> <strong id="lbLinkBookName"></strong></h3>
-                <button class="cl-modal-close" id="lbLinkCloseBtn" title="Close"><i class="fa-solid fa-xmark"></i></button>
+                <h3><i class="fa-solid fa-link cl-modal-header-icon"></i> <span data-cl-i18n-text="ui.link" id="lbLinkVerb">Link</span> <strong id="lbLinkBookName"></strong></h3>
+                <button data-cl-i18n-title="ui.close" class="cl-modal-close" id="lbLinkCloseBtn" title="Close"><i class="fa-solid fa-xmark"></i></button>
             </div>
             <div class="cl-modal-body lb-link-body">
                 <div class="lb-link-mode-hint" id="lbLinkModeHint"></div>
@@ -301,26 +304,26 @@ function createModal() {
                         <div class="lb-link-tools">
                             <div class="lb-search-wrap">
                                 <i class="fa-solid fa-magnifying-glass"></i>
-                                <input type="search" id="lbLinkSearch" class="cl-input" placeholder="Search characters..." autocomplete="off">
+                                <input data-cl-i18n-placeholder="ui.search-characters" type="search" id="lbLinkSearch" class="cl-input" placeholder="Search characters..." autocomplete="off">
                             </div>
                             <div class="lb-link-playlist-wrap" id="lbLinkPlaylistWrap" style="display: none;">
-                                <select id="lbLinkPlaylistFilter" class="cl-select-fluid" title="Filter by playlist">
-                                    <option value="">All characters</option>
+                                <select data-cl-i18n-title="ui.filter-by-playlist" id="lbLinkPlaylistFilter" class="cl-select-fluid" title="Filter by playlist">
+                                    <option data-cl-i18n-text="ui.all-characters-25aed6a4" value="">All characters</option>
                                 </select>
                             </div>
                         </div>
 
                         <div class="lb-link-selectbar">
-                            <button class="lb-icon-btn" id="lbLinkSelectToggle" data-action="link-toggle-select" title="Select all shown"><i class="fa-solid fa-square-check"></i></button>
+                            <button data-cl-i18n-title="ui.select-all-shown-99af4f17" class="lb-icon-btn" id="lbLinkSelectToggle" data-action="link-toggle-select" title="Select all shown"><i class="fa-solid fa-square-check"></i></button>
                             <label class="lb-link-filter-toggle" id="lbLinkHideLinkedWrap">
                                 <input type="checkbox" id="lbLinkHideLinked">
-                                <span>Hide already-linked</span>
+                                <span data-cl-i18n-text="ui.hide-already-linked-d6d340b7">Hide already-linked</span>
                             </label>
-                            <label class="lb-link-filter-toggle" id="lbLinkAsAuxWrap" title="Add to the characters' additional lorebooks instead of replacing their primary link">
+                            <label data-cl-i18n-title="ui.add-to-the-characters-additional-lorebooks-a52266b4" class="lb-link-filter-toggle" id="lbLinkAsAuxWrap" title="Add to the characters' additional lorebooks instead of replacing their primary link">
                                 <input type="checkbox" id="lbLinkAsAux">
-                                <span>As additional</span>
+                                <span data-cl-i18n-text="ui.as-additional-6119a736">As additional</span>
                             </label>
-                            <span class="lb-link-count" id="lbLinkCount">0 selected</span>
+                            <span data-cl-i18n-text="ui.0-selected-76c57c32" class="lb-link-count" id="lbLinkCount">0 selected</span>
                         </div>
                     </div>
                 </div>
@@ -328,8 +331,8 @@ function createModal() {
                 <div class="lb-link-list" id="lbLinkList"></div>
             </div>
             <div class="cl-modal-footer lb-link-footer">
-                <button class="cl-btn" id="lbLinkCancelBtn">Cancel</button>
-                <button class="cl-btn cl-btn-primary" id="lbLinkApplyBtn" disabled><i class="fa-solid fa-link"></i> Link <span id="lbLinkApplyCount"></span></button>
+                <button data-cl-i18n-text="ui.cancel" class="cl-btn" id="lbLinkCancelBtn">Cancel</button>
+                <button data-cl-i18n-text="ui.link" class="cl-btn cl-btn-primary" id="lbLinkApplyBtn" disabled><i class="fa-solid fa-link"></i> Link <span id="lbLinkApplyCount"></span></button>
             </div>
         </div>
     </div>`;
@@ -355,24 +358,24 @@ async function openModal(focusWorld) {
     // Sync the persistent toggle DOM + placeholder to the (reset) Characters lens on each open.
     document.querySelectorAll('.lb-usedby-opt').forEach(b => b.classList.toggle('active', b.dataset.mode === usedByMode));
     const wsEl = document.getElementById('lbWorldSearch');
-    if (wsEl) wsEl.placeholder = usedByMode === 'chats' ? 'Search lorebooks or chats...' : 'Search lorebooks or characters...';
+    if (wsEl) wsEl.placeholder = usedByMode === 'chats' ? clText("ui.search-lorebooks-or-chats") : clText("ui.search-lorebooks-or-characters");
     // focusWorld may arrive as an event object when wired directly to a listener; ignore non-strings.
     const target = typeof focusWorld === 'string' ? focusWorld : null;
     await refreshList({ keepSelection: !target });
     if (target && worldsList.some(w => w.file_id === target)) {
         await selectWorld(target);
     } else if (target) {
-        CoreAPI.showToast(`Lorebook "${target}" not found`, 'warning');
+        CoreAPI.showToast(clLocaleText("ui.lorebook-not-found-aae35152", { p0: (target) }), 'warning');
     }
 }
 
 function closeModal() {
     if (dirty) {
         CoreAPI.showConfirm({
-            title: 'Discard unsaved changes?',
-            message: `You have unsaved edits to "${currentWorld}". Discard them?`,
-            confirmLabel: 'Discard',
-            cancelLabel: 'Keep Editing',
+            title: clLocaleText("ui.discard-unsaved-changes-7051754c"),
+            message: clLocaleText("ui.you-have-unsaved-edits-to-discard-4c9c44d2", { p0: (currentWorld) }),
+            confirmLabel: clLocaleText("ui.discard-821f1d6a"),
+            cancelLabel: clLocaleText("ui.keep-editing-1095ba9b"),
             danger: true,
         }).then(ok => { if (ok) forceClose(); });
         return;
@@ -541,7 +544,7 @@ function setUsedByMode(mode) {
     usedByMode = mode;
     document.querySelectorAll('.lb-usedby-opt').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
     const searchEl = document.getElementById('lbWorldSearch');
-    if (searchEl) searchEl.placeholder = mode === 'chats' ? 'Search lorebooks or chats...' : 'Search lorebooks or characters...';
+    if (searchEl) searchEl.placeholder = mode === 'chats' ? clText("ui.search-lorebooks-or-chats") : clText("ui.search-lorebooks-or-characters");
     renderWorldList();
     if (currentWorld) renderEditor();
     if (mode === 'chats') ensureChatIndex(); // lazy build on first switch
@@ -601,14 +604,14 @@ function renderWorldList() {
         html += `
             <div class="lb-newbook-row">
                 <i class="fa-solid fa-book"></i>
-                <input type="text" id="lbNewNameInput" class="lb-newbook-input" placeholder="Lorebook name..." autocomplete="off">
+                <input data-cl-i18n-placeholder="ui.lorebook-name-12f6b110" type="text" id="lbNewNameInput" class="lb-newbook-input" placeholder="Lorebook name..." autocomplete="off">
             </div>`;
     }
 
     if (list.length === 0 && !creatingNew) {
         html += worldsList.length === 0
-            ? `<div class="lb-list-empty">No lorebooks yet.<br>Create or import one to start.</div>`
-            : `<div class="lb-list-empty">No matches for "${esc(worldSearch)}".</div>`;
+            ? `<div data-cl-i18n-text="ui.no-lorebooks-yet-0952e5a9 ui.create-or-import-one-to-start-b71323f4" class="lb-list-empty">No lorebooks yet.<br>Create or import one to start.</div>`
+            : `<div class="lb-list-empty">${clLocaleMarkup("ui.no-matches-for-67acf285", [(esc(worldSearch))])}</div>`;
     }
 
     const q = worldSearch.trim().toLowerCase();
@@ -622,14 +625,14 @@ function renderWorldList() {
         const nameHits = nameHit ? [] : matchedNamesFor(w.file_id, q);
         const meta = [];
         if (count === null) meta.push('...');
-        else meta.push(`${count} ${count === 1 ? 'entry' : 'entries'}`);
+        else meta.push(clLocaleText('ui.entry-count', { count }));
         if (used === null) meta.push('...');
-        else if (used > 0) meta.push(usingChats ? `${used} chat${used === 1 ? '' : 's'}` : `${used} linked`);
+        else if (used > 0) meta.push(usingChats ? clLocaleText('ui.bound-chat-count', { count: used }) : clLocaleText('ui.linked-character-count', { count: used }));
         const viaLine = nameHits.length
-            ? `<span class="lb-world-via" title="${esc(nameHits.join(', '))}"><i class="fa-solid fa-${usingChats ? 'comments' : 'user'}"></i> via ${esc(nameHits.join(', '))}</span>`
+            ? `<span class="lb-world-via" title="${esc(nameHits.join(', '))}"><i class="fa-solid fa-${usingChats ? 'comments' : 'user'}"></i> ${clLocaleMarkup("ui.via-111ea045", [(esc(nameHits.join(', ')))])}</span>`
             : '';
         const badge = (used && used > 0)
-            ? `<span class="lb-world-linked-badge" title="${used} ${usingChats ? `bound chat${used === 1 ? '' : 's'}` : `linked character${used === 1 ? '' : 's'}`}"><i class="fa-solid fa-${usingChats ? 'comments' : 'link'}"></i>${used}</span>`
+            ? `<span class="lb-world-linked-badge" title="${esc(clLocaleText(usingChats ? 'ui.bound-chat-count' : 'ui.linked-character-count', { count: used }))}"><i class="fa-solid fa-${usingChats ? 'comments' : 'link'}"></i>${used}</span>`
             : '';
         html += `
             <button class="lb-world-row${active}${nameHits.length ? ' char-match' : ''}" data-action="select-world" data-world="${esc(w.file_id)}" title="${esc(w.file_id)}">
@@ -667,15 +670,15 @@ function renderEmptyContent() {
     el.innerHTML = worldsList.length === 0
         ? `<div class="lb-empty">
                 <i class="fa-solid fa-book-atlas"></i>
-                <p>You don't have any lorebooks yet.</p>
+                <p data-cl-i18n-text="ui.you-don-t-have-any-lorebooks-decee644">You don't have any lorebooks yet.</p>
                 <div class="lb-empty-actions">
-                    <button class="lb-newbook-btn" data-action="empty-new"><i class="fa-solid fa-plus"></i> New Lorebook</button>
-                    <button class="lb-import-btn" data-action="empty-import"><i class="fa-solid fa-file-import"></i> Import</button>
+                    <button data-cl-i18n-text="ui.new-lorebook-e8717749" class="lb-newbook-btn" data-action="empty-new"><i class="fa-solid fa-plus"></i> New Lorebook</button>
+                    <button data-cl-i18n-text="ui.import" class="lb-import-btn" data-action="empty-import"><i class="fa-solid fa-file-import"></i> Import</button>
                 </div>
            </div>`
         : `<div class="lb-empty">
                 <i class="fa-solid fa-book-atlas"></i>
-                <p>Select a lorebook to edit, or create a new one.</p>
+                <p data-cl-i18n-text="ui.select-a-lorebook-to-edit-or-3e3c6d2e">Select a lorebook to edit, or create a new one.</p>
            </div>`;
 }
 
@@ -683,10 +686,10 @@ async function selectWorld(fileId) {
     if (fileId === currentWorld) return;
     if (dirty) {
         const ok = await CoreAPI.showConfirm({
-            title: 'Discard unsaved changes?',
-            message: `You have unsaved edits to "${currentWorld}". Discard them and switch?`,
-            confirmLabel: 'Discard',
-            cancelLabel: 'Keep Editing',
+            title: clLocaleText("ui.discard-unsaved-changes-7051754c"),
+            message: clLocaleText("ui.you-have-unsaved-edits-to-discard-bce466a4", { p0: (currentWorld) }),
+            confirmLabel: clLocaleText("ui.discard-821f1d6a"),
+            cancelLabel: clLocaleText("ui.keep-editing-1095ba9b"),
             danger: true,
         });
         if (!ok) return;
@@ -696,7 +699,7 @@ async function selectWorld(fileId) {
     // the editor re-renders, which is smoother than flashing a spinner.
     const data = await CoreAPI.getWorldInfoData(fileId);
     if (!data) {
-        CoreAPI.showToast('Failed to load lorebook', 'error');
+        CoreAPI.showToast(clLocaleText("ui.failed-to-load-lorebook-6a2621e1"), 'error');
         renderEmptyContent();
         return;
     }
@@ -804,30 +807,30 @@ function renderEditor() {
                 <div class="lb-editor-title-row">
                     <h3 class="lb-editor-title" id="lbWorldTitle" title="${esc(displayName)}">${esc(displayName)}</h3>
                     <div class="lb-editor-actions">
-                        <button class="lb-save-btn${dirty ? ' dirty' : ''}" id="lbSaveBtn" data-action="save" ${dirty ? '' : 'disabled'} title="Save changes">
-                            <i class="fa-solid fa-floppy-disk"></i> <span>${dirty ? 'Save *' : 'Saved'}</span>
+                        <button data-cl-i18n-title="ui.save-changes-c6c74561" class="lb-save-btn${dirty ? ' dirty' : ''}" id="lbSaveBtn" data-action="save" ${dirty ? '' : 'disabled'} title="Save changes">
+                            <i class="fa-solid fa-floppy-disk"></i> <span>${dirty ? clLocaleMarkup("ui.save-d784ddc4", []) : clLocaleMarkup("ui.saved-2637f885", [])}</span>
                         </button>
-                        <button class="lb-link-btn lb-action-desktop" data-action="${usingChats ? 'bind-chats' : 'link-chars'}" title="${usingChats ? 'Bind this lorebook to chats' : 'Link this lorebook to characters'}">
-                            <i class="fa-solid fa-${usingChats ? 'comments' : 'link'}"></i> <span>${usingChats ? 'Bind' : 'Link'}</span>
+                        <button class="lb-link-btn lb-action-desktop" data-action="${usingChats ? 'bind-chats' : 'link-chars'}" title="${usingChats ? clLocaleMarkup("ui.bind-this-lorebook-to-chats-6fc0f2a9", []) : clLocaleMarkup("ui.link-this-lorebook-to-characters-0d56e9c8", [])}">
+                            <i class="fa-solid fa-${usingChats ? 'comments' : 'link'}"></i> <span>${usingChats ? clLocaleMarkup("ui.bind-f35332a8", []) : clLocaleMarkup("ui.link", [])}</span>
                         </button>
-                        <button class="lb-icon-btn lb-action-desktop" data-action="rename-world" title="Rename"><i class="fa-solid fa-pen"></i></button>
-                        <button class="lb-icon-btn lb-action-desktop" data-action="duplicate-world" title="Duplicate"><i class="fa-solid fa-clone"></i></button>
-                        <button class="lb-icon-btn lb-action-desktop" data-action="export-world" title="Export JSON"><i class="fa-solid fa-file-export"></i></button>
-                        <button class="lb-icon-btn danger lb-action-desktop" data-action="delete-world" title="Delete"><i class="fa-solid fa-trash"></i></button>
+                        <button data-cl-i18n-title="ui.rename-ec3f0a2b" class="lb-icon-btn lb-action-desktop" data-action="rename-world" title="Rename"><i class="fa-solid fa-pen"></i></button>
+                        <button data-cl-i18n-title="ui.duplicate-ab193fff" class="lb-icon-btn lb-action-desktop" data-action="duplicate-world" title="Duplicate"><i class="fa-solid fa-clone"></i></button>
+                        <button data-cl-i18n-title="ui.export-json-8a53d76d" class="lb-icon-btn lb-action-desktop" data-action="export-world" title="Export JSON"><i class="fa-solid fa-file-export"></i></button>
+                        <button data-cl-i18n-title="ui.delete" class="lb-icon-btn danger lb-action-desktop" data-action="delete-world" title="Delete"><i class="fa-solid fa-trash"></i></button>
                         <div class="lb-editor-overflow lb-action-mobile">
-                            <button class="lb-icon-btn" data-action="editor-overflow" aria-label="More actions" title="More"><i class="fa-solid fa-ellipsis-vertical"></i></button>
+                            <button data-cl-i18n-aria-label="ui.more-actions-906f39b4" data-cl-i18n-title="ui.more" class="lb-icon-btn" data-action="editor-overflow" aria-label="More actions" title="More"><i class="fa-solid fa-ellipsis-vertical"></i></button>
                             <div class="lb-split-menu lb-editor-overflow-menu hidden" id="lbEditorOverflowMenu">
-                                <button class="dropdown-item" data-action="${usingChats ? 'bind-chats' : 'link-chars'}"><i class="fa-solid fa-${usingChats ? 'comments' : 'link'}"></i> ${usingChats ? 'Bind to chats' : 'Link to characters'}</button>
-                                <button class="dropdown-item" data-action="rename-world"><i class="fa-solid fa-pen"></i> Rename</button>
-                                <button class="dropdown-item" data-action="duplicate-world"><i class="fa-solid fa-clone"></i> Duplicate</button>
-                                <button class="dropdown-item" data-action="export-world"><i class="fa-solid fa-file-export"></i> Export JSON</button>
-                                <button class="dropdown-item lb-overflow-danger" data-action="delete-world"><i class="fa-solid fa-trash"></i> Delete</button>
+                                <button class="dropdown-item" data-action="${usingChats ? 'bind-chats' : 'link-chars'}"><i class="fa-solid fa-${usingChats ? 'comments' : 'link'}"></i> ${usingChats ? clLocaleMarkup("ui.bind-to-chats-e1bbe6e4", []) : clLocaleMarkup("ui.link-to-characters-d76c0e8a", [])}</button>
+                                <button data-cl-i18n-text="ui.rename-ec3f0a2b" class="dropdown-item" data-action="rename-world"><i class="fa-solid fa-pen"></i> Rename</button>
+                                <button data-cl-i18n-text="ui.duplicate-ab193fff" class="dropdown-item" data-action="duplicate-world"><i class="fa-solid fa-clone"></i> Duplicate</button>
+                                <button data-cl-i18n-text="ui.export-json-8a53d76d" class="dropdown-item" data-action="export-world"><i class="fa-solid fa-file-export"></i> Export JSON</button>
+                                <button data-cl-i18n-text="ui.delete" class="dropdown-item lb-overflow-danger" data-action="delete-world"><i class="fa-solid fa-trash"></i> Delete</button>
                             </div>
                         </div>
                     </div>
                 </div>
                 <div class="lb-editor-meta">
-                    <span class="lb-meta-pill"><i class="fa-solid fa-list"></i> ${total} ${total === 1 ? 'entry' : 'entries'}</span>
+                    <span class="lb-meta-pill"><i class="fa-solid fa-list"></i> ${esc(clLocaleText('ui.entry-count', { count: total }))}</span>
                     ${usingChats ? renderBoundChatChips() : renderLinkedChips(linkedMap.get(currentWorld) || [], auxMap.get(currentWorld) || [])}
                 </div>
             </div>
@@ -835,21 +838,21 @@ function renderEditor() {
             <div class="lb-entries-toolbar">
                 <div class="lb-search-wrap">
                     <i class="fa-solid fa-magnifying-glass"></i>
-                    <input type="search" id="lbEntrySearch" class="cl-input" placeholder="Search entries..." value="${esc(entrySearch)}" autocomplete="off">
+                    <input data-cl-i18n-placeholder="ui.search-entries-e91215e2" type="search" id="lbEntrySearch" class="cl-input" placeholder="Search entries..." value="${esc(entrySearch)}" autocomplete="off">
                 </div>
                 <select id="lbEntrySort" class="lb-sort-select">
-                    <option value="order"${entrySort === 'order' ? ' selected' : ''}>By Order</option>
-                    <option value="title"${entrySort === 'title' ? ' selected' : ''}>By Title</option>
-                    <option value="added"${entrySort === 'added' ? ' selected' : ''}>Oldest first</option>
-                    <option value="added_desc"${entrySort === 'added_desc' ? ' selected' : ''}>Newest first</option>
+                    <option data-cl-i18n-text="ui.by-order-c09a52bb" value="order"${entrySort === 'order' ? ' selected' : ''}>By Order</option>
+                    <option data-cl-i18n-text="ui.by-title-40839bc8" value="title"${entrySort === 'title' ? ' selected' : ''}>By Title</option>
+                    <option data-cl-i18n-text="ui.oldest-first-8ee48f7f" value="added"${entrySort === 'added' ? ' selected' : ''}>Oldest first</option>
+                    <option data-cl-i18n-text="ui.newest-first-341b71fd" value="added_desc"${entrySort === 'added_desc' ? ' selected' : ''}>Newest first</option>
                 </select>
                 <div class="lb-toolbar-spacer"></div>
                 ${(() => {
                     const allExpanded = entries.length > 0 && entries.every(e => expandedUids.has(e.uid));
-                    return `<button class="lb-icon-btn" data-action="toggle-all" title="${allExpanded ? 'Collapse all' : 'Expand all'}"><i class="fa-solid ${allExpanded ? 'fa-up-right-and-down-left-from-center' : 'fa-down-left-and-up-right-to-center fa-rotate-90'}"></i></button>`;
+                    return `<button class="lb-icon-btn" data-action="toggle-all" title="${allExpanded ? clLocaleMarkup("ui.collapse-all-84f7f4d2", []) : clLocaleMarkup("ui.expand-all-09f2e4b5", [])}"><i class="fa-solid ${allExpanded ? 'fa-up-right-and-down-left-from-center' : 'fa-down-left-and-up-right-to-center fa-rotate-90'}"></i></button>`;
                 })()}
-                <button class="lb-ai-entry-btn" data-action="ai-generate" title="Generate entries with AI"><i class="fa-solid fa-wand-magic-sparkles"></i><span class="lb-ai-entry-label">AI</span></button>
-                <button class="lb-add-entry-btn" data-action="add-entry" title="Add entry"><i class="fa-solid fa-plus"></i><span class="lb-add-full">Add Entry</span><span class="lb-add-short">Add</span></button>
+                <button data-cl-i18n-title="ui.generate-entries-with-ai-213fac59" class="lb-ai-entry-btn" data-action="ai-generate" title="Generate entries with AI"><i class="fa-solid fa-wand-magic-sparkles"></i><span data-cl-i18n-text="ui.ai-66de4e7e" class="lb-ai-entry-label">AI</span></button>
+                <button data-cl-i18n-title="ui.add-entry-a6fb4ab6" class="lb-add-entry-btn" data-action="add-entry" title="Add entry"><i class="fa-solid fa-plus"></i><span data-cl-i18n-text="ui.add-entry" class="lb-add-full">Add Entry</span><span data-cl-i18n-text="ui.add" class="lb-add-short">Add</span></button>
             </div>
 
             <div class="lb-entries" id="lbEntries">
@@ -866,10 +869,10 @@ function renderNoEntries(total) {
     return total === 0
         ? `<div class="lb-entries-empty">
                 <i class="fa-solid fa-feather"></i>
-                <p>This lorebook is empty.</p>
-                <button class="lb-add-entry-btn" data-action="add-entry"><i class="fa-solid fa-plus"></i> Add your first entry</button>
+                <p data-cl-i18n-text="ui.this-lorebook-is-empty-72608506">This lorebook is empty.</p>
+                <button data-cl-i18n-text="ui.add-your-first-entry-60dee71b" class="lb-add-entry-btn" data-action="add-entry"><i class="fa-solid fa-plus"></i> Add your first entry</button>
            </div>`
-        : `<div class="lb-entries-empty"><i class="fa-solid fa-magnifying-glass"></i><p>No entries match "${esc(entrySearch)}".</p></div>`;
+        : `<div class="lb-entries-empty"><i class="fa-solid fa-magnifying-glass"></i><p>${clLocaleMarkup("ui.no-entries-match-cdd82ad5", [(esc(entrySearch))])}</p></div>`;
 }
 
 function renderLinkedChips(linked, aux = []) {
@@ -879,40 +882,40 @@ function renderLinkedChips(linked, aux = []) {
         ...linked.map(l => ({ ...l, aux: false })),
         ...aux.map(a => ({ ...a, aux: true })),
     ];
-    if (!rows.length) return `<span class="lb-meta-pill subtle"><i class="fa-solid fa-link-slash"></i> No linked characters</span>`;
+    if (!rows.length) return `<span data-cl-i18n-text="ui.no-linked-characters-c25712fd" class="lb-meta-pill subtle"><i class="fa-solid fa-link-slash"></i> No linked characters</span>`;
     const chips = rows.slice(0, 8).map(l => `
-        <span class="lb-linked-chip${l.aux ? ' aux' : ''}" title="${l.aux ? 'Additional lorebook for' : 'Primary lorebook of'} ${esc(l.name)}">
-            <button class="lb-linked-chip-open" data-action="open-char" data-avatar="${esc(l.avatar)}" title="Open ${esc(l.name)}">
+        <span class="lb-linked-chip${l.aux ? ' aux' : ''}" title="${l.aux ? clLocaleMarkup("ui.additional-lorebook-for-184cd798", []) : clLocaleMarkup("ui.primary-lorebook-of-71a8d6ae", [])} ${esc(l.name)}">
+            <button class="lb-linked-chip-open" data-action="open-char" data-avatar="${esc(l.avatar)}" title="${clLocaleMarkup("ui.open-159de1ac", [(esc(l.name))])}">
                 <img src="${esc(CoreAPI.getCharacterAvatarStThumbUrl(l.avatar))}" alt="" loading="lazy">
                 <span>${esc(l.name)}</span>
             </button>
             ${l.aux
-                ? '<span class="lb-rel-badge lb-aux-badge" title="Additional lorebook"><i class="fa-solid fa-book-medical"></i></span>'
-                : '<span class="lb-rel-badge lb-primary-badge" title="Primary lorebook"><i class="fa-solid fa-book-bookmark"></i></span>'}
-            <button class="lb-linked-chip-x" data-action="${l.aux ? 'unlink-aux' : 'unlink-char'}" data-avatar="${esc(l.avatar)}" title="${l.aux ? `Remove this additional lorebook from ${esc(l.name)}` : `Unlink this lorebook from ${esc(l.name)}`}">&times;</button>
+                ? "<span data-cl-i18n-title=\"ui.additional-lorebook-9332910f\" class=\"lb-rel-badge lb-aux-badge\" title=\"Additional lorebook\"><i class=\"fa-solid fa-book-medical\"></i></span>"
+                : "<span data-cl-i18n-title=\"ui.primary-lorebook-b0a3f0ae\" class=\"lb-rel-badge lb-primary-badge\" title=\"Primary lorebook\"><i class=\"fa-solid fa-book-bookmark\"></i></span>"}
+            <button class="lb-linked-chip-x" data-action="${l.aux ? 'unlink-aux' : 'unlink-char'}" data-avatar="${esc(l.avatar)}" title="${l.aux ? clLocaleMarkup("ui.remove-this-additional-lorebook-from-f9ef6c9f", [esc(l.name)]) : clLocaleMarkup("ui.unlink-this-lorebook-from-74b10e19", [esc(l.name)])}">&times;</button>
         </span>`).join('');
-    const more = rows.length > 8 ? `<button class="lb-linked-more" data-action="manage-links" title="See all ${rows.length} uses">+${rows.length - 8} more</button>` : '';
+    const more = rows.length > 8 ? `<button class="lb-linked-more" data-action="manage-links" title="${clLocaleMarkup("ui.see-all-uses-8b5a48e7", [(rows.length)])}">${clLocaleMarkup("ui.more-4b5cdfd4", [(rows.length - 8)])}</button>` : '';
     return `<span class="lb-linked-chips">${chips}${more}</span>`;
 }
 
 // Chats-lens equivalent of renderLinkedChips: the chats bound to the current world.
 function renderBoundChatChips() {
-    if (!chatIndexLoaded) return `<span class="lb-meta-pill subtle"><i class="fa-solid fa-spinner fa-spin"></i> Loading chats...</span>`;
+    if (!chatIndexLoaded) return `<span data-cl-i18n-text="ui.loading-chats" class="lb-meta-pill subtle"><i class="fa-solid fa-spinner fa-spin"></i> Loading chats...</span>`;
     const bound = chatBoundMap.get(currentWorld) || [];
-    if (!bound.length) return `<span class="lb-meta-pill subtle"><i class="fa-solid fa-link-slash"></i> No chats use this lorebook</span>`;
+    if (!bound.length) return `<span data-cl-i18n-text="ui.no-chats-use-this-lorebook-b515250e" class="lb-meta-pill subtle"><i class="fa-solid fa-link-slash"></i> No chats use this lorebook</span>`;
     const chips = bound.slice(0, 8).map((c, i) => {
         const chatName = (c.file_name || '').replace(/\.jsonl$/i, '');
         const label = `${c.charName}: ${chatName}`;
         return `
         <span class="lb-linked-chip">
-            <button class="lb-linked-chip-open" data-action="open-bound-chat" data-idx="${i}" title="Open ${esc(c.charName)}">
+            <button class="lb-linked-chip-open" data-action="open-bound-chat" data-idx="${i}" title="${clLocaleMarkup("ui.open-159de1ac", [(esc(c.charName))])}">
                 <img src="${esc(CoreAPI.getCharacterAvatarStThumbUrl(c.avatar))}" alt="" loading="lazy">
                 <span>${esc(label)}</span>
             </button>
-            <button class="lb-linked-chip-x" data-action="unbind-chat" data-idx="${i}" title="Unbind this lorebook from the chat">&times;</button>
+            <button data-cl-i18n-title="ui.unbind-this-lorebook-from-the-chat-be7bbe65" class="lb-linked-chip-x" data-action="unbind-chat" data-idx="${i}" title="Unbind this lorebook from the chat">&times;</button>
         </span>`;
     }).join('');
-    const more = bound.length > 8 ? `<button class="lb-linked-more" data-action="manage-links" title="See all ${bound.length} bound chats">+${bound.length - 8} more</button>` : '';
+    const more = bound.length > 8 ? `<button class="lb-linked-more" data-action="manage-links" title="${clLocaleMarkup("ui.see-all-bound-chats-6c6c6573", [(bound.length)])}">${clLocaleMarkup("ui.more-4b5cdfd4", [(bound.length - 8)])}</button>` : '';
     return `<span class="lb-linked-chips">${chips}${more}</span>`;
 }
 
@@ -921,7 +924,7 @@ function renderBoundChatChips() {
 // ========================================
 
 function entryTitle(e) {
-    return e.comment?.trim() || (Array.isArray(e.key) && e.key.length ? e.key.join(', ') : 'Untitled Entry');
+    return e.comment?.trim() || (Array.isArray(e.key) && e.key.length ? e.key.join(', ') : clLocaleText("ui.untitled-entry-b361d10c"));
 }
 
 function entryRowHtml(e) {
@@ -931,14 +934,15 @@ function entryRowHtml(e) {
         ? 'always on'
         : (Array.isArray(e.key) && e.key.length ? e.key.join(', ') : '(no keys)');
     const badges = [];
-    if (isConstant) badges.push(`<span class="lb-badge constant" title="Constant: always sent"><i class="fa-solid fa-anchor"></i></span>`);
-    if (e.vectorized) badges.push(`<span class="lb-badge vector" title="Vectorized: vector-similarity match"><i class="fa-solid fa-cube"></i></span>`);
-    if (!isConstant && Array.isArray(e.keysecondary) && e.keysecondary.length) badges.push(`<span class="lb-badge selective" title="Has an optional secondary-key filter"><i class="fa-solid fa-filter"></i></span>`);
-    const posLabel = (POSITION_OPTIONS.find(p => p[0] === Number(e.position)) || [0, ''])[1];
+    if (isConstant) badges.push(`<span data-cl-i18n-title="ui.constant-always-sent-fec212ee" class="lb-badge constant" title="Constant: always sent"><i class="fa-solid fa-anchor"></i></span>`);
+    if (e.vectorized) badges.push(`<span data-cl-i18n-title="ui.vectorized-vector-similarity-match-7d8a20c6" class="lb-badge vector" title="Vectorized: vector-similarity match"><i class="fa-solid fa-cube"></i></span>`);
+    if (!isConstant && Array.isArray(e.keysecondary) && e.keysecondary.length) badges.push(`<span data-cl-i18n-title="ui.has-an-optional-secondary-key-filter-b1f8acc7" class="lb-badge selective" title="Has an optional secondary-key filter"><i class="fa-solid fa-filter"></i></span>`);
+    const posKey = POSITION_OPTIONS.find(p => p[0] === Number(e.position))?.[1];
+    const posLabel = posKey ? clLocaleText(posKey) : '';
 
     return `
         <div class="lb-entry-head" data-action="toggle-entry" data-uid="${esc(e.uid)}">
-            <label class="lb-switch" title="${e.disable ? 'Disabled' : 'Enabled'}" data-stop>
+            <label class="lb-switch" title="${e.disable ? clLocaleMarkup("ui.disabled-910e63dd", []) : clLocaleMarkup("ui.enabled-8c8081ed", [])}" data-stop>
                 <input type="checkbox" data-field="disable" data-uid="${esc(e.uid)}" data-type="bool-inv" ${e.disable ? '' : 'checked'}>
                 <span class="lb-switch-track"></span>
             </label>
@@ -949,13 +953,13 @@ function entryRowHtml(e) {
                 </div>
                 <div class="lb-entry-sub">
                     <span class="lb-entry-keys" title="${esc(keysPreview)}"><i class="fa-solid fa-key"></i> ${esc(keysPreview)}</span>
-                    <span class="lb-entry-pos" title="Insertion position"><i class="fa-solid fa-location-dot"></i> ${esc(posLabel)}</span>
-                    <span class="lb-entry-order" title="Insertion order">#${esc(e.order ?? 100)}</span>
+                    <span data-cl-i18n-title="ui.insertion-position-bca68bc2" class="lb-entry-pos" title="Insertion position"><i class="fa-solid fa-location-dot"></i> ${esc(posLabel)}</span>
+                    <span data-cl-i18n-title="ui.insertion-order-bb70370e" class="lb-entry-order" title="Insertion order">#${esc(e.order ?? 100)}</span>
                 </div>
             </div>
             <div class="lb-entry-head-actions">
-                <button class="lb-icon-btn small" data-action="duplicate-entry" data-uid="${esc(e.uid)}" title="Duplicate entry"><i class="fa-solid fa-clone"></i></button>
-                <button class="lb-icon-btn small danger" data-action="delete-entry" data-uid="${esc(e.uid)}" title="Delete entry"><i class="fa-solid fa-trash"></i></button>
+                <button data-cl-i18n-title="ui.duplicate-entry-814cf3c3" class="lb-icon-btn small" data-action="duplicate-entry" data-uid="${esc(e.uid)}" title="Duplicate entry"><i class="fa-solid fa-clone"></i></button>
+                <button data-cl-i18n-title="ui.delete-entry-d259adce" class="lb-icon-btn small danger" data-action="delete-entry" data-uid="${esc(e.uid)}" title="Delete entry"><i class="fa-solid fa-trash"></i></button>
                 <i class="fa-solid fa-chevron-down lb-entry-chevron${expanded ? ' open' : ''}"></i>
             </div>
         </div>
@@ -1045,18 +1049,18 @@ function toggle(uid, field, value, label, { inverted = false } = {}) {
 
 function selectInput(uid, field, value, options, { type = 'int' } = {}) {
     const opts = options.map(([v, label]) =>
-        `<option value="${esc(v)}"${String(v) === String(value ?? '') ? ' selected' : ''}>${esc(label)}</option>`).join('');
+        `<option value="${esc(v)}"${String(v) === String(value ?? '') ? ' selected' : ''}>${esc(clLocaleText(label))}</option>`).join('');
     return `<select class="cl-input lb-select" data-field="${field}" data-uid="${esc(uid)}" data-type="${type}">${opts}</select>`;
 }
 
 function pillField(uid, field, values) {
     const arr = Array.isArray(values) ? values : [];
     const pills = arr.map((k, i) => `
-        <span class="lb-pill">${esc(k)}<button class="lb-pill-x" data-action="remove-key" data-uid="${esc(uid)}" data-field="${field}" data-index="${i}" title="Remove">&times;</button></span>`).join('');
+        <span class="lb-pill">${esc(k)}<button data-cl-i18n-title="ui.remove" class="lb-pill-x" data-action="remove-key" data-uid="${esc(uid)}" data-field="${field}" data-index="${i}" title="Remove">&times;</button></span>`).join('');
     return `
         <div class="lb-pill-field" data-pillfield="${field}" data-uid="${esc(uid)}">
             ${pills}
-            <input type="text" class="lb-pill-input" data-action="add-key" data-uid="${esc(uid)}" data-field="${field}" placeholder="${arr.length ? '' : 'Type a keyword, Enter to add'}" autocomplete="off">
+            <input type="text" class="lb-pill-input" data-action="add-key" data-uid="${esc(uid)}" data-field="${field}" placeholder="${arr.length ? '' : clLocaleMarkup("ui.type-a-keyword-enter-to-a2899c18", [])}" autocomplete="off">
         </div>`;
 }
 
@@ -1078,14 +1082,14 @@ function renderEntryBody(e) {
     const keyDriven = state !== 'constant'; // constant always fires, keywords are irrelevant
 
     const stateSeg = `
-        <div class="lb-state-seg" role="group" aria-label="Entry status">
-            <button class="lb-state-opt${state === 'normal' ? ' active' : ''}" data-action="set-state" data-uid="${esc(uid)}" data-state="normal" title="Activates when a keyword is found in chat">
+        <div data-cl-i18n-aria-label="ui.entry-status-6a314564" class="lb-state-seg" role="group" aria-label="Entry status">
+            <button data-cl-i18n-title="ui.activates-when-a-keyword-is-found-ba148a44" data-cl-i18n-text="ui.normal-4c9f45d6" class="lb-state-opt${state === 'normal' ? ' active' : ''}" data-action="set-state" data-uid="${esc(uid)}" data-state="normal" title="Activates when a keyword is found in chat">
                 <i class="fa-solid fa-circle"></i> Normal
             </button>
-            <button class="lb-state-opt${state === 'constant' ? ' active' : ''}" data-action="set-state" data-uid="${esc(uid)}" data-state="constant" title="Always inserted into the prompt">
+            <button data-cl-i18n-title="ui.always-inserted-into-the-prompt-be84229a" data-cl-i18n-text="ui.constant-48458199" class="lb-state-opt${state === 'constant' ? ' active' : ''}" data-action="set-state" data-uid="${esc(uid)}" data-state="constant" title="Always inserted into the prompt">
                 <i class="fa-solid fa-anchor"></i> Constant
             </button>
-            <button class="lb-state-opt${state === 'vectorized' ? ' active' : ''}" data-action="set-state" data-uid="${esc(uid)}" data-state="vectorized" title="Activates when the message matches by vector similarity">
+            <button data-cl-i18n-title="ui.activates-when-the-message-matches-by-392ea544" data-cl-i18n-text="ui.vectorized-8ffab3cc" class="lb-state-opt${state === 'vectorized' ? ' active' : ''}" data-action="set-state" data-uid="${esc(uid)}" data-state="vectorized" title="Activates when the message matches by vector similarity">
                 <i class="fa-solid fa-cube"></i> Vectorized
             </button>
         </div>`;
@@ -1093,98 +1097,98 @@ function renderEntryBody(e) {
     const main = `
         <div class="lb-body-section">
             <div class="lb-field-grid two">
-                ${fieldGroup('Title / Memo', textInput(uid, 'comment', e.comment, { placeholder: 'A label for this entry' }))}
-                ${fieldGroup('Status', stateSeg, state === 'constant'
-                    ? 'Always sent to the AI, regardless of keywords.'
+                ${fieldGroup(clLocaleText("ui.title-memo-b3ebc1df"), textInput(uid, 'comment', e.comment, { placeholder: clLocaleText("ui.a-label-for-this-entry-ac39d754") }))}
+                ${fieldGroup(clLocaleText("ui.status-852c7761"), stateSeg, state === 'constant'
+                    ? clLocaleText("ui.always-sent-to-the-ai-regardless-332d6d48")
                     : state === 'vectorized'
-                        ? 'Activated by vector similarity. Keywords below are the vector source.'
-                        : 'Activated when a primary keyword appears in chat.')}
+                        ? clLocaleText("ui.activated-by-vector-similarity-keywords-below-4d590720")
+                        : clLocaleText("ui.activated-when-a-primary-keyword-appears-b3f89864"))}
             </div>
-            ${fieldGroup('Content', `<textarea class="cl-input lb-textarea" data-field="content" data-uid="${esc(uid)}" data-type="string" rows="5" placeholder="The lore text injected when this entry triggers...">${esc(e.content)}</textarea>`)}
+            ${fieldGroup(clLocaleText("ui.content"), `<textarea data-cl-i18n-placeholder="ui.the-lore-text-injected-when-this-a18c18aa" class="cl-input lb-textarea" data-field="content" data-uid="${esc(uid)}" data-type="string" rows="5" placeholder="The lore text injected when this entry triggers...">${esc(e.content)}</textarea>`)}
         </div>`;
 
     const keywordRow = keyDriven ? `
             <div class="lb-keys-row">
                 <div class="lb-keys-primary">
-                    ${fieldGroup(state === 'vectorized' ? 'Keywords (vector source)' : 'Primary Keywords', pillField(uid, 'key', e.key))}
+                    ${fieldGroup(state === 'vectorized' ? clLocaleText("ui.keywords-vector-source-406c2f34") : clLocaleText("ui.primary-keywords-2b38aeb2"), pillField(uid, 'key', e.key))}
                 </div>
                 <div class="lb-keys-logic">
-                    ${fieldGroup('Logic', selectInput(uid, 'selectiveLogic', e.selectiveLogic, LOGIC_OPTIONS))}
+                    ${fieldGroup(clLocaleText("ui.logic-8328436d"), selectInput(uid, 'selectiveLogic', e.selectiveLogic, LOGIC_OPTIONS))}
                 </div>
                 <div class="lb-keys-secondary">
-                    ${fieldGroup('Optional Filter', pillField(uid, 'keysecondary', e.keysecondary), 'Refines the match; ignored when empty')}
+                    ${fieldGroup(clLocaleText("ui.optional-filter-a0709bda"), pillField(uid, 'keysecondary', e.keysecondary), clLocaleText("ui.refines-the-match-ignored-when-empty-c537b398"))}
                 </div>
             </div>` : '';
 
     const logic = `
         <div class="lb-body-section">
-            <div class="lb-section-title">Activation</div>
+            <div data-cl-i18n-text="ui.activation-491a8e27" class="lb-section-title">Activation</div>
             ${keywordRow}
             <div class="lb-field-grid ${atDepth ? 'three' : 'two'}">
-                ${fieldGroup('Position', selectInput(uid, 'position', e.position, POSITION_OPTIONS))}
-                ${atDepth ? fieldGroup('Depth', numberInput(uid, 'depth', e.depth, { placeholder: '4', min: 0 })) : ''}
-                ${atDepth ? fieldGroup('Role', selectInput(uid, 'role', e.role, ROLE_OPTIONS)) : ''}
-                ${isOutlet ? fieldGroup('Outlet Name', textInput(uid, 'outletName', e.outletName, { placeholder: 'macro name' })) : ''}
+                ${fieldGroup(clLocaleText("ui.position-c0586f7b"), selectInput(uid, 'position', e.position, POSITION_OPTIONS))}
+                ${atDepth ? fieldGroup(clLocaleText("ui.depth-5470f320"), numberInput(uid, 'depth', e.depth, { placeholder: '4', min: 0 })) : ''}
+                ${atDepth ? fieldGroup(clLocaleText("ui.role-efc89776"), selectInput(uid, 'role', e.role, ROLE_OPTIONS)) : ''}
+                ${isOutlet ? fieldGroup(clLocaleText("ui.outlet-name-e65f444a"), textInput(uid, 'outletName', e.outletName, { placeholder: clLocaleText("ui.macro-name-4d0e2895") })) : ''}
             </div>
             <div class="lb-field-grid three">
-                ${fieldGroup('Insertion Order', numberInput(uid, 'order', e.order, { placeholder: '100' }), 'Lower inserts higher')}
-                ${fieldGroup('Trigger %', numberInput(uid, 'probability', e.probability, { placeholder: '100', min: 0, max: 100 }))}
-                <div class="lb-field lb-field-inline"><label class="lb-field-label lb-field-label-spacer" aria-hidden="true">&nbsp;</label>${toggle(uid, 'useProbability', e.useProbability, 'Use trigger %')}</div>
+                ${fieldGroup(clLocaleText("ui.insertion-order-a538f0ba"), numberInput(uid, 'order', e.order, { placeholder: '100' }), clLocaleText("ui.lower-inserts-higher-1988ed00"))}
+                ${fieldGroup(clLocaleText("ui.trigger-0b60d2e8"), numberInput(uid, 'probability', e.probability, { placeholder: '100', min: 0, max: 100 }))}
+                <div class="lb-field lb-field-inline"><label class="lb-field-label lb-field-label-spacer" aria-hidden="true">&nbsp;</label>${toggle(uid, 'useProbability', e.useProbability, clLocaleText("ui.use-trigger-24a14103"))}</div>
             </div>
         </div>`;
 
     const advanced = `
         <div class="lb-advanced">
-            <button class="lb-advanced-toggle" data-action="toggle-advanced" data-uid="${esc(uid)}">
+            <button data-cl-i18n-text="ui.advanced-fe1272fe" class="lb-advanced-toggle" data-action="toggle-advanced" data-uid="${esc(uid)}">
                 <i class="fa-solid fa-chevron-${advOpen ? 'down' : 'right'}"></i> Advanced
             </button>
             ${advOpen ? `
             <div class="lb-advanced-body">
-                <div class="lb-section-title">Recursion</div>
+                <div data-cl-i18n-text="ui.recursion-5fb46ac1" class="lb-section-title">Recursion</div>
                 <div class="lb-toggle-row">
-                    ${toggle(uid, 'excludeRecursion', e.excludeRecursion, 'Non-recursable (won\'t be activated by others)')}
-                    ${toggle(uid, 'preventRecursion', e.preventRecursion, 'Prevent further recursion')}
+                    ${toggle(uid, 'excludeRecursion', e.excludeRecursion, clLocaleText("ui.non-recursable-won-t-be-activated-2dbf6938"))}
+                    ${toggle(uid, 'preventRecursion', e.preventRecursion, clLocaleText("ui.prevent-further-recursion-c82aab32"))}
                 </div>
                 <div class="lb-field-grid two">
-                    ${fieldGroup('Delay until recursion', numberInput(uid, 'delayUntilRecursion', e.delayUntilRecursion, { placeholder: '0', min: 0 }))}
+                    ${fieldGroup(clLocaleText("ui.delay-until-recursion-49fb78ba"), numberInput(uid, 'delayUntilRecursion', e.delayUntilRecursion, { placeholder: '0', min: 0 }))}
                     <div></div>
                 </div>
 
-                <div class="lb-section-title">Inclusion Group</div>
+                <div data-cl-i18n-text="ui.inclusion-group-80e6c2c7" class="lb-section-title">Inclusion Group</div>
                 <div class="lb-field-grid three">
-                    ${fieldGroup('Group label(s)', textInput(uid, 'group', e.group, { placeholder: 'comma,separated' }))}
-                    ${fieldGroup('Group weight', numberInput(uid, 'groupWeight', e.groupWeight, { placeholder: '100', min: 0 }))}
-                    ${fieldGroup('Use group scoring', selectInput(uid, 'useGroupScoring', tristateValue(e.useGroupScoring), TRISTATE_OPTIONS, { type: 'tristate' }))}
+                    ${fieldGroup(clLocaleText("ui.group-label-s-e2f0ccd9"), textInput(uid, 'group', e.group, { placeholder: clLocaleText("ui.comma-separated-a4902b52") }))}
+                    ${fieldGroup(clLocaleText("ui.group-weight-ae3922be"), numberInput(uid, 'groupWeight', e.groupWeight, { placeholder: '100', min: 0 }))}
+                    ${fieldGroup(clLocaleText("ui.use-group-scoring-9f85877c"), selectInput(uid, 'useGroupScoring', tristateValue(e.useGroupScoring), TRISTATE_OPTIONS, { type: 'tristate' }))}
                 </div>
                 <div class="lb-toggle-row">
-                    ${toggle(uid, 'groupOverride', e.groupOverride, 'Prioritize (group override)')}
+                    ${toggle(uid, 'groupOverride', e.groupOverride, clLocaleText("ui.prioritize-group-override-9c8ccef1"))}
                 </div>
 
-                <div class="lb-section-title">Scan Overrides <span class="lb-section-sub">(blank = use global)</span></div>
+                <div data-cl-i18n-text="ui.scan-overrides-bf9c2ccc" class="lb-section-title">Scan Overrides <span data-cl-i18n-text="ui.blank-use-global-c423c457" class="lb-section-sub">(blank = use global)</span></div>
                 <div class="lb-field-grid three">
-                    ${fieldGroup('Scan depth', numberInput(uid, 'scanDepth', e.scanDepth, { placeholder: 'global', min: 0 }))}
-                    ${fieldGroup('Case-sensitive', selectInput(uid, 'caseSensitive', tristateValue(e.caseSensitive), TRISTATE_OPTIONS, { type: 'tristate' }))}
-                    ${fieldGroup('Match whole words', selectInput(uid, 'matchWholeWords', tristateValue(e.matchWholeWords), TRISTATE_OPTIONS, { type: 'tristate' }))}
+                    ${fieldGroup(clLocaleText("ui.scan-depth-d5fe5dca"), numberInput(uid, 'scanDepth', e.scanDepth, { placeholder: clLocaleText("ui.global-b09afc79"), min: 0 }))}
+                    ${fieldGroup(clLocaleText("ui.case-sensitive-2d6be489"), selectInput(uid, 'caseSensitive', tristateValue(e.caseSensitive), TRISTATE_OPTIONS, { type: 'tristate' }))}
+                    ${fieldGroup(clLocaleText("ui.match-whole-words-8c1b5ef4"), selectInput(uid, 'matchWholeWords', tristateValue(e.matchWholeWords), TRISTATE_OPTIONS, { type: 'tristate' }))}
                 </div>
 
-                <div class="lb-section-title">Timed Effects <span class="lb-section-sub">(blank = off)</span></div>
+                <div data-cl-i18n-text="ui.timed-effects-b2f5b119" class="lb-section-title">Timed Effects <span data-cl-i18n-text="ui.blank-off-5107d4a0" class="lb-section-sub">(blank = off)</span></div>
                 <div class="lb-field-grid three">
-                    ${fieldGroup('Sticky', numberInput(uid, 'sticky', e.sticky, { placeholder: 'off', min: 0 }))}
-                    ${fieldGroup('Cooldown', numberInput(uid, 'cooldown', e.cooldown, { placeholder: 'off', min: 0 }))}
-                    ${fieldGroup('Delay', numberInput(uid, 'delay', e.delay, { placeholder: 'off', min: 0 }))}
+                    ${fieldGroup(clLocaleText("ui.sticky-149027a7"), numberInput(uid, 'sticky', e.sticky, { placeholder: clLocaleText("ui.off-cac550d0"), min: 0 }))}
+                    ${fieldGroup(clLocaleText("ui.cooldown-1a55e9e4"), numberInput(uid, 'cooldown', e.cooldown, { placeholder: clLocaleText("ui.off-cac550d0"), min: 0 }))}
+                    ${fieldGroup(clLocaleText("ui.delay-575ff819"), numberInput(uid, 'delay', e.delay, { placeholder: clLocaleText("ui.off-cac550d0"), min: 0 }))}
                 </div>
 
-                <div class="lb-section-title">Additional Matching Sources</div>
+                <div data-cl-i18n-text="ui.additional-matching-sources-b7d4bea0" class="lb-section-title">Additional Matching Sources</div>
                 <div class="lb-toggle-grid">
-                    ${MATCH_SOURCES.map(([f, label]) => toggle(uid, f, e[f], label)).join('')}
+                    ${MATCH_SOURCES.map(([f, label]) => toggle(uid, f, e[f], clLocaleText(label))).join('')}
                 </div>
 
-                <div class="lb-section-title">Misc</div>
+                <div data-cl-i18n-text="ui.misc-bc3ed93a" class="lb-section-title">Misc</div>
                 <div class="lb-toggle-row">
-                    ${toggle(uid, 'ignoreBudget', e.ignoreBudget, 'Ignore token budget')}
+                    ${toggle(uid, 'ignoreBudget', e.ignoreBudget, clLocaleText("ui.ignore-token-budget-800e7d69"))}
                 </div>
                 <div class="lb-field-grid two">
-                    ${fieldGroup('Automation ID', textInput(uid, 'automationId', e.automationId, { placeholder: 'optional' }))}
+                    ${fieldGroup(clLocaleText("ui.automation-id-1e758292"), textInput(uid, 'automationId', e.automationId, { placeholder: clLocaleText("ui.optional-a7a75fdc") }))}
                     <div></div>
                 </div>
             </div>` : ''}
@@ -1216,7 +1220,7 @@ function updateSaveButton() {
     btn.disabled = !dirty;
     btn.classList.toggle('dirty', dirty);
     const label = btn.querySelector('span');
-    if (label) label.textContent = dirty ? 'Save *' : 'Saved';
+    if (label) label.textContent = dirty ? clLocaleText("ui.save-d784ddc4") : clLocaleText("ui.saved-2637f885");
 }
 
 function nextUid() {
@@ -1271,10 +1275,10 @@ async function deleteEntry(uid) {
     const e = workingWorld.entries[uid];
     if (!e) return;
     const ok = await CoreAPI.showConfirm({
-        title: 'Delete entry?',
-        message: `Delete "${entryTitle(e)}" from this lorebook?`,
-        confirmLabel: 'Delete',
-        cancelLabel: 'Cancel',
+        title: clLocaleText("ui.delete-entry-1109a3cd"),
+        message: clLocaleText("ui.delete-from-this-lorebook-bb8f112f", { p0: (entryTitle(e)) }),
+        confirmLabel: clLocaleText("ui.delete"),
+        cancelLabel: clLocaleText("ui.cancel"),
         danger: true,
     });
     if (!ok) return;
@@ -1304,10 +1308,10 @@ async function confirmDiskDivergence(name) {
         if (!files.some(w => String(w.file_id || '').toLowerCase() === name.toLowerCase())) return true;
     }
     return CoreAPI.showConfirm({
-        title: 'Lorebook changed on disk',
-        message: `"${name}" was modified outside this editor since you opened it (SillyTavern, another tab, or a card update). Saving will overwrite those changes with this editor's copy.`,
-        confirmLabel: 'Overwrite',
-        cancelLabel: 'Cancel',
+        title: clLocaleText("ui.lorebook-changed-on-disk-4488d071"),
+        message: clLocaleText("ui.was-modified-outside-this-editor-since-af63cc3c", { p0: (name) }),
+        confirmLabel: clLocaleText("ui.overwrite-62c5a13c"),
+        cancelLabel: clLocaleText("ui.cancel"),
         danger: true,
     });
 }
@@ -1335,10 +1339,10 @@ async function saveWorld() {
         entryCountCache.set(currentWorld, Object.keys(workingWorld.entries).length);
         updateSaveButton();
         renderWorldList();
-        CoreAPI.showToast('Lorebook saved. Reload SillyTavern or re-select the character to apply.', 'success', 5000);
+        CoreAPI.showToast(clLocaleText("ui.lorebook-saved-reload-sillytavern-or-re-d0079512"), 'success', 5000);
     } else {
         if (btn) btn.disabled = false;
-        CoreAPI.showToast('Failed to save lorebook', 'error');
+        CoreAPI.showToast(clLocaleText("ui.failed-to-save-lorebook-2641fde1"), 'error');
     }
 }
 
@@ -1356,20 +1360,20 @@ async function commitCreate(name) {
     // Use the name ST will actually store on disk, so our state and the server agree.
     const fileId = sanitizeWorldName(name);
     if (!fileId) {
-        if ((name || '').trim()) CoreAPI.showToast('That name has no usable filename characters', 'warning');
+        if ((name || '').trim()) CoreAPI.showToast(clLocaleText("ui.that-name-has-no-usable-filename-72bbedac"), 'warning');
         renderWorldList();
         return;
     }
     if (worldsList.some(w => w.file_id.toLowerCase() === fileId.toLowerCase())) {
-        CoreAPI.showToast('A lorebook with that name already exists', 'warning');
+        CoreAPI.showToast(clText("ui.a-lorebook-with-that-name-already-exists"), 'warning');
         renderWorldList();
         return;
     }
     const ok = await CoreAPI.createWorldInfo(fileId);
-    if (!ok) { CoreAPI.showToast('Failed to create lorebook', 'error'); renderWorldList(); return; }
+    if (!ok) { CoreAPI.showToast(clLocaleText("ui.failed-to-create-lorebook-0286f154"), 'error'); renderWorldList(); return; }
     await refreshList();
     await selectWorld(fileId);
-    CoreAPI.showToast(`Created "${fileId}"`, 'success');
+    CoreAPI.showToast(clLocaleText("ui.created-9b97fd35", { p0: (fileId) }), 'success');
 }
 
 function startRename() {
@@ -1388,7 +1392,7 @@ function startRename() {
         const newName = sanitizeWorldName(input.value);
         if (!newName || newName === current) { renderEditor(); return; }
         if (worldsList.some(w => w.file_id.toLowerCase() === newName.toLowerCase())) {
-            CoreAPI.showToast('A lorebook with that name already exists', 'warning');
+            CoreAPI.showToast(clText("ui.a-lorebook-with-that-name-already-exists"), 'warning');
             renderEditor();
             return;
         }
@@ -1413,7 +1417,7 @@ async function doRename(oldName, newName) {
     const linkedBefore = (linkedMap.get(oldName) || []).slice();
 
     const ok = await CoreAPI.renameWorldInfo(oldName, newName);
-    if (!ok) { CoreAPI.showToast('Rename failed', 'error'); renderEditor(); return; }
+    if (!ok) { CoreAPI.showToast(clLocaleText("ui.rename-failed-15aec480"), 'error'); renderEditor(); return; }
     currentWorld = newName;
 
     // Additional-book references (charLore) auto-sweep like ST's own rename does; no confirm.
@@ -1433,10 +1437,10 @@ async function doRename(oldName, newName) {
     // Re-point primary character links (data.extensions.world) from old to new name.
     if (linkedBefore.length) {
         const confirmRelink = await CoreAPI.showConfirm({
-            title: 'Update linked characters?',
-            message: `${linkedBefore.length} character${linkedBefore.length === 1 ? '' : 's'} link "${oldName}" as their primary lorebook. Re-point them to "${newName}"? (Otherwise those links will break.)`,
-            confirmLabel: 'Re-point links',
-            cancelLabel: 'Leave them',
+            title: clLocaleText("ui.update-linked-characters-e42c0657"),
+            message: clLocaleText("ui.characters-using-as-their-primary-lorebook-1b837992", { p0: (linkedBefore.length), p1: (oldName), p2: (newName) }),
+            confirmLabel: clLocaleText("ui.re-point-links-8d9b9926"),
+            cancelLabel: clLocaleText("ui.leave-them-ee66ddd8"),
         });
         if (confirmRelink) {
             let relinked = 0;
@@ -1445,7 +1449,7 @@ async function doRename(oldName, newName) {
                 if (okRelink) relinked++;
             }
             buildLinkedMap();
-            CoreAPI.showToast(`Renamed to "${newName}"; re-pointed ${relinked} character${relinked === 1 ? '' : 's'}.${chatCaveat}`, 'success', 5000);
+            CoreAPI.showToast(clLocaleText("ui.renamed-to-character-links-updated-ca2bc5ec", { p0: (newName), p1: (relinked), p2: (chatCaveat) }), 'success', 5000);
             await refreshList({ keepSelection: true });
             renderEditor();
             return;
@@ -1455,9 +1459,9 @@ async function doRename(oldName, newName) {
     await refreshList({ keepSelection: true });
     renderEditor();
     if (chatCaveat) {
-        CoreAPI.showToast(`Renamed to "${newName}".${chatCaveat}`, 'success', 6000);
+        CoreAPI.showToast(clLocaleText("ui.renamed-to-411312f3", { p0: (newName), p1: (chatCaveat) }), 'success', 6000);
     } else {
-        CoreAPI.showToast(`Renamed to "${newName}"`, 'success');
+        CoreAPI.showToast(clLocaleText("ui.renamed-to-95130791", { p0: (newName) }), 'success');
     }
 }
 
@@ -1471,12 +1475,12 @@ async function duplicateWorld() {
         name = sanitizeWorldName(`${currentWorld} (copy ${n++})`);
     }
     const data = await CoreAPI.getWorldInfoData(currentWorld);
-    if (!data) { CoreAPI.showToast('Could not read source lorebook', 'error'); return; }
+    if (!data) { CoreAPI.showToast(clLocaleText("ui.could-not-read-source-lorebook-2b001bbb"), 'error'); return; }
     const ok = await CoreAPI.importWorldInfoData(name, data);
-    if (!ok) { CoreAPI.showToast('Duplicate failed', 'error'); return; }
+    if (!ok) { CoreAPI.showToast(clLocaleText("ui.duplicate-failed-d1505c2f"), 'error'); return; }
     await refreshList();
     await selectWorld(name);
-    CoreAPI.showToast(`Duplicated as "${name}"`, 'success');
+    CoreAPI.showToast(clLocaleText("ui.duplicated-as-1f6c4319", { p0: (name) }), 'success');
 }
 
 function exportWorld() {
@@ -1495,12 +1499,12 @@ async function deleteWorld() {
     const auxInfo = auxRefs > 0 ? ` (+${auxRefs} as additional)` : '';
 
     const ok = await CoreAPI.showConfirm({
-        title: 'Delete lorebook?',
+        title: clLocaleText("ui.delete-lorebook-83bfdf5e"),
         message: linked > 0 || auxRefs > 0
-            ? `"${deletedName}" is used by ${linked} character${linked === 1 ? '' : 's'}${auxInfo}. Permanently delete it? This cannot be undone.`
-            : `Permanently delete "${deletedName}"? This cannot be undone.`,
-        confirmLabel: 'Delete',
-        cancelLabel: 'Cancel',
+            ? clLocaleText("ui.is-used-by-characters-permanently-delete-222352e2", { p0: (deletedName), p1: (linked), p2: (auxInfo) })
+            : clLocaleText("ui.permanently-delete-this-cannot-be-undone-fb7748fc", { p0: (deletedName) }),
+        confirmLabel: clLocaleText("ui.delete"),
+        cancelLabel: clLocaleText("ui.cancel"),
         danger: true,
     });
     if (!ok) return;
@@ -1510,15 +1514,15 @@ async function deleteWorld() {
     let clearLinks = false;
     if (linked > 0) {
         clearLinks = await CoreAPI.showConfirm({
-            title: 'Unlink characters too?',
-            message: `Also remove the link from the ${linked} character${linked === 1 ? '' : 's'} that used "${deletedName}"? Otherwise ${linked === 1 ? 'it' : 'they'} will point at a deleted lorebook.`,
-            confirmLabel: 'Unlink them',
-            cancelLabel: 'Leave links',
+            title: clLocaleText("ui.unlink-characters-too-7303a4e7"),
+            message: clLocaleText("ui.remove-the-links-to-as-well-1c7cc66b", { p0: (linked), p1: (deletedName), p2: (linked === 1 ? 'it' : 'they') }),
+            confirmLabel: clLocaleText("ui.unlink-them-8ec57e82"),
+            cancelLabel: clLocaleText("ui.leave-links-7202c047"),
         });
     }
 
     const done = await CoreAPI.deleteWorldInfo(deletedName);
-    if (!done) { CoreAPI.showToast('Delete failed', 'error'); return; }
+    if (!done) { CoreAPI.showToast(clLocaleText("ui.delete-failed-3776cd5e"), 'error'); return; }
 
     let cleared = 0;
     if (clearLinks) {
@@ -1545,8 +1549,8 @@ async function deleteWorld() {
     renderEmptyContent();
     CoreAPI.showToast(
         (cleared > 0
-            ? `Deleted "${deletedName}" and unlinked ${cleared} character${cleared === 1 ? '' : 's'}.`
-            : `Deleted "${deletedName}".`) + auxNote,
+            ? clLocaleText("ui.deleted-characters-unlinked-774844f0", { p0: (deletedName), p1: (cleared) })
+            : clLocaleText("ui.deleted-3c51b722", { p0: (deletedName) })) + auxNote,
         'success', (cleared > 0 || auxNote) ? 5000 : 3000,
     );
 }
@@ -1561,19 +1565,19 @@ async function unlinkCharFromCurrentWorld(avatar) {
     const entry = (linkedMap.get(currentWorld) || []).find(l => l.avatar === avatar);
     const charName = entry?.name || avatar;
     const ok = await CoreAPI.showConfirm({
-        title: 'Unlink character?',
-        message: `Unlink "${currentWorld}" from ${charName}? The lorebook is kept; only this character's link is removed.`,
-        confirmLabel: 'Unlink',
-        cancelLabel: 'Cancel',
+        title: clLocaleText("ui.unlink-character-ab7e1b35"),
+        message: clLocaleText("ui.unlink-from-the-lorebook-is-kept-6592ff6f", { p0: (currentWorld), p1: (charName) }),
+        confirmLabel: clLocaleText("ui.unlink"),
+        cancelLabel: clLocaleText("ui.cancel"),
         danger: true,
     });
     if (!ok) return;
     const success = await CoreAPI.applyCardFieldUpdates(avatar, { 'extensions.world': '' }, { awaitNotify: true });
-    if (!success) { CoreAPI.showToast('Failed to unlink', 'error'); return; }
+    if (!success) { CoreAPI.showToast(clText("ui.failed-to-unlink"), 'error'); return; }
     buildLinkedMap();
     renderEditor();
     renderWorldList();
-    CoreAPI.showToast(`Unlinked from ${charName}.`, 'success', 5000);
+    CoreAPI.showToast(clLocaleText("ui.unlinked-from-74207723", { p0: (charName) }), 'success', 5000);
 }
 
 /**
@@ -1586,26 +1590,26 @@ async function unlinkAuxFromCurrentWorld(avatar) {
     const charName = entry?.name || avatar;
     // Live check, not the session-cached charLoreEditable: the ST tab may have closed since.
     if (!CoreAPI.canEditCharLore()) {
-        CoreAPI.showToast('Open the Library from SillyTavern to edit additional lorebooks', 'warning');
+        CoreAPI.showToast(clText("ui.open-the-library-from-sillytavern-to-edit"), 'warning');
         return;
     }
     const ok = await CoreAPI.showConfirm({
-        title: 'Remove additional lorebook?',
-        message: `Remove "${currentWorld}" from ${charName}'s additional lorebooks? The lorebook is kept; only this character stops using it.`,
-        confirmLabel: 'Remove',
-        cancelLabel: 'Cancel',
+        title: clLocaleText("ui.remove-additional-lorebook-3290fce2"),
+        message: clLocaleText("ui.remove-from-s-additional-lorebooks-the-ec31c58e", { p0: (currentWorld), p1: (charName) }),
+        confirmLabel: clLocaleText("ui.remove"),
+        cancelLabel: clLocaleText("ui.cancel"),
         danger: true,
     });
     if (!ok) return;
     const books = await CoreAPI.getCharAdditionalLorebooks(avatar);
     const success = await CoreAPI.setCharAdditionalLorebooks(avatar, books.filter(b => b !== currentWorld));
-    if (!success) { CoreAPI.showToast('Failed to remove', 'error'); return; }
+    if (!success) { CoreAPI.showToast(clLocaleText("ui.failed-to-remove-93d5b276"), 'error'); return; }
     const list = (auxMap.get(currentWorld) || []).filter(l => l.avatar !== avatar);
     if (list.length) auxMap.set(currentWorld, list);
     else auxMap.delete(currentWorld);
     renderEditor();
     renderWorldList();
-    CoreAPI.showToast(`Removed from ${charName}.`, 'success', 5000);
+    CoreAPI.showToast(clLocaleText("ui.removed-from-e144f7a0", { p0: (charName) }), 'success', 5000);
 }
 
 /**
@@ -1617,23 +1621,23 @@ async function unbindChatFromCurrentWorld(c) {
     if (!currentWorld || !c?.file_name) return;
     const chatName = (c.file_name || '').replace(/\.jsonl$/i, '');
     const ok = await CoreAPI.showConfirm({
-        title: 'Unbind chat?',
-        message: `Unbind "${currentWorld}" from ${c.charName}'s chat "${chatName}"? The lorebook is kept; only this chat's binding is removed.`,
-        confirmLabel: 'Unbind',
-        cancelLabel: 'Cancel',
+        title: clLocaleText("ui.unbind-chat-7ca2bc8b"),
+        message: clLocaleText("ui.unbind-from-s-chat-the-lorebook-fae2f625", { p0: (currentWorld), p1: (c.charName), p2: (chatName) }),
+        confirmLabel: clLocaleText("ui.unbind-4f2acf2b"),
+        cancelLabel: clLocaleText("ui.cancel"),
         danger: true,
     });
     if (!ok) return;
     const charRef = c.char || { avatar: c.avatar, name: c.charName };
     const success = await CoreAPI.setChatBoundWorld(charRef, c.file_name, '');
-    if (!success) { CoreAPI.showToast('Failed to unbind (the chat may be open in SillyTavern)', 'error'); return; }
+    if (!success) { CoreAPI.showToast(clLocaleText("ui.failed-to-unbind-the-chat-may-7108f96b"), 'error'); return; }
     // Update the in-memory reverse index, then re-render.
     const list = (chatBoundMap.get(currentWorld) || []).filter(x => x.file_name !== c.file_name);
     if (list.length) chatBoundMap.set(currentWorld, list);
     else chatBoundMap.delete(currentWorld);
     renderEditor();
     renderWorldList();
-    CoreAPI.showToast(`Unbound from "${chatName}". Reopen the chat in ST to apply.`, 'success', 5000);
+    CoreAPI.showToast(clLocaleText("ui.unbound-from-reopen-the-chat-in-85d4103e", { p0: (chatName) }), 'success', 5000);
 }
 
 // ========================================
@@ -1665,7 +1669,7 @@ async function importFiles(fileList) {
                 native = convertCharacterBookToNative(json.data.character_book);
                 name = json.data.character_book.name || json.data?.name || baseName;
             } else {
-                CoreAPI.showToast(`"${file.name}" is not a recognized lorebook`, 'warning');
+                CoreAPI.showToast(clLocaleText("ui.is-not-a-recognized-lorebook-eee70214", { p0: (file.name) }), 'warning');
                 continue;
             }
 
@@ -1684,12 +1688,12 @@ async function importFiles(fileList) {
             }
         } catch (err) {
             console.error('[Lorebooks] Import failed for', file.name, err);
-            CoreAPI.showToast(`Failed to import "${file.name}"`, 'error');
+            CoreAPI.showToast(clLocaleText("ui.failed-to-import-e0c772d3", { p0: (file.name) }), 'error');
         }
     }
     if (imported > 0) {
         await refreshList();
-        CoreAPI.showToast(`Imported ${imported} lorebook${imported === 1 ? '' : 's'}`, 'success');
+        CoreAPI.showToast(clLocaleText("ui.lorebooks-imported-1e895811", { p0: (imported) }), 'success');
     }
 }
 
@@ -1720,7 +1724,7 @@ function openLinkPicker(initialMode = 'characters', { manage = false } = {}) {
     const nameEl = document.getElementById('lbLinkBookName');
     if (nameEl) nameEl.textContent = currentWorld;
     const verbEl = document.getElementById('lbLinkVerb');
-    if (verbEl) verbEl.textContent = manage ? 'Manage links for' : 'Link';
+    if (verbEl) verbEl.textContent = manage ? clLocaleText("ui.manage-links-for-5afc02e0") : clText("ui.link");
     const searchEl = document.getElementById('lbLinkSearch');
     if (searchEl) searchEl.value = '';
     const hideEl = document.getElementById('lbLinkHideLinked');
@@ -1744,10 +1748,10 @@ function setLinkApplyButton() {
     btn.classList.toggle('cl-btn-danger', linkManageMode);
     btn.classList.toggle('cl-btn-primary', !linkManageMode);
     btn.innerHTML = linkManageMode
-        ? `<i class="fa-solid fa-link-slash"></i> Unlink selected <span id="lbLinkApplyCount"></span>`
+        ? `<i class="fa-solid fa-link-slash"></i> ${clLocaleMarkup("ui.unlink-selected-27563e46", [])} <span id="lbLinkApplyCount"></span>`
         : linkAsAux
-            ? `<i class="fa-solid fa-plus"></i> Add as additional <span id="lbLinkApplyCount"></span>`
-            : `<i class="fa-solid fa-link"></i> Link <span id="lbLinkApplyCount"></span>`;
+            ? `<i class="fa-solid fa-plus"></i> ${clLocaleMarkup("ui.add-as-additional-7d4def70", [])} <span id="lbLinkApplyCount"></span>`
+            : `<i class="fa-solid fa-link"></i> ${clLocaleMarkup("ui.link", [])} <span id="lbLinkApplyCount"></span>`;
 }
 
 function closeLinkPicker() {
@@ -1768,7 +1772,7 @@ function syncLinkModeUI() {
     if (linkManageMode) {
         const what = linkMode === 'chats' ? 'chats bound to' : 'characters using';
         if (hint) hint.innerHTML = `Select the ${what} <strong>${esc(linkBook)}</strong> to unlink, then Unlink selected. Primary and additional uses are both removed.`;
-        if (searchEl) searchEl.placeholder = linkMode === 'chats' ? 'Search bound chats...' : 'Search linked characters...';
+        if (searchEl) searchEl.placeholder = linkMode === 'chats' ? clLocaleText("ui.search-bound-chats-8998abea") : clLocaleText("ui.search-linked-characters-eb719f3b");
         if (hideWrap) hideWrap.style.display = 'none';
         return;
     }
@@ -1778,7 +1782,7 @@ function syncLinkModeUI() {
                 ? `Add <strong>${esc(linkBook)}</strong> as an <strong>additional</strong> lorebook on the chosen characters (stored in SillyTavern's settings; the primary link is untouched).`
                 : `Set <strong>${esc(linkBook)}</strong> as the <strong>primary</strong> lorebook on the chosen characters (writes to the card).`;
         }
-        if (searchEl) searchEl.placeholder = 'Search characters...';
+        if (searchEl) searchEl.placeholder = clText("ui.search-characters");
         if (hideWrap) hideWrap.style.display = '';
     } else {
         if (hint) {
@@ -1786,7 +1790,7 @@ function syncLinkModeUI() {
                 ? `Bind <strong>${esc(linkBook)}</strong> to chats of <strong>${esc(linkChatChar.name || linkChatChar.avatar)}</strong> (writes to the chat, not the card).`
                 : `Pick a character, then choose which of their chats to bind <strong>${esc(linkBook)}</strong> to (writes to the chat, not the card).`;
         }
-        if (searchEl) searchEl.placeholder = linkChatChar ? 'Search chats...' : 'Search characters...';
+        if (searchEl) searchEl.placeholder = linkChatChar ? clText("app.search.chats") : clText("ui.search-characters");
         if (hideWrap) hideWrap.style.display = 'none';
     }
 }
@@ -1806,7 +1810,7 @@ async function populateLinkPlaylistFilter() {
     sel.innerHTML = '';
     const all = document.createElement('option');
     all.value = '';
-    all.textContent = 'All characters';
+    all.textContent = clLocaleText("ui.all-characters-25aed6a4");
     sel.appendChild(all);
     for (const pl of lists) {
         const o = document.createElement('option');
@@ -1857,7 +1861,7 @@ function measureLinkRowStride(listEl) {
     const probe = document.createElement('button');
     probe.className = 'lb-link-row';
     probe.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none;width:100%;';
-    probe.innerHTML = '<span class="lb-link-check"></span><img class="lb-link-avatar" alt=""><span class="lb-link-name">probe</span>';
+    probe.innerHTML = "<span class=\"lb-link-check\"></span><img class=\"lb-link-avatar\" alt=\"\"><span data-cl-i18n-text=\"ui.probe-c7322a46\" class=\"lb-link-name\">probe</span>";
     listEl.appendChild(probe);
     // offsetHeight (layout px), NOT getBoundingClientRect (paint px): under a non-100% UI scale
     // (body zoom) the painted height is smaller than the layout height the `top` offsets live in,
@@ -1929,15 +1933,15 @@ function charLinkRowHtml(c) {
     const hasOther = cur && cur !== linkBook;
     const isAux = linkAuxSet.has(c.avatar);
     let status = isThis
-        ? `<span class="lb-link-status current"><i class="fa-solid fa-check"></i> Linked here</span>`
+        ? `<span data-cl-i18n-text="ui.linked-here-2d12b5c6" class="lb-link-status current"><i class="fa-solid fa-check"></i> Linked here</span>`
         : hasOther
-            ? `<span class="lb-link-status other" title="Currently linked to ${esc(cur)}"><i class="fa-solid fa-triangle-exclamation"></i> <span class="lb-link-status-name">${esc(cur)}</span></span>`
+            ? `<span class="lb-link-status other" title="${clLocaleMarkup("ui.currently-linked-to-05eb7f9f", [(esc(cur))])}"><i class="fa-solid fa-triangle-exclamation"></i> <span class="lb-link-status-name">${esc(cur)}</span></span>`
             : '';
-    if (isAux) status += `<span class="lb-link-status aux" title="Already one of this character's additional lorebooks"><i class="fa-solid fa-plus"></i> Additional here</span>`;
+    if (isAux) status += `<span data-cl-i18n-title="ui.already-one-of-this-character-s-554489ae" data-cl-i18n-text="ui.additional-here-646bbda6" class="lb-link-status aux" title="Already one of this character's additional lorebooks"><i class="fa-solid fa-plus"></i> Additional here</span>`;
     return `
         <button class="lb-link-row${selected ? ' selected' : ''}" data-action="link-toggle" data-avatar="${esc(c.avatar)}" title="${esc(c.name || c.avatar)}">
             <span class="lb-link-check"><i class="fa-solid fa-check"></i></span>
-            <img class="lb-link-avatar lb-avatar-clickable" src="${esc(CoreAPI.getCharacterAvatarStThumbUrl(c.avatar))}" alt="" loading="lazy" title="View character details">
+            <img data-cl-i18n-title="ui.view-character-details-c32c0064" class="lb-link-avatar lb-avatar-clickable" src="${esc(CoreAPI.getCharacterAvatarStThumbUrl(c.avatar))}" alt="" loading="lazy" title="View character details">
             <span class="lb-link-name">${esc(c.name || c.avatar)}</span>
             ${status}
         </button>`;
@@ -1962,7 +1966,7 @@ function renderLinkList() {
     linkFiltered = charCandidates();
     if (!linkFiltered.length) {
         clearVList();
-        listEl.innerHTML = `<div class="lb-link-empty">No characters match.</div>`;
+        listEl.innerHTML = `<div data-cl-i18n-text="ui.no-characters-match-d6b813ee" class="lb-link-empty">No characters match.</div>`;
         return;
     }
     renderVList(listEl, linkFiltered, charLinkRowHtml);
@@ -1983,7 +1987,7 @@ function renderManageChatList(listEl) {
     clearVList(); // bounded list (one book's bound chats); render in full
     const items = manageChatVisible();
     if (!items.length) {
-        listEl.innerHTML = `<div class="lb-link-empty">${manageChatList.length ? 'No bound chats match.' : 'No chats are bound to this lorebook.'}</div>`;
+        listEl.innerHTML = `<div class="lb-link-empty">${manageChatList.length ? clLocaleMarkup("ui.no-bound-chats-match-27f6b7e1", []) : clLocaleMarkup("ui.no-chats-are-bound-to-0a5bd48b", [])}</div>`;
         return;
     }
     listEl.innerHTML = items.map(c => {
@@ -2003,13 +2007,13 @@ function renderChatLinkList(listEl) {
     if (linkManageMode) { renderManageChatList(listEl); return; }
     if (linkChatsLoading) {
         clearVList();
-        listEl.innerHTML = `<div class="lb-link-empty">Loading chats...</div>`;
+        listEl.innerHTML = `<div data-cl-i18n-text="ui.loading-chats" class="lb-link-empty">Loading chats...</div>`;
         return;
     }
 
     if (!linkChatChar) {
         linkFiltered = charCandidates();
-        if (!linkFiltered.length) { clearVList(); listEl.innerHTML = `<div class="lb-link-empty">No characters match.</div>`; return; }
+        if (!linkFiltered.length) { clearVList(); listEl.innerHTML = `<div data-cl-i18n-text="ui.no-characters-match-d6b813ee" class="lb-link-empty">No characters match.</div>`; return; }
         renderVList(listEl, linkFiltered, charPickRowHtml);
         return;
     }
@@ -2022,9 +2026,9 @@ function renderChatLinkList(listEl) {
         return (ch.file_name || '').toLowerCase().includes(q);
     });
     const back = `
-        <button class="lb-link-back" data-action="link-chat-back"><i class="fa-solid fa-arrow-left"></i> Back to characters</button>`;
+        <button data-cl-i18n-text="ui.back-to-characters-2963cecb" class="lb-link-back" data-action="link-chat-back"><i class="fa-solid fa-arrow-left"></i> Back to characters</button>`;
     if (!chats.length) {
-        listEl.innerHTML = back + `<div class="lb-link-empty">${linkChatList.length ? 'No chats match.' : 'This character has no chats.'}</div>`;
+        listEl.innerHTML = back + `<div class="lb-link-empty">${linkChatList.length ? clLocaleMarkup("ui.no-chats-match-bf259304", []) : clLocaleMarkup("ui.this-character-has-no-chats-1ead324c", [])}</div>`;
         return;
     }
     listEl.innerHTML = back + chats.map(ch => {
@@ -2036,16 +2040,16 @@ function renderChatLinkList(listEl) {
         const hasOther = cur && cur !== linkBook;
         const count = ch.chat_items || ch.mes_count || ch.message_count || 0;
         const status = isThis
-            ? `<span class="lb-link-status current"><i class="fa-solid fa-check"></i> Bound here</span>`
+            ? `<span data-cl-i18n-text="ui.bound-here-9b230695" class="lb-link-status current"><i class="fa-solid fa-check"></i> Bound here</span>`
             : hasOther
-                ? `<span class="lb-link-status other" title="Currently bound to ${esc(cur)}"><i class="fa-solid fa-triangle-exclamation"></i> <span class="lb-link-status-name">${esc(cur)}</span></span>`
+                ? `<span class="lb-link-status other" title="${clLocaleMarkup("ui.currently-bound-to-c6d75777", [(esc(cur))])}"><i class="fa-solid fa-triangle-exclamation"></i> <span class="lb-link-status-name">${esc(cur)}</span></span>`
                 : '';
         return `
             <button class="lb-link-row${selected ? ' selected' : ''}" data-action="link-toggle-chat" data-file="${esc(file)}" title="${esc(name)}">
                 <span class="lb-link-check"><i class="fa-solid fa-check"></i></span>
                 <i class="fa-solid fa-message lb-link-chat-icon"></i>
                 <span class="lb-link-name">${esc(name)}</span>
-                <span class="lb-link-chat-count">${count} msg</span>
+                <span class="lb-link-chat-count">${clLocaleMarkup("ui.msg-8ce3f0d0", [(count)])}</span>
                 ${status}
             </button>`;
     }).join('');
@@ -2082,7 +2086,7 @@ function backToCharPick() {
 
 function updateLinkFooter() {
     const countEl = document.getElementById('lbLinkCount');
-    if (countEl) countEl.textContent = `${linkSelection.size} selected`;
+    if (countEl) countEl.textContent = clLocaleText("ui.selected-c49ee8c3", { p0: (linkSelection.size) });
     const applyBtn = document.getElementById('lbLinkApplyBtn');
     const applyCount = document.getElementById('lbLinkApplyCount');
     if (applyBtn) applyBtn.disabled = linkSelection.size === 0;
@@ -2127,7 +2131,7 @@ function syncLinkSelectToggle() {
     // Short-circuit: "all shown selected" is impossible unless at least that many are selected,
     // so the full membership scan only runs when the user has actually selected (nearly) everything.
     const allSel = shown > 0 && linkSelection.size >= shown && linkShownKeys().every(k => linkSelection.has(k));
-    btn.title = allSel ? 'Deselect all shown' : 'Select all shown';
+    btn.title = allSel ? clLocaleText("ui.deselect-all-shown-86d9cd79") : clLocaleText("ui.select-all-shown-99af4f17");
     btn.innerHTML = `<i class="fa-solid ${allSel ? 'fa-square-minus' : 'fa-square-check'}"></i>`;
 }
 
@@ -2154,11 +2158,11 @@ async function applyLinks() {
         const names = conflicts.slice(0, 8).map(c => `${c.name || c.avatar} (${c.data.extensions.world})`).join(', ');
         const more = conflicts.length > 8 ? ` and ${conflicts.length - 8} more` : '';
         const res = await CoreAPI.showConfirm({
-            title: 'Characters already have a primary lorebook',
-            message: `${conflicts.length} selected character${conflicts.length === 1 ? '' : 's'} already link a different lorebook: ${names}${more}. Overwrite their primary link, or keep it and add "${book}" as an additional lorebook?`,
-            confirmLabel: 'Overwrite primary',
+            title: clLocaleText("ui.characters-already-have-a-primary-lorebook-597567ea"),
+            message: clLocaleText("ui.selected-characters-with-a-different-primary-89e3c31d", { p0: (conflicts.length), p1: (names), p2: (more), p3: (book) }),
+            confirmLabel: clLocaleText("ui.overwrite-primary-c07da48f"),
             extraLabel: CoreAPI.canEditCharLore() ? 'Add as additional' : '',
-            cancelLabel: 'Skip those',
+            cancelLabel: clLocaleText("ui.skip-those-947dd524"),
             danger: true,
         });
         conflictAction = res === true ? 'overwrite' : (res === 'extra' ? 'aux' : 'skip');
@@ -2178,13 +2182,13 @@ async function applyLinks() {
     const toAux = conflictAction === 'aux' ? conflicts.filter(c => !linkAuxSet.has(c.avatar)) : [];
 
     if (!toLink.length && !toAux.length) {
-        CoreAPI.showToast('Nothing to link (all selected were skipped or already linked)', 'info');
+        CoreAPI.showToast(clLocaleText("ui.nothing-to-link-all-selected-were-88561fd0"), 'info');
         return;
     }
 
     const applyBtn = document.getElementById('lbLinkApplyBtn');
     const applyBtnHtml = applyBtn?.innerHTML;
-    if (applyBtn) { applyBtn.disabled = true; applyBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Linking...'; }
+    if (applyBtn) { applyBtn.disabled = true; applyBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.linking-250a30d9", []) + ""); }
 
     let done = 0;
     let auxDone = 0;
@@ -2234,7 +2238,7 @@ async function addAuxBookToChar(c, book) {
 // Additive by design, so no overwrite-conflict prompt; already-added chars are skipped.
 async function applyAuxLinks() {
     if (!CoreAPI.canEditCharLore()) {
-        CoreAPI.showToast('Open the Library from SillyTavern to edit additional lorebooks', 'warning');
+        CoreAPI.showToast(clText("ui.open-the-library-from-sillytavern-to-edit"), 'warning');
         return;
     }
     const book = linkBook; // apply-time capture; see addAuxBookToChar
@@ -2242,13 +2246,13 @@ async function applyAuxLinks() {
     const targets = chars.filter(c => linkSelection.has(c.avatar));
     const toAdd = targets.filter(c => !linkAuxSet.has(c.avatar));
     if (!toAdd.length) {
-        CoreAPI.showToast('Nothing to add (all selected already have this lorebook)', 'info');
+        CoreAPI.showToast(clLocaleText("ui.nothing-to-add-all-selected-already-6a3bebe5"), 'info');
         return;
     }
 
     const applyBtn = document.getElementById('lbLinkApplyBtn');
     const applyBtnHtml = applyBtn?.innerHTML;
-    if (applyBtn) { applyBtn.disabled = true; applyBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Adding...'; }
+    if (applyBtn) { applyBtn.disabled = true; applyBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.adding", []) + ""); }
 
     let done = 0;
     try {
@@ -2265,7 +2269,7 @@ async function applyAuxLinks() {
     renderWorldList();
     const skipped = targets.length - toAdd.length;
     CoreAPI.showToast(
-        `Added as additional lorebook on ${done} character${done === 1 ? '' : 's'}${skipped ? `, skipped ${skipped}` : ''}.`,
+        clLocaleText("ui.additional-lorebook-assigned-to-characters-9c2d2b33", { p0: (done), p1: (skipped ? `, skipped ${skipped}` : '') }),
         'success', 5000,
     );
 }
@@ -2287,10 +2291,10 @@ async function applyChatLinks() {
         const names = conflicts.slice(0, 6).map(ch => `${(ch.file_name || '').replace(/\.jsonl$/i, '')} (${ch.chat_metadata.world_info})`).join(', ');
         const more = conflicts.length > 6 ? ` and ${conflicts.length - 6} more` : '';
         const ok = await CoreAPI.showConfirm({
-            title: 'Overwrite existing chat bindings?',
-            message: `${conflicts.length} selected chat${conflicts.length === 1 ? '' : 's'} already bind a different lorebook: ${names}${more}. Overwrite them, or skip them and bind only the rest?`,
-            confirmLabel: 'Overwrite',
-            cancelLabel: 'Skip those',
+            title: clLocaleText("ui.overwrite-existing-chat-bindings-4e5008f3"),
+            message: clLocaleText("ui.selected-chats-already-using-a-different-cb10c63b", { p0: (conflicts.length), p1: (names), p2: (more) }),
+            confirmLabel: clLocaleText("ui.overwrite-62c5a13c"),
+            cancelLabel: clLocaleText("ui.skip-those-947dd524"),
             danger: true,
         });
         skipConflicts = !ok;
@@ -2304,13 +2308,13 @@ async function applyChatLinks() {
     });
 
     if (!toBind.length) {
-        CoreAPI.showToast('Nothing to bind (all selected were skipped or already bound)', 'info');
+        CoreAPI.showToast(clLocaleText("ui.nothing-to-bind-all-selected-were-3a8e6fb1"), 'info');
         return;
     }
 
     const applyBtn = document.getElementById('lbLinkApplyBtn');
     const applyBtnHtml = applyBtn?.innerHTML;
-    if (applyBtn) { applyBtn.disabled = true; applyBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Binding...'; }
+    if (applyBtn) { applyBtn.disabled = true; applyBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.binding-62c7a8c6", []) + ""); }
 
     let done = 0;
     const newlyBound = [];
@@ -2343,7 +2347,7 @@ async function applyChatLinks() {
     renderWorldList();
     const skipped = targets.length - toBind.length;
     CoreAPI.showToast(
-        `Bound ${done} chat${done === 1 ? '' : 's'}${skipped ? `, skipped ${skipped}` : ''}. Reopen the chat in ST to apply.`,
+        clLocaleText("ui.chats-bound-reopen-the-chat-in-6be16781", { p0: (done), p1: (skipped ? `, skipped ${skipped}` : '') }),
         'success', 5000,
     );
 }
@@ -2355,23 +2359,23 @@ async function applyUnlinks() {
     // Manage rows are the union of uses; aux removals need the ST-window bridge, so gate
     // up front instead of half-succeeding with a silent aux no-op per character.
     if (!isChat && [...linkSelection].some(a => linkAuxSet.has(a)) && !CoreAPI.canEditCharLore()) {
-        CoreAPI.showToast('Open the Library from SillyTavern to edit additional lorebooks', 'warning');
+        CoreAPI.showToast(clText("ui.open-the-library-from-sillytavern-to-edit"), 'warning');
         return;
     }
     const book = linkBook; // apply-time capture, same reason as applyLinks
     const n = linkSelection.size;
     const ok = await CoreAPI.showConfirm({
-        title: isChat ? 'Unbind selected chats?' : 'Unlink selected characters?',
-        message: `Remove "${esc(book)}" from ${n} ${isChat ? `chat${n === 1 ? '' : 's'}` : `character${n === 1 ? '' : 's'}`}?`,
-        confirmLabel: isChat ? 'Unbind' : 'Unlink',
-        cancelLabel: 'Cancel',
+        title: isChat ? clLocaleText("ui.unbind-selected-chats-8d333f0f") : clLocaleText("ui.unlink-selected-characters-d896eb0f"),
+        message: clLocaleText("ui.remove-from-fd158498", { p0: (esc(book)), p1: (n), p2: (isChat ? `chat${n === 1 ? '' : 's'}` : `character${n === 1 ? '' : 's'}`) }),
+        confirmLabel: isChat ? clLocaleText("ui.unbind-4f2acf2b") : clLocaleText("ui.unlink"),
+        cancelLabel: clLocaleText("ui.cancel"),
         danger: true,
     });
     if (!ok) return;
 
     const applyBtn = document.getElementById('lbLinkApplyBtn');
     const applyBtnHtml = applyBtn?.innerHTML;
-    if (applyBtn) { applyBtn.disabled = true; applyBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Unlinking...'; }
+    if (applyBtn) { applyBtn.disabled = true; applyBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.unlinking-fe10c574", []) + ""); }
 
     let done = 0;
     try {
@@ -2749,10 +2753,10 @@ function onContentClick(e) {
 async function mobileBackToList() {
     if (dirty) {
         const ok = await CoreAPI.showConfirm({
-            title: 'Discard unsaved changes?',
-            message: `You have unsaved edits to "${currentWorld}". Discard them?`,
-            confirmLabel: 'Discard',
-            cancelLabel: 'Keep Editing',
+            title: clLocaleText("ui.discard-unsaved-changes-7051754c"),
+            message: clLocaleText("ui.you-have-unsaved-edits-to-discard-4c9c44d2", { p0: (currentWorld) }),
+            confirmLabel: clLocaleText("ui.discard-821f1d6a"),
+            cancelLabel: clLocaleText("ui.keep-editing-1095ba9b"),
             danger: true,
         });
         if (!ok) return;
@@ -2886,8 +2890,8 @@ async function aiLoadProfiles() {
     aiActiveModel = s.activeModel;
     aiActivePreset = s.activePreset;
     if (selectEl) {
-        const opts = [`<option value="">Active preset${aiActiveSource ? ` (${esc(aiActiveModel || aiActiveSource)})` : ''}</option>`]
-            .concat(aiProfiles.map(p => `<option value="${esc(p.id)}">${esc(p.name || p.api || 'Unnamed')}</option>`));
+        const opts = [`<option value="">${clLocaleMarkup("ui.active-preset-fd9edc12", [(aiActiveSource ? ` (${esc(aiActiveModel || aiActiveSource)})` : '')])}</option>`]
+            .concat(aiProfiles.map(p => `<option value="${esc(p.id)}">${esc(p.name || p.api || clLocaleText("collection.unnamed"))}</option>`));
         selectEl.innerHTML = opts.join('');
         // prefer the CM's currently-selected profile if any, else the active preset
         if (s.selectedProfileId && aiProfiles.some(p => p.id === s.selectedProfileId)) selectEl.value = s.selectedProfileId;
@@ -2911,7 +2915,7 @@ function aiUpdateConnLabel() {
     const model = profile?.model || aiActiveModel;
     if (!source) {
         dot.className = 'lb-ai-conn-dot neutral';
-        label.textContent = 'No Chat Completion source connected';
+        label.textContent = clLocaleText("ui.no-chat-completion-source-connected-ffd0d77d");
     } else {
         dot.className = 'lb-ai-conn-dot connected';
         label.textContent = model || source;
@@ -3154,55 +3158,55 @@ function aiBuildModals() {
     <div id="lbAiGenerateModal" class="cl-modal">
         <div class="cl-modal-content lb-ai-modal-content">
             <div class="cl-modal-header">
-                <h3><i class="fa-solid fa-wand-magic-sparkles cl-modal-header-icon"></i> Generate Lorebook with AI</h3>
-                <button class="cl-modal-close" id="lbAiGenClose" title="Close"><i class="fa-solid fa-xmark"></i></button>
+                <h3 data-cl-i18n-text="ui.generate-lorebook-with-ai-5e6e3986"><i class="fa-solid fa-wand-magic-sparkles cl-modal-header-icon"></i> Generate Lorebook with AI</h3>
+                <button data-cl-i18n-title="ui.close" class="cl-modal-close" id="lbAiGenClose" title="Close"><i class="fa-solid fa-xmark"></i></button>
             </div>
             <div class="cl-modal-body lb-ai-body">
                 <div class="lb-ai-grid2">
                     <section class="lb-ai-section lb-ai-col-source">
-                        <div class="lb-ai-section-head"><span class="lb-ai-step">1</span> Source material</div>
-                        <div class="lb-ai-source-seg" role="group" aria-label="Source">
-                            <button class="lb-ai-src-opt active" data-action="ai-src" data-mode="paste"><i class="fa-solid fa-paste"></i> <span>Paste text</span></button>
-                            <button class="lb-ai-src-opt" data-action="ai-src" data-mode="url"><i class="fa-solid fa-globe"></i> <span>Web / Wiki</span></button>
-                            <button class="lb-ai-src-opt" data-action="ai-src" data-mode="stcontext"><i class="fa-solid fa-layer-group"></i> <span>From SillyTavern</span></button>
+                        <div data-cl-i18n-text="ui.source-material-ad45bf85" class="lb-ai-section-head"><span class="lb-ai-step">1</span> Source material</div>
+                        <div data-cl-i18n-aria-label="ui.source" class="lb-ai-source-seg" role="group" aria-label="Source">
+                            <button class="lb-ai-src-opt active" data-action="ai-src" data-mode="paste"><i class="fa-solid fa-paste"></i> <span data-cl-i18n-text="ui.paste-text-718ad1b8">Paste text</span></button>
+                            <button class="lb-ai-src-opt" data-action="ai-src" data-mode="url"><i class="fa-solid fa-globe"></i> <span data-cl-i18n-text="ui.web-wiki-c97d67b6">Web / Wiki</span></button>
+                            <button class="lb-ai-src-opt" data-action="ai-src" data-mode="stcontext"><i class="fa-solid fa-layer-group"></i> <span data-cl-i18n-text="ui.from-sillytavern-7d1efba6">From SillyTavern</span></button>
                         </div>
 
                         <div class="lb-ai-src-panel" data-panel="paste">
-                            <textarea id="lbAiPasteText" class="lb-ai-textarea lb-ai-textarea-tall" rows="7" placeholder="Paste source material here: a wiki article, a setting doc, a character bio, world notes..."></textarea>
+                            <textarea data-cl-i18n-placeholder="ui.paste-source-material-here-a-wiki-425770ef" id="lbAiPasteText" class="lb-ai-textarea lb-ai-textarea-tall" rows="7" placeholder="Paste source material here: a wiki article, a setting doc, a character bio, world notes..."></textarea>
                         </div>
 
                         <div class="lb-ai-src-panel hidden" data-panel="url">
                             <div class="lb-ai-url-row">
                                 <input type="search" id="lbAiUrlInput" class="cl-input lb-ai-url-input" placeholder="https://yourfandom.fandom.com/wiki/Character (or a Category: page)" autocomplete="off">
-                                <button class="cl-btn cl-btn-primary lb-ai-fetch-btn" id="lbAiFetchBtn"><i class="fa-solid fa-download"></i> Fetch</button>
+                                <button data-cl-i18n-text="ui.fetch-ba965c0e" class="cl-btn cl-btn-primary lb-ai-fetch-btn" id="lbAiFetchBtn"><i class="fa-solid fa-download"></i> Fetch</button>
                             </div>
                             <div class="lb-ai-cat-panel hidden" id="lbAiCatPanel">
                                 <div class="lb-ai-cat-head">
                                     <span class="lb-ai-cat-count" id="lbAiCatCount"></span>
                                 </div>
                                 <div class="lb-ai-cat-searchrow">
-                                    <div class="lb-search-wrap"><i class="fa-solid fa-magnifying-glass"></i><input type="search" id="lbAiCatSearch" class="cl-input" placeholder="Filter pages..." autocomplete="off"></div>
-                                    <button class="lb-icon-btn" data-action="cat-toggle-select" title="Select all"><i class="fa-solid fa-square-check"></i></button>
+                                    <div class="lb-search-wrap"><i class="fa-solid fa-magnifying-glass"></i><input data-cl-i18n-placeholder="ui.filter-pages-f3b87734" type="search" id="lbAiCatSearch" class="cl-input" placeholder="Filter pages..." autocomplete="off"></div>
+                                    <button data-cl-i18n-title="ui.select-all-2" class="lb-icon-btn" data-action="cat-toggle-select" title="Select all"><i class="fa-solid fa-square-check"></i></button>
                                 </div>
                                 <div class="lb-ai-cat-list" id="lbAiCatList"></div>
                                 <div class="lb-ai-cat-detail">
-                                    <span class="lb-ai-cat-detail-label" title="How much of each page to send to the model. More detail means richer entries but more tokens per request.">Detail per page</span>
-                                    <div class="lb-ai-detail-seg" role="group" aria-label="Detail per page">
-                                        <button type="button" class="lb-ai-detail-opt" data-action="cat-detail" data-detail="lead" title="~1000 characters per page (the intro / lead). Concise entries, fits the most pages per request.">Lead</button>
-                                        <button type="button" class="lb-ai-detail-opt" data-action="cat-detail" data-detail="standard" title="~3000 characters per page (lead plus the start of the body). Balanced.">Standard</button>
-                                        <button type="button" class="lb-ai-detail-opt" data-action="cat-detail" data-detail="full" title="The entire page, no per-page trim. Richest entries, but the most tokens per request.">Full</button>
+                                    <span data-cl-i18n-title="ui.how-much-of-each-page-to-75c82a8d" data-cl-i18n-text="ui.detail-per-page-84dc3913" class="lb-ai-cat-detail-label" title="How much of each page to send to the model. More detail means richer entries but more tokens per request.">Detail per page</span>
+                                    <div data-cl-i18n-aria-label="ui.detail-per-page-84dc3913" class="lb-ai-detail-seg" role="group" aria-label="Detail per page">
+                                        <button data-cl-i18n-title="ui.1000-characters-per-page-the-intro-0b928705" data-cl-i18n-text="ui.lead-18e75071" type="button" class="lb-ai-detail-opt" data-action="cat-detail" data-detail="lead" title="~1000 characters per page (the intro / lead). Concise entries, fits the most pages per request.">Lead</button>
+                                        <button data-cl-i18n-title="ui.3000-characters-per-page-lead-plus-ffb06ac7" data-cl-i18n-text="ui.standard-b5689532" type="button" class="lb-ai-detail-opt" data-action="cat-detail" data-detail="standard" title="~3000 characters per page (lead plus the start of the body). Balanced.">Standard</button>
+                                        <button data-cl-i18n-title="ui.the-entire-page-no-per-page-dd4931ab" data-cl-i18n-text="ui.full-68d53306" type="button" class="lb-ai-detail-opt" data-action="cat-detail" data-detail="full" title="The entire page, no per-page trim. Richest entries, but the most tokens per request.">Full</button>
                                     </div>
                                 </div>
-                                <button class="cl-btn cl-btn-primary lb-ai-cat-load" id="lbAiCatLoad" disabled><i class="fa-solid fa-download"></i> Load selected</button>
+                                <button data-cl-i18n-text="ui.load-selected-574fe64b" class="cl-btn cl-btn-primary lb-ai-cat-load" id="lbAiCatLoad" disabled><i class="fa-solid fa-download"></i> Load selected</button>
                             </div>
                         </div>
 
                         <div class="lb-ai-src-panel hidden" data-panel="stcontext">
-                            <div class="lb-ai-st-modes" role="group" aria-label="Source type">
-                                <button type="button" class="lb-ai-st-mode active" data-action="st-mode" data-mode="characters"><i class="fa-solid fa-user"></i> Characters</button>
-                                <button type="button" class="lb-ai-st-mode" data-action="st-mode" data-mode="chats"><i class="fa-solid fa-comments"></i> Chats</button>
+                            <div data-cl-i18n-aria-label="ui.source-type-6aa4e7ec" class="lb-ai-st-modes" role="group" aria-label="Source type">
+                                <button data-cl-i18n-text="ui.characters" type="button" class="lb-ai-st-mode active" data-action="st-mode" data-mode="characters"><i class="fa-solid fa-user"></i> Characters</button>
+                                <button data-cl-i18n-text="ui.chats" type="button" class="lb-ai-st-mode" data-action="st-mode" data-mode="chats"><i class="fa-solid fa-comments"></i> Chats</button>
                             </div>
-                            <div class="lb-search-wrap"><i class="fa-solid fa-magnifying-glass"></i><input type="search" id="lbAiStSearch" class="cl-input" placeholder="Search characters..." autocomplete="off"></div>
+                            <div class="lb-search-wrap"><i class="fa-solid fa-magnifying-glass"></i><input data-cl-i18n-placeholder="ui.search-characters" type="search" id="lbAiStSearch" class="cl-input" placeholder="Search characters..." autocomplete="off"></div>
                             <div class="lb-ai-st-list" id="lbAiStList"></div>
                             <div class="lb-ai-st-tray hidden" id="lbAiStTray"></div>
                         </div>
@@ -3212,16 +3216,16 @@ function aiBuildModals() {
 
                     <div class="lb-ai-col-settings">
                         <section class="lb-ai-section">
-                            <div class="lb-ai-section-head"><span class="lb-ai-step">2</span> Instructions <span class="lb-ai-section-sub">optional</span></div>
-                            <textarea id="lbAiInstructions" class="lb-ai-textarea" rows="5" placeholder="e.g. One entry per named character, location and faction. Keys should be names and common aliases. Keep each entry under 120 words. Skip real-world trivia."></textarea>
+                            <div data-cl-i18n-text="ui.instructions-7db43f2b" class="lb-ai-section-head"><span class="lb-ai-step">2</span> Instructions <span data-cl-i18n-text="ui.optional-a7a75fdc" class="lb-ai-section-sub">optional</span></div>
+                            <textarea data-cl-i18n-placeholder="ui.e-g-one-entry-per-named-b6f9a102" id="lbAiInstructions" class="lb-ai-textarea" rows="5" placeholder="e.g. One entry per named character, location and faction. Keys should be names and common aliases. Keep each entry under 120 words. Skip real-world trivia."></textarea>
                         </section>
 
                         <section class="lb-ai-section">
-                            <div class="lb-ai-section-head"><span class="lb-ai-step">3</span> Output</div>
+                            <div data-cl-i18n-text="ui.output-0d5a1e80" class="lb-ai-section-head"><span class="lb-ai-step">3</span> Output</div>
                             <div class="lb-ai-settings-row">
                                 <div class="lb-ai-field lb-ai-conn-field">
                                     <div class="lb-ai-label lb-ai-conn-label-row">
-                                        <span>Connection</span>
+                                        <span data-cl-i18n-text="ui.connection">Connection</span>
                                         <span class="lb-ai-conn-status">
                                             <span class="lb-ai-conn-dot neutral" id="lbAiConnDot"></span>
                                             <span class="lb-ai-conn-label" id="lbAiConnLabel"></span>
@@ -3230,15 +3234,15 @@ function aiBuildModals() {
                                     <select id="lbAiProfile" class="lb-sort-select cl-select-fluid"></select>
                                 </div>
                                 <div class="lb-ai-field hidden" id="lbAiNewNameWrap">
-                                    <label class="lb-ai-label">New lorebook name</label>
-                                    <input type="search" id="lbAiNewName" class="cl-input" placeholder="Lorebook name..." autocomplete="off">
+                                    <label data-cl-i18n-text="ui.new-lorebook-name-2c26a2c1" class="lb-ai-label">New lorebook name</label>
+                                    <input data-cl-i18n-placeholder="ui.lorebook-name-12f6b110" type="search" id="lbAiNewName" class="cl-input" placeholder="Lorebook name..." autocomplete="off">
                                 </div>
                                 <div class="lb-ai-field lb-ai-field-narrow">
-                                    <label class="lb-ai-label" title="Maximum number of entries to generate. Leave blank (auto) to let the model decide.">Max</label>
-                                    <input type="number" id="lbAiMaxEntries" class="cl-input lb-ai-num" min="0" max="100" step="1" placeholder="auto">
+                                    <label data-cl-i18n-title="ui.maximum-number-of-entries-to-generate-265d32d9" data-cl-i18n-text="ui.max" class="lb-ai-label" title="Maximum number of entries to generate. Leave blank (auto) to let the model decide.">Max</label>
+                                    <input data-cl-i18n-placeholder="ui.auto-21cbe209" type="number" id="lbAiMaxEntries" class="cl-input lb-ai-num" min="0" max="100" step="1" placeholder="auto">
                                 </div>
                                 <div class="lb-ai-field lb-ai-field-narrow">
-                                    <label class="lb-ai-label" title="Per-request budget for source material, in characters. A multi-page source is split into batches that each fit this, then results are merged. Each batch is also limited to ${AI_GEN_PAGES_PER_BATCH} pages (the most entries the model can return in one reply), so beyond that a larger budget will not pack more pages per batch. The token figure beside it is an estimate at ~4 chars per token.">Context <span class="lb-ai-label-hint" id="lbAiCtxHint" title="Your Context budget as an estimated token count. Each generate request sends up to about this many tokens of source material; compare it to your model or proxy's context window."></span></label>
+                                    <label data-cl-i18n-text="ui.context-967f2415" class="lb-ai-label" title="${clLocaleMarkup("ui.per-request-budget-for-source-material-9f28ddc2", [(AI_GEN_PAGES_PER_BATCH)])}">Context <span data-cl-i18n-title="ui.your-context-budget-as-an-estimated-63bbe4d6" class="lb-ai-label-hint" id="lbAiCtxHint" title="Your Context budget as an estimated token count. Each generate request sends up to about this many tokens of source material; compare it to your model or proxy's context window."></span></label>
                                     <input type="number" id="lbAiMaxContext" class="cl-input lb-ai-num" min="4000" max="200000" step="1000" value="24000">
                                 </div>
                             </div>
@@ -3247,8 +3251,8 @@ function aiBuildModals() {
                 </div>
             </div>
             <div class="cl-modal-footer">
-                <button class="cl-btn" id="lbAiGenCancel">Cancel</button>
-                <button class="cl-btn cl-btn-primary" id="lbAiGenerateBtn"><i class="fa-solid fa-wand-magic-sparkles"></i> Generate</button>
+                <button data-cl-i18n-text="ui.cancel" class="cl-btn" id="lbAiGenCancel">Cancel</button>
+                <button data-cl-i18n-text="ui.generate-6c9d14ae" class="cl-btn cl-btn-primary" id="lbAiGenerateBtn"><i class="fa-solid fa-wand-magic-sparkles"></i> Generate</button>
             </div>
         </div>
     </div>
@@ -3256,27 +3260,27 @@ function aiBuildModals() {
     <div id="lbAiStagingModal" class="cl-modal">
         <div class="cl-modal-content lb-ai-staging-content">
             <div class="cl-modal-header">
-                <h3><i class="fa-solid fa-list-check cl-modal-header-icon"></i> Review generated entries</h3>
-                <button class="cl-modal-close" id="lbAiStageClose" title="Close"><i class="fa-solid fa-xmark"></i></button>
+                <h3 data-cl-i18n-text="ui.review-generated-entries-1425d0a8"><i class="fa-solid fa-list-check cl-modal-header-icon"></i> Review generated entries</h3>
+                <button data-cl-i18n-title="ui.close" class="cl-modal-close" id="lbAiStageClose" title="Close"><i class="fa-solid fa-xmark"></i></button>
             </div>
             <div class="cl-modal-body lb-ai-staging-body">
                 <div class="lb-ai-staging-sub" id="lbAiStagingSub"></div>
                 <div class="lb-ai-staging-controls">
                     <div class="lb-search-wrap lb-ai-stage-filter">
                         <i class="fa-solid fa-magnifying-glass"></i>
-                        <input type="search" id="lbAiStageFilter" class="cl-input" placeholder="Filter entries by title or key..." autocomplete="off">
+                        <input data-cl-i18n-placeholder="ui.filter-entries-by-title-or-key-0159f4db" type="search" id="lbAiStageFilter" class="cl-input" placeholder="Filter entries by title or key..." autocomplete="off">
                     </div>
                     <div class="lb-ai-staging-toolbar">
-                        <button class="lb-icon-btn" data-action="stage-toggle-select" title="Select all"><i class="fa-solid fa-square-check"></i></button>
-                        <button class="lb-icon-btn" data-action="stage-toggle-all" title="Expand all"><i class="fa-solid fa-down-left-and-up-right-to-center fa-rotate-90"></i></button>
+                        <button data-cl-i18n-title="ui.select-all-2" class="lb-icon-btn" data-action="stage-toggle-select" title="Select all"><i class="fa-solid fa-square-check"></i></button>
+                        <button data-cl-i18n-title="ui.expand-all-09f2e4b5" class="lb-icon-btn" data-action="stage-toggle-all" title="Expand all"><i class="fa-solid fa-down-left-and-up-right-to-center fa-rotate-90"></i></button>
                         <span class="lb-ai-staging-count" id="lbAiStagingCount"></span>
                     </div>
                 </div>
                 <div class="lb-ai-staging-list" id="lbAiStagingList"></div>
             </div>
             <div class="cl-modal-footer">
-                <button class="cl-btn" id="lbAiStageBack"><i class="fa-solid fa-arrow-left"></i> Back to generate</button>
-                <button class="cl-btn cl-btn-primary" id="lbAiStageCommit"><i class="fa-solid fa-plus"></i> Add selected</button>
+                <button data-cl-i18n-text="ui.back-to-generate-8b2e63b9" class="cl-btn" id="lbAiStageBack"><i class="fa-solid fa-arrow-left"></i> Back to generate</button>
+                <button data-cl-i18n-text="ui.add-selected-9186bca6" class="cl-btn cl-btn-primary" id="lbAiStageCommit"><i class="fa-solid fa-plus"></i> Add selected</button>
             </div>
         </div>
     </div>`;
@@ -3340,10 +3344,10 @@ function aiGenerateDirty() {
 function aiCloseGenerate() {
     if (!aiGenerateDirty()) { aiForceCloseGenerate(); return; }
     CoreAPI.showConfirm({
-        title: 'Discard this generation?',
-        message: 'You have source material or instructions entered. Discard them and close?',
-        confirmLabel: 'Discard',
-        cancelLabel: 'Keep Editing',
+        title: clLocaleText("ui.discard-this-generation-1c0be5b8"),
+        message: clLocaleText("ui.you-have-source-material-or-instructions-65a2a7ce"),
+        confirmLabel: clLocaleText("ui.discard-821f1d6a"),
+        cancelLabel: clLocaleText("ui.keep-editing-1095ba9b"),
         danger: true,
     }).then(ok => { if (ok) aiForceCloseGenerate(); });
 }
@@ -3370,7 +3374,7 @@ function aiSetSourceInfo(text, ok = true) {
 
 async function aiFetchUrl() {
     let url = document.getElementById('lbAiUrlInput').value.trim();
-    if (!url) { CoreAPI.showToast('Enter a URL', 'warning'); return; }
+    if (!url) { CoreAPI.showToast(clLocaleText("ui.enter-a-url-8d6b783d"), 'warning'); return; }
     if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
     const btn = document.getElementById('lbAiFetchBtn');
 
@@ -3386,17 +3390,17 @@ async function aiFetchUrl() {
     // Single page: clear any prior category UI and fetch the page text directly.
     aiCategoryMembers = null; aiCatWiki = null; aiCategoryBlocks = null; aiCategoryPages = null; aiRenderCatPanel();
     if (btn) { btn.disabled = true; btn.classList.add('lb-saving'); }
-    aiSetSourceInfo('<i class="fa-solid fa-spinner fa-spin"></i> Fetching...');
+    aiSetSourceInfo(("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.fetching-98c3133f", []) + ""));
     try {
         const { text, title } = await aiFetchSource(url);
         aiFetchedText = text;
-        aiSetSourceInfo(`<i class="fa-solid fa-circle-check"></i> Fetched <strong>${esc(title || 'page')}</strong> (${text.length.toLocaleString()} chars${text.length >= AI_SOURCE_MAX_CHARS ? ', truncated' : ''})`);
+        aiSetSourceInfo(`<i class="fa-solid fa-circle-check"></i> ${clLocaleMarkup("ui.fetched-e75a1b59", [])} <strong>${esc(title || clLocaleText("ui.page-fb709171"))}</strong> ${esc(clLocaleText(text.length >= AI_SOURCE_MAX_CHARS ? 'ui.source-length-truncated' : 'ui.source-length', { count:text.length }))}`);
         // prefill a sensible new-book name if the user hasn't typed one
         const nameEl = document.getElementById('lbAiNewName');
         if (nameEl && !nameEl.value && title) nameEl.value = title.slice(0, 60);
     } catch (e) {
         aiFetchedText = '';
-        aiSetSourceInfo(`<i class="fa-solid fa-triangle-exclamation"></i> ${esc(e?.message || 'Fetch failed')}`, false);
+        aiSetSourceInfo(`<i class="fa-solid fa-triangle-exclamation"></i> ${esc(e?.message || clLocaleText("ui.fetch-failed-a096c7e6"))}`, false);
     } finally {
         if (btn) { btn.disabled = false; btn.classList.remove('lb-saving'); }
     }
@@ -3414,7 +3418,7 @@ const AI_CAT_TOTAL_CAP = 1000000;   // safety ceiling on total loaded content (m
 
 // Enumerate a category's member pages via the MediaWiki categorymembers API (paginated).
 async function aiFetchCategoryMembers(wiki) {
-    aiSetSourceInfo('<i class="fa-solid fa-spinner fa-spin"></i> Reading category members...');
+    aiSetSourceInfo(("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.reading-category-members-ebdb0dee", []) + ""));
     const members = [];
     let cont = '';
     try {
@@ -3427,12 +3431,12 @@ async function aiFetchCategoryMembers(wiki) {
         } while (cont && members.length < AI_CAT_MAX_MEMBERS);
     } catch (e) {
         aiCategoryMembers = null; aiRenderCatPanel();
-        aiSetSourceInfo(`<i class="fa-solid fa-triangle-exclamation"></i> Could not read that category: ${esc(e?.message || 'error')}`, false);
+        aiSetSourceInfo(`<i class="fa-solid fa-triangle-exclamation"></i> ${clLocaleMarkup("ui.could-not-read-that-category-22478af7", [(esc(e?.message || 'error'))])}`, false);
         return;
     }
     if (!members.length) {
         aiCategoryMembers = null; aiRenderCatPanel();
-        aiSetSourceInfo('<i class="fa-solid fa-triangle-exclamation"></i> No member pages found in that category.', false);
+        aiSetSourceInfo(("<i class=\"fa-solid fa-triangle-exclamation\"></i>" + " " + clLocaleMarkup("ui.no-member-pages-found-in-that-e2b7a0ff", []) + ""), false);
         return;
     }
     aiCatWiki = wiki;
@@ -3453,14 +3457,14 @@ function aiRenderCatPanel() {
     const total = aiCategoryMembers.length;
     const sel = aiCategoryMembers.filter(m => m.selected).length;
     const countEl = document.getElementById('lbAiCatCount');
-    if (countEl) countEl.textContent = `${total} page${total === 1 ? '' : 's'} found, ${sel} selected`;
+    if (countEl) countEl.textContent = clLocaleText("ui.pages-found-selected-aa413d2c", { p0: (total), p1: (sel) });
     const q = (document.getElementById('lbAiCatSearch')?.value || '').trim().toLowerCase();
     const shown = q ? aiCategoryMembers.filter(m => m.title.toLowerCase().includes(q)) : aiCategoryMembers;
     const toggleBtn = document.querySelector('[data-action="cat-toggle-select"]');
     if (toggleBtn) {
         toggleBtn.style.display = shown.length ? '' : 'none'; // nothing visible to select
         const allSel = total > 0 && sel === total;
-        toggleBtn.title = allSel ? 'Deselect all' : 'Select all';
+        toggleBtn.title = allSel ? clLocaleText("ui.deselect-all-088d0002") : clLocaleText("ui.select-all-2");
         toggleBtn.innerHTML = `<i class="fa-solid ${allSel ? 'fa-square-minus' : 'fa-square-check'}"></i>`;
     }
     const listEl = document.getElementById('lbAiCatList');
@@ -3471,10 +3475,10 @@ function aiRenderCatPanel() {
                     <input type="checkbox" data-cat-title="${esc(m.title)}" ${m.selected ? 'checked' : ''}>
                     <span class="lb-ai-cat-name">${esc(m.title)}</span>
                 </label>`).join('')
-            : `<div class="lb-link-empty">No pages match.</div>`;
+            : `<div data-cl-i18n-text="ui.no-pages-match-ec8f5f89" class="lb-link-empty">No pages match.</div>`;
     }
     const loadBtn = document.getElementById('lbAiCatLoad');
-    if (loadBtn) { loadBtn.disabled = sel === 0; loadBtn.innerHTML = `<i class="fa-solid fa-download"></i> Load ${sel} selected`; }
+    if (loadBtn) { loadBtn.disabled = sel === 0; loadBtn.innerHTML = `<i class="fa-solid fa-download"></i> ${clLocaleMarkup("ui.load-selected-2370ae5e", [(sel)])}`; }
 }
 
 // Fetch each selected member's rendered page content and aggregate into the source. Uses
@@ -3505,7 +3509,7 @@ async function aiLoadCategorySelection() {
                 if (text) results[i] = { title: data?.parse?.title || title, text };
             } catch { /* skip this page */ }
             done++;
-            aiSetSourceInfo(`<i class="fa-solid fa-spinner fa-spin"></i> Fetching page content (${done}/${titles.length})...`);
+            aiSetSourceInfo(`<i class="fa-solid fa-spinner fa-spin"></i> ${clLocaleMarkup("ui.fetching-page-content-d969b138", [(done), (titles.length)])}`);
         }
     };
     await Promise.all(Array.from({ length: Math.min(5, titles.length) }, worker));
@@ -3514,7 +3518,7 @@ async function aiLoadCategorySelection() {
     if (!aiCategoryPages.length) {
         aiCategoryPages = null;
         if (btn) { btn.disabled = false; btn.classList.remove('lb-saving'); }
-        aiSetSourceInfo('<i class="fa-solid fa-triangle-exclamation"></i> Could not fetch content for any of the selected pages.', false);
+        aiSetSourceInfo(("<i class=\"fa-solid fa-triangle-exclamation\"></i>" + " " + clLocaleMarkup("ui.could-not-fetch-content-for-any-184b2a02", []) + ""), false);
         return;
     }
     const { capped } = aiBuildCategoryBlocks();
@@ -3567,7 +3571,7 @@ function aiBuildCategoryBlocks() {
 // Loaded-pages status line with token + batch estimate; recomputed whenever detail or budget changes.
 function aiRenderCatLoadInfo(capped = aiCatCapped) {
     const blocks = aiCategoryBlocks || [];
-    if (!blocks.length) { aiSetSourceInfo('<i class="fa-solid fa-triangle-exclamation"></i> No usable page content at this detail level.', false); return; }
+    if (!blocks.length) { aiSetSourceInfo(("<i class=\"fa-solid fa-triangle-exclamation\"></i>" + " " + clLocaleMarkup("ui.no-usable-page-content-at-this-6f93817b", []) + ""), false); return; }
     const chars = aiFetchedText.length;
     const batches = aiSplitBlocksIntoBatches(blocks, aiCurrentMaxContext());
     const nb = batches.length;
@@ -3580,7 +3584,7 @@ function aiRenderCatLoadInfo(capped = aiCatCapped) {
     const batchNote = nb > 1
         ? ` &rarr; <span class="lb-ai-info-why" title="${why}">${nb} batches of up to ${maxPages} pages (~${aiFmtTokens(perBatchMax)} tok input each)</span>`
         : ' &rarr; 1 request';
-    aiSetSourceInfo(`<i class="fa-solid fa-circle-check"></i> ${blocks.length} page${blocks.length === 1 ? '' : 's'} at <strong>${aiPageDetail}</strong> detail (~${chars.toLocaleString()} chars, ~${aiFmtTokens(chars)} tokens)${capNote}${batchNote}.`);
+    aiSetSourceInfo(`<i class="fa-solid fa-circle-check"></i> ${clLocaleMarkup("ui.pages-at-c218c768", [(blocks.length)])} <strong>${aiPageDetail}</strong> ${clLocaleMarkup("ui.detail-chars-tokens-1cae1ab9", [(chars.toLocaleString()), (aiFmtTokens(chars)), (capNote), (batchNote)])}`);
 }
 
 // Mark the active detail button.
@@ -3601,7 +3605,7 @@ function aiSetPageDetail(level) {
 // the row's bottom-aligned inputs).
 function aiRenderCtxHint() {
     const hint = document.getElementById('lbAiCtxHint');
-    if (hint) hint.textContent = `(~${aiFmtTokens(aiCurrentMaxContext())} tok)`;
+    if (hint) hint.textContent = clLocaleText("ui.tok-6518d7dd", { p0: (aiFmtTokens(aiCurrentMaxContext())) });
 }
 
 // Pulse an element's accent glow once (used to nudge the load/fetch field when a user tries to
@@ -3646,7 +3650,7 @@ function aiSplitBlocksIntoBatches(blocks, maxChars) {
 function aiStRefresh() {
     document.querySelectorAll('.lb-ai-st-mode').forEach(b => b.classList.toggle('active', b.dataset.mode === stMode));
     const search = document.getElementById('lbAiStSearch');
-    if (search) search.placeholder = stMode === 'chats' ? 'Search chats...' : 'Search characters...';
+    if (search) search.placeholder = stMode === 'chats' ? clText("app.search.chats") : clText("ui.search-characters");
     if (stMode === 'chats') aiRenderStChatList(search?.value || '');
     else aiRenderStCharList(search?.value || '');
     aiRenderStTray();
@@ -3669,7 +3673,7 @@ function aiRenderStCharList(q) {
         .filter(c => c && c.avatar && (!query || (c.name || '').toLowerCase().includes(query)))
         .sort((a, b) => (a.name || '').localeCompare(b.name || ''))
         .slice(0, 80);
-    if (!chars.length) { listEl.innerHTML = `<div class="lb-link-empty">No characters match.</div>`; return; }
+    if (!chars.length) { listEl.innerHTML = `<div data-cl-i18n-text="ui.no-characters-match-d6b813ee" class="lb-link-empty">No characters match.</div>`; return; }
     listEl.innerHTML = chars.map(c => `
         <button class="lb-ai-st-row${stSelChars.has(c.avatar) ? ' selected' : ''}" data-action="st-pick-char" data-avatar="${esc(c.avatar)}" title="${esc(c.name || c.avatar)}">
             <span class="lb-ai-st-check"><i class="fa-solid fa-check"></i></span>
@@ -3682,7 +3686,7 @@ function aiRenderStCharList(q) {
 async function aiLoadStChats() {
     stChatsLoading = true;
     const listEl = document.getElementById('lbAiStList');
-    if (listEl) listEl.innerHTML = `<div class="lb-ai-st-loading"><i class="fa-solid fa-spinner fa-spin"></i> Loading chats...</div>`;
+    if (listEl) listEl.innerHTML = `<div data-cl-i18n-text="ui.loading-chats" class="lb-ai-st-loading"><i class="fa-solid fa-spinner fa-spin"></i> Loading chats...</div>`;
     try {
         const resp = await CoreAPI.apiRequest('/chats/recent', 'POST', { metadata: true });
         const data = resp.ok ? await resp.json() : [];
@@ -3710,20 +3714,20 @@ async function aiLoadStChats() {
 function aiRenderStChatList(q) {
     const listEl = document.getElementById('lbAiStList');
     if (!listEl) return;
-    if (stChatsLoading) { listEl.innerHTML = `<div class="lb-ai-st-loading"><i class="fa-solid fa-spinner fa-spin"></i> Loading chats...</div>`; return; }
+    if (stChatsLoading) { listEl.innerHTML = `<div data-cl-i18n-text="ui.loading-chats" class="lb-ai-st-loading"><i class="fa-solid fa-spinner fa-spin"></i> Loading chats...</div>`; return; }
     if (!stChatsCache) { aiLoadStChats(); return; }
     const query = (q || '').trim().toLowerCase();
     const chats = stChatsCache
         .filter(c => !query || c.name.toLowerCase().includes(query) || (c.charName || '').toLowerCase().includes(query))
         .slice(0, 120);
-    if (!chats.length) { listEl.innerHTML = `<div class="lb-link-empty">No chats match.</div>`; return; }
+    if (!chats.length) { listEl.innerHTML = `<div data-cl-i18n-text="ui.no-chats-match-bf259304" class="lb-link-empty">No chats match.</div>`; return; }
     listEl.innerHTML = chats.map(c => {
         const key = `${c.avatar}:${c.file_name}`;
         return `
         <button class="lb-ai-st-row${stSelChats.has(key) ? ' selected' : ''}" data-action="st-pick-chat" data-key="${esc(key)}" title="${esc(c.name)}">
             <span class="lb-ai-st-check"><i class="fa-solid fa-check"></i></span>
             <img class="lb-link-avatar" src="${esc(CoreAPI.getCharacterAvatarStThumbUrl(c.avatar))}" alt="" loading="lazy">
-            <span class="lb-ai-st-chatmeta"><span class="lb-link-name">${esc(c.name)}</span><span class="lb-ai-st-sub">${esc(c.charName)} &middot; ${c.count} msg</span></span>
+            <span class="lb-ai-st-chatmeta"><span class="lb-link-name">${esc(c.name)}</span><span class="lb-ai-st-sub">${clLocaleMarkup("ui.msg-e1f80b1a", [(esc(c.charName)), (c.count)])}</span></span>
         </button>`;
     }).join('');
 }
@@ -3762,9 +3766,9 @@ function aiStScopeSeg(key, c) {
     const seg = (mode, label) => `<button type="button" class="lb-ai-st-scope-opt${s.mode === mode ? ' active' : ''}" data-action="st-scope" data-key="${esc(key)}" data-scope="${mode}">${label}</button>`;
     let extra = '';
     if (s.mode === 'last') {
-        extra = `<input type="number" class="lb-ai-st-scope-num" data-action="st-scope-n" data-key="${esc(key)}" min="1" value="${s.n || AI_ST_LASTN_DEFAULT}" title="Most-recent messages to include">`;
+        extra = `<input data-cl-i18n-title="ui.most-recent-messages-to-include-d633295e" type="number" class="lb-ai-st-scope-num" data-action="st-scope-n" data-key="${esc(key)}" min="1" value="${s.n || AI_ST_LASTN_DEFAULT}" title="Most-recent messages to include">`;
     } else if (s.mode === 'range') {
-        extra = `<span class="lb-ai-st-range"><input type="number" class="lb-ai-st-scope-num" data-action="st-scope-from" data-key="${esc(key)}" min="1" value="${s.from || 1}" title="From message #"><span class="lb-ai-st-range-dash">to</span><input type="number" class="lb-ai-st-scope-num" data-action="st-scope-to" data-key="${esc(key)}" min="1" value="${s.to || c.count}" title="To message #"></span>`;
+        extra = `<span class="lb-ai-st-range"><input data-cl-i18n-title="ui.from-message-24ff1a38" type="number" class="lb-ai-st-scope-num" data-action="st-scope-from" data-key="${esc(key)}" min="1" value="${s.from || 1}" title="From message #"><span data-cl-i18n-text="ui.to-a5f0aca8" class="lb-ai-st-range-dash">to</span><input data-cl-i18n-title="ui.to-message-205df823" type="number" class="lb-ai-st-scope-num" data-action="st-scope-to" data-key="${esc(key)}" min="1" value="${s.to || c.count}" title="To message #"></span>`;
     }
     return `<div class="lb-ai-st-scope-seg">${seg('all', 'All')}${seg('last', 'Last')}${seg('range', 'Range')}</div>${extra}`;
 }
@@ -3801,7 +3805,7 @@ function aiRenderStTray() {
             <div class="lb-ai-st-chatpick-top">
                 <i class="fa-solid fa-user"></i>
                 <span class="lb-ai-st-chatpick-name" title="${esc(c?.name || av)}">${esc(c?.name || av)}</span>
-                <button class="lb-ai-st-chip-x" data-action="st-remove-char" data-avatar="${esc(av)}" title="Remove">&times;</button>
+                <button data-cl-i18n-title="ui.remove" class="lb-ai-st-chip-x" data-action="st-remove-char" data-avatar="${esc(av)}" title="Remove">&times;</button>
             </div>
             <div class="lb-ai-st-chatpick-scope">${aiStFieldPills(av, sel.fields)}</div>
         </div>`;
@@ -3813,13 +3817,13 @@ function aiRenderStTray() {
             <div class="lb-ai-st-chatpick-top">
                 <i class="fa-solid fa-comments"></i>
                 <span class="lb-ai-st-chatpick-name" title="${esc(c.name)} (${esc(c.charName)})">${esc(c.name)}</span>
-                <button class="lb-ai-st-chip-x" data-action="st-remove-chat" data-key="${esc(key)}" title="Remove">&times;</button>
+                <button data-cl-i18n-title="ui.remove" class="lb-ai-st-chip-x" data-action="st-remove-chat" data-key="${esc(key)}" title="Remove">&times;</button>
             </div>
             <div class="lb-ai-st-chatpick-scope">${aiStScopeSeg(key, c)}</div>
         </div>`;
     }).join('');
     tray.innerHTML = `
-        <div class="lb-ai-st-tray-head">Selected <span class="lb-ai-st-tray-count">${nChar} character${nChar === 1 ? '' : 's'}, ${nChat} chat${nChat === 1 ? '' : 's'}</span></div>
+        <div data-cl-i18n-text="ui.selected" class="lb-ai-st-tray-head">Selected <span class="lb-ai-st-tray-count">${clLocaleMarkup("ui.characters-chats-0f900ffa", [(nChar), (nChat)])}</span></div>
         ${(charCards || chatCards) ? `<div class="lb-ai-st-chatpicks">${charCards}${chatCards}</div>` : ''}`;
 }
 
@@ -3831,13 +3835,13 @@ async function aiBuildStContextBlocks(signal) {
     let done = 0;
     for (const [av, sel] of stSelChars) {
         if (signal?.aborted) return blocks;
-        aiSetSourceInfo(`<i class="fa-solid fa-spinner fa-spin"></i> Reading selection (${++done}/${total})...`);
+        aiSetSourceInfo(`<i class="fa-solid fa-spinner fa-spin"></i> ${clLocaleMarkup("ui.reading-selection-b4c45488", [(++done), (total)])}`);
         const block = await aiStCharBlock(charLookup.get(av), sel.fields);
         if (block) blocks.push(block);
     }
     for (const c of stSelChats.values()) {
         if (signal?.aborted) return blocks;
-        aiSetSourceInfo(`<i class="fa-solid fa-spinner fa-spin"></i> Reading selection (${++done}/${total})...`);
+        aiSetSourceInfo(`<i class="fa-solid fa-spinner fa-spin"></i> ${clLocaleMarkup("ui.reading-selection-b4c45488", [(++done), (total)])}`);
         const block = await aiStChatBlock(c);
         if (block) blocks.push(block);
     }
@@ -3893,9 +3897,9 @@ async function aiDoGenerate() {
     if (aiGenerating) { aiGenAbort?.abort(); return; }
     // Source presence check (stcontext source is built async below, so just check the selection).
     if (aiSourceMode === 'stcontext') {
-        if (!stSelChars.size && !stSelChats.size) { CoreAPI.showToast('Pick characters or chats first', 'warning'); aiGlowMissingSource(); return; }
+        if (!stSelChars.size && !stSelChats.size) { CoreAPI.showToast(clLocaleText("ui.pick-characters-or-chats-first-61eff462"), 'warning'); aiGlowMissingSource(); return; }
     } else if (!aiResolveSource()) {
-        CoreAPI.showToast('Add some source material first', 'warning'); aiGlowMissingSource(); return;
+        CoreAPI.showToast(clLocaleText("ui.add-some-source-material-first-3eb40f6b"), 'warning'); aiGlowMissingSource(); return;
     }
 
     const instructions = (document.getElementById('lbAiInstructions')?.value || '').trim();
@@ -3906,10 +3910,10 @@ async function aiDoGenerate() {
     let newName = '';
     if (stagingTarget === 'new') {
         newName = sanitizeWorldName(document.getElementById('lbAiNewName')?.value || '');
-        if (!newName) { CoreAPI.showToast('Enter a name for the new lorebook', 'warning'); document.getElementById('lbAiNewName')?.focus(); return; }
-        if (worldsList.some(w => w.file_id.toLowerCase() === newName.toLowerCase())) { CoreAPI.showToast('A lorebook with that name already exists', 'warning'); return; }
+        if (!newName) { CoreAPI.showToast(clLocaleText("ui.enter-a-name-for-the-new-ddda12ff"), 'warning'); document.getElementById('lbAiNewName')?.focus(); return; }
+        if (worldsList.some(w => w.file_id.toLowerCase() === newName.toLowerCase())) { CoreAPI.showToast(clText("ui.a-lorebook-with-that-name-already-exists"), 'warning'); return; }
     } else if (!currentWorld) {
-        CoreAPI.showToast('No lorebook open to add to; choose "New lorebook"', 'warning'); return;
+        CoreAPI.showToast(clLocaleText("ui.no-lorebook-open-to-add-to-ea163bf5"), 'warning'); return;
     }
     stagingNewName = newName;
 
@@ -3921,15 +3925,15 @@ async function aiDoGenerate() {
     const signal = aiGenAbort.signal;
     const btn = document.getElementById('lbAiGenerateBtn');
     // Stays enabled so a second click aborts (handled by the guard at the top).
-    if (btn) btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Stop';
+    if (btn) btn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.stop", []) + "");
     let batches = [];
     let multi = false;
     let completed = 0;
     const setBtn = () => {
         if (!btn) return;
         btn.innerHTML = multi
-            ? `<i class="fa-solid fa-spinner fa-spin"></i> Stop (${completed}/${batches.length})`
-            : '<i class="fa-solid fa-spinner fa-spin"></i> Stop';
+            ? `<i class="fa-solid fa-spinner fa-spin"></i> ${clLocaleMarkup("ui.stop-441d53c7", [(completed), (batches.length)])}`
+            : ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.stop", []) + "");
     };
 
     // Per-batch cap only makes sense for a single request; across batches we collect everything
@@ -3950,8 +3954,8 @@ async function aiDoGenerate() {
         } else {
             sourceBlocks = [aiResolveSource()];
         }
-        if (signal.aborted) { CoreAPI.showToast('Generation cancelled', 'info'); return; }
-        if (!sourceBlocks.length) { CoreAPI.showToast('Could not read the selected sources. Try again.', 'warning'); return; }
+        if (signal.aborted) { CoreAPI.showToast(clText("ui.generation-cancelled"), 'info'); return; }
+        if (!sourceBlocks.length) { CoreAPI.showToast(clLocaleText("ui.could-not-read-the-selected-sources-b33399b3"), 'warning'); return; }
         aiLastGen = { source: sourceBlocks.join('\n\n'), instructions };
         batches = aiSplitBlocksIntoBatches(sourceBlocks, maxContext);
         multi = batches.length > 1;
@@ -3983,7 +3987,7 @@ async function aiDoGenerate() {
             }
         };
         await Promise.all(Array.from({ length: Math.min(AI_GEN_CONCURRENCY, batches.length) }, runOne));
-        if (signal.aborted) { CoreAPI.showToast('Generation cancelled', 'info'); return; }
+        if (signal.aborted) { CoreAPI.showToast(clText("ui.generation-cancelled"), 'info'); return; }
 
         let natives = [];
         let failed = 0;
@@ -3997,9 +4001,9 @@ async function aiDoGenerate() {
 
         if (!natives.length) {
             if (failed === batches.length) {
-                CoreAPI.showToast(firstErr?.message || 'The model did not return usable entries. Try again or adjust your instructions.', 'error', 7000);
+                CoreAPI.showToast(firstErr?.message || clLocaleText("ui.the-model-did-not-return-2df1c73f"), 'error', 7000);
             } else {
-                CoreAPI.showToast('No usable entries were generated. Try again.', 'warning');
+                CoreAPI.showToast(clLocaleText("ui.no-usable-entries-were-generated-try-e860b0d7"), 'warning');
             }
             return;
         }
@@ -4007,15 +4011,15 @@ async function aiDoGenerate() {
         stagingEntries = natives.map(e => ({ id: ++stagingSeq, e, include: true }));
         document.getElementById('lbAiGenerateModal')?.classList.remove('visible');
         aiOpenStaging();
-        if (failed) CoreAPI.showToast(`${failed} of ${batches.length} batches failed; showing partial results.`, 'warning', 6000);
+        if (failed) CoreAPI.showToast(clLocaleText("ui.of-batches-failed-showing-partial-results-9e6b45e6", { p0: (failed), p1: (batches.length) }), 'warning', 6000);
     } catch (e) {
         const msg = e?.message || String(e);
-        if (/cancel/i.test(msg)) CoreAPI.showToast('Generation cancelled', 'info');
+        if (/cancel/i.test(msg)) CoreAPI.showToast(clText("ui.generation-cancelled"), 'info');
         else CoreAPI.showToast(msg, 'error', 7000);
     } finally {
         aiGenerating = false;
         aiGenAbort = null;
-        if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles"></i> Generate'; }
+        if (btn) { btn.disabled = false; btn.innerHTML = ("<i class=\"fa-solid fa-wand-magic-sparkles\"></i>" + " " + clLocaleMarkup("ui.generate-6c9d14ae", []) + ""); }
     }
 }
 
@@ -4054,10 +4058,10 @@ function aiCloseStaging() {
     if (!stagingEntries.length) { aiForceCloseStaging(); return; }
     const n = stagingEntries.length;
     CoreAPI.showConfirm({
-        title: 'Discard generated entries?',
-        message: `You have ${n} generated entr${n === 1 ? 'y' : 'ies'} that haven't been added yet. Discard them?`,
-        confirmLabel: 'Discard',
-        cancelLabel: 'Keep',
+        title: clLocaleText("ui.discard-generated-entries-92667304"),
+        message: clLocaleText("ui.generated-entries-not-yet-added-discard-4be20d30", { p0: (n) }),
+        confirmLabel: clLocaleText("ui.discard-821f1d6a"),
+        cancelLabel: clLocaleText("ui.keep-668858e5"),
         danger: true,
     }).then(ok => { if (ok) aiForceCloseStaging(); });
 }
@@ -4070,7 +4074,7 @@ function aiStagingSelectedCount() { return stagingEntries.filter(s => s.include)
 
 function aiUpdateStagingCount() {
     const el = document.getElementById('lbAiStagingCount');
-    if (el) el.textContent = `${aiStagingSelectedCount()} of ${stagingEntries.length} selected`;
+    if (el) el.textContent = clLocaleText("ui.of-selected-b475b096", { p0: (aiStagingSelectedCount()), p1: (stagingEntries.length) });
     const commit = document.getElementById('lbAiStageCommit');
     if (commit) commit.disabled = aiStagingSelectedCount() === 0;
     aiUpdateStageToggleSelect();
@@ -4082,7 +4086,7 @@ function aiUpdateStageToggleSelect() {
     if (!btn) return;
     const visible = aiVisibleStaging();
     const allSel = visible.length > 0 && visible.every(s => s.include);
-    btn.title = allSel ? 'Deselect all' : 'Select all';
+    btn.title = allSel ? clLocaleText("ui.deselect-all-088d0002") : clLocaleText("ui.select-all-2");
     btn.innerHTML = `<i class="fa-solid ${allSel ? 'fa-square-minus' : 'fa-square-check'}"></i>`;
 }
 
@@ -4092,7 +4096,7 @@ function aiUpdateStageToggleAll() {
     if (!btn) return;
     const visible = aiVisibleStaging();
     const allExp = visible.length > 0 && visible.every(s => stagingExpanded.has(s.id));
-    btn.title = allExp ? 'Collapse all' : 'Expand all';
+    btn.title = allExp ? clLocaleText("ui.collapse-all-84f7f4d2") : clLocaleText("ui.expand-all-09f2e4b5");
     btn.innerHTML = `<i class="fa-solid ${allExp ? 'fa-up-right-and-down-left-from-center' : 'fa-down-left-and-up-right-to-center fa-rotate-90'}"></i>`;
 }
 
@@ -4108,7 +4112,7 @@ function aiVisibleStaging() {
 
 // First few keys as compact pills (with a +N overflow), or a muted "no keys".
 function aiStageKeyPills(keysArr) {
-    if (!keysArr.length) return '<span class="lb-stage-nokeys"><i class="fa-solid fa-key"></i> no keys</span>';
+    if (!keysArr.length) return "<span data-cl-i18n-text=\"ui.no-keys-1c733b7a\" class=\"lb-stage-nokeys\"><i class=\"fa-solid fa-key\"></i> no keys</span>";
     const shown = keysArr.slice(0, 5);
     const extra = keysArr.length - shown.length;
     return shown.map(k => `<span class="lb-stage-keypill">${esc(k)}</span>`).join('')
@@ -4124,38 +4128,38 @@ function aiStageCardHtml(s) {
     const hasTitle = !!(e.comment && e.comment.trim());
     const titleHtml = hasTitle
         ? `<span class="lb-entry-title">${esc(e.comment)}</span>`
-        : `<span class="lb-entry-title lb-stage-untitled">Untitled entry</span>`;
+        : `<span data-cl-i18n-text="ui.untitled-entry-ee2cde3c" class="lb-entry-title lb-stage-untitled">Untitled entry</span>`;
     const flat = (e.content || '').replace(/\s+/g, ' ').trim();
     const snippet = flat ? `${esc(flat.slice(0, 140))}${flat.length > 140 ? '…' : ''}` : '';
     return `
     <div class="lb-entry lb-stage-card${expanded ? ' expanded' : ''}${s.include ? '' : ' lb-stage-excluded'}" data-sid="${s.id}">
         <div class="lb-entry-head" data-action="stage-expand" data-sid="${s.id}">
-            <label class="lb-switch" data-stop title="${s.include ? 'Included (toggle to exclude)' : 'Excluded (toggle to include)'}">
+            <label class="lb-switch" data-stop title="${s.include ? clLocaleMarkup("ui.included-toggle-to-exclude-d7f0b4af", []) : clLocaleMarkup("ui.excluded-toggle-to-include-74b81717", [])}">
                 <input type="checkbox" data-action="stage-toggle" data-sid="${s.id}" ${s.include ? 'checked' : ''}>
                 <span class="lb-switch-track"></span>
             </label>
             <div class="lb-entry-summary">
                 <div class="lb-entry-title-line">
                     ${titleHtml}
-                    ${e.constant ? '<span class="lb-badge constant" title="Constant: always on"><i class="fa-solid fa-anchor"></i></span>' : ''}
+                    ${e.constant ? "<span data-cl-i18n-title=\"ui.constant-always-on-f2720692\" class=\"lb-badge constant\" title=\"Constant: always on\"><i class=\"fa-solid fa-anchor\"></i></span>" : ''}
                 </div>
                 <div class="lb-entry-sub lb-stage-keyrow" title="${esc(keys)}">${aiStageKeyPills(keysArr)}</div>
                 ${!expanded && snippet ? `<div class="lb-stage-snippet">${snippet}</div>` : ''}
             </div>
             <div class="lb-entry-head-actions">
-                <button class="lb-icon-btn small" data-action="stage-regen" data-sid="${s.id}" data-stop title="Regenerate this entry"><i class="fa-solid fa-rotate"></i></button>
-                <button class="lb-icon-btn small danger" data-action="stage-del" data-sid="${s.id}" data-stop title="Discard this entry"><i class="fa-solid fa-trash"></i></button>
+                <button data-cl-i18n-title="ui.regenerate-this-entry-8efb5093" class="lb-icon-btn small" data-action="stage-regen" data-sid="${s.id}" data-stop title="Regenerate this entry"><i class="fa-solid fa-rotate"></i></button>
+                <button data-cl-i18n-title="ui.discard-this-entry-8dc16958" class="lb-icon-btn small danger" data-action="stage-del" data-sid="${s.id}" data-stop title="Discard this entry"><i class="fa-solid fa-trash"></i></button>
                 <i class="fa-solid fa-chevron-down lb-entry-chevron${expanded ? ' open' : ''}"></i>
             </div>
         </div>
         ${expanded ? `
         <div class="lb-entry-body lb-stage-body">
-            <input class="lb-ai-stage-title" data-sf="comment" data-sid="${s.id}" value="${esc(e.comment)}" placeholder="Title" autocomplete="off">
+            <input data-cl-i18n-placeholder="ui.title-4244761e" class="lb-ai-stage-title" data-sf="comment" data-sid="${s.id}" value="${esc(e.comment)}" placeholder="Title" autocomplete="off">
             <div class="lb-ai-stage-keys-row">
                 <i class="fa-solid fa-key"></i>
-                <input class="lb-ai-stage-keys" data-sf="key" data-sid="${s.id}" value="${esc(keys)}" placeholder="comma, separated, keys" autocomplete="off">
+                <input data-cl-i18n-placeholder="ui.comma-separated-keys-d3feb0f8" class="lb-ai-stage-keys" data-sf="key" data-sid="${s.id}" value="${esc(keys)}" placeholder="comma, separated, keys" autocomplete="off">
             </div>
-            <textarea class="lb-ai-stage-content" data-sf="content" data-sid="${s.id}" rows="5" placeholder="Content">${esc(e.content)}</textarea>
+            <textarea data-cl-i18n-placeholder="ui.content" class="lb-ai-stage-content" data-sf="content" data-sid="${s.id}" rows="5" placeholder="Content">${esc(e.content)}</textarea>
         </div>` : ''}
     </div>`;
 }
@@ -4174,13 +4178,13 @@ function aiRenderStaging() {
         const destIcon = stagingTarget === 'new' ? 'fa-book-medical' : 'fa-book';
         const destName = stagingTarget === 'new' ? stagingNewName : currentWorld;
         const n = stagingEntries.length;
-        sub.innerHTML = `<span>${n} entr${n === 1 ? 'y' : 'ies'} generated. Review and edit, then add the selected ones to</span> <span class="lb-meta-pill"><i class="fa-solid ${destIcon}"></i> ${esc(destName || '')}</span>`;
+        sub.innerHTML = `<span>${clLocaleMarkup("ui.entries-generated-review-and-edit-then-fd148de0", [(n)])}</span> <span class="lb-meta-pill"><i class="fa-solid ${destIcon}"></i> ${esc(destName || '')}</span>`;
     }
     const listEl = document.getElementById('lbAiStagingList');
     if (!listEl) return;
-    if (!stagingEntries.length) { listEl.innerHTML = `<div class="lb-link-empty">No entries left.</div>`; aiUpdateStagingCount(); aiUpdateStageToggleAll(); return; }
+    if (!stagingEntries.length) { listEl.innerHTML = `<div data-cl-i18n-text="ui.no-entries-left-0b05628c" class="lb-link-empty">No entries left.</div>`; aiUpdateStagingCount(); aiUpdateStageToggleAll(); return; }
     const visible = aiVisibleStaging();
-    if (!visible.length) { listEl.innerHTML = `<div class="lb-link-empty">No entries match "${esc(stagingFilter)}".</div>`; aiUpdateStagingCount(); aiUpdateStageToggleAll(); return; }
+    if (!visible.length) { listEl.innerHTML = `<div class="lb-link-empty">${clLocaleMarkup("ui.no-entries-match-cdd82ad5", [(esc(stagingFilter))])}</div>`; aiUpdateStagingCount(); aiUpdateStageToggleAll(); return; }
     listEl.innerHTML = visible.map(aiStageCardHtml).join('');
     aiUpdateStagingCount();
     aiUpdateStageToggleAll();
@@ -4236,11 +4240,11 @@ async function aiRegenStageRow(sid) {
         const arr = aiParseJsonArray(raw);
         if (arr && arr[0]) {
             const fresh = aiEntryToNative(arr[0], row.e.uid);
-            if (aiEntryUsable(fresh)) { row.e = fresh; aiRenderStaging(); CoreAPI.showToast('Regenerated', 'success'); return; }
+            if (aiEntryUsable(fresh)) { row.e = fresh; aiRenderStaging(); CoreAPI.showToast(clLocaleText("ui.regenerated-9abb70d0"), 'success'); return; }
         }
-        CoreAPI.showToast('Could not regenerate that entry', 'warning');
+        CoreAPI.showToast(clLocaleText("ui.could-not-regenerate-that-entry-963e2460"), 'warning');
     } catch (e) {
-        CoreAPI.showToast(e?.message || 'Regenerate failed', 'error');
+        CoreAPI.showToast(e?.message || clLocaleText("ui.regenerate-failed-aa1f5526"), 'error');
     } finally {
         if (btn) { btn.disabled = false; btn.querySelector('i')?.classList.remove('fa-spin'); }
     }
@@ -4253,20 +4257,20 @@ async function aiCommitStaging() {
     // Resolve the destination world into the manager's working copy.
     if (stagingTarget === 'new') {
         const name = stagingNewName;
-        if (worldsList.some(w => w.file_id.toLowerCase() === name.toLowerCase())) { CoreAPI.showToast('That name now exists; rename and retry', 'warning'); return; }
+        if (worldsList.some(w => w.file_id.toLowerCase() === name.toLowerCase())) { CoreAPI.showToast(clLocaleText("ui.that-name-now-exists-rename-and-aca1c773"), 'warning'); return; }
         const ok = await CoreAPI.createWorldInfo(name);
-        if (!ok) { CoreAPI.showToast('Could not create the lorebook', 'error'); return; }
+        if (!ok) { CoreAPI.showToast(clLocaleText("ui.could-not-create-the-lorebook-b82253e7"), 'error'); return; }
         await refreshList();
         // selectWorld honors its own unsaved-edits guard for whatever world is currently
         // open; if the user keeps editing that one, the switch is cancelled and we abort
         // rather than append generated entries to the wrong working copy.
         await selectWorld(name);
-        if (currentWorld !== name) { CoreAPI.showToast('Switch cancelled; entries not added', 'info'); return; }
+        if (currentWorld !== name) { CoreAPI.showToast(clLocaleText("ui.switch-cancelled-entries-not-added-4974d656"), 'info'); return; }
     } else if (!currentWorld || !workingWorld) {
-        CoreAPI.showToast('No lorebook open to add to', 'error'); return;
+        CoreAPI.showToast(clLocaleText("ui.no-lorebook-open-to-add-to-2a046c20"), 'error'); return;
     }
 
-    if (!workingWorld) { CoreAPI.showToast('Could not open the target lorebook', 'error'); return; }
+    if (!workingWorld) { CoreAPI.showToast(clLocaleText("ui.could-not-open-the-target-lorebook-60e922ef"), 'error'); return; }
     if (!workingWorld.entries) workingWorld.entries = {};
 
     let added = 0;
@@ -4283,7 +4287,7 @@ async function aiCommitStaging() {
     renderEditor();
     stagingEntries = []; // committed; clear so the close guard sees a clean tray
     aiForceCloseStaging();
-    CoreAPI.showToast(`Added ${added} entr${added === 1 ? 'y' : 'ies'} to "${currentWorld}". Review and Save to apply.`, 'success', 5000);
+    CoreAPI.showToast(clLocaleText("ui.entries-added-to-review-and-save-2df64122", { p0: (added), p1: (currentWorld) }), 'success', 5000);
 }
 
 // ========================================

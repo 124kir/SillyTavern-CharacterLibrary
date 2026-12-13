@@ -1,3 +1,4 @@
+import { t as clLocaleLabel } from '../../i18n.js';
 // Saucepan Provider - implementation for saucepan.ai character source
 //
 // Saucepan exposes companion definitions through an authenticated REST API
@@ -66,14 +67,14 @@ class SaucepanProvider extends ProviderBase {
     get beta() { return true; }
     get disabledByDefault() { return true; }
     get enableWarning() { return 'Saucepan is an experimental source. Native definition extraction requires a Saucepan account (Bearer token) configured in this provider\'s settings.'; }
-    get minClHelperVersion() { return '1.9.0'; }
+    get minClHelperVersion() { return '1.12.6'; }
     get browseView() { return saucepanBrowseView; }
 
     get linkStatFields() {
         return {
-            stat1: { icon: 'fa-solid fa-comments', label: 'Chats' },
-            stat2: { icon: 'fa-solid fa-heart', label: 'Favorites' },
-            stat3: { icon: 'fa-solid fa-coins', label: 'Tokens' },
+            stat1: { icon: 'fa-solid fa-comments', get label() { return clLocaleLabel("ui.chats"); } },
+            stat2: { icon: 'fa-solid fa-heart', get label() { return clLocaleLabel("ui.favorites"); } },
+            stat3: { icon: 'fa-solid fa-coins', get label() { return clLocaleLabel("ui.tokens-726934ea"); } },
         };
     }
 
@@ -234,7 +235,7 @@ class SaucepanProvider extends ProviderBase {
         return [
             {
                 path: 'extensions.saucepan.tagline',
-                label: 'Saucepan Tagline',
+                get label() { return clLocaleLabel("ui.saucepan-tagline-1a739ce8"); },
                 icon: 'fa-solid fa-quote-left',
                 optional: true,
                 group: 'tagline',
@@ -345,7 +346,7 @@ class SaucepanProvider extends ProviderBase {
         return [
             {
                 key: 'saucepanToken',
-                label: 'Saucepan Bearer Token',
+                get label() { return clLocaleLabel("ui.saucepan-bearer-token-9a81527e"); },
                 type: 'password',
                 defaultValue: null,
                 hint: 'Required for native definition extraction. Get it by logging in, or paste a token from your Saucepan session.',
@@ -447,6 +448,7 @@ class SaucepanProvider extends ProviderBase {
                 : (hit.portrait_count || 0) > 0;
 
             return await importFromPng({
+                provider: this, signal: options.signal,
                 characterCard, imageBuffer,
                 fileName: `saucepan_${slugify(characterName)}.png`,
                 characterName,

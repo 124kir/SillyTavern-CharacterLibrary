@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         Character Library - JanitorAI Bridge
 // @namespace    https://github.com/Sillyanonymous/SillyTavern-CharacterLibrary
-// @version      1.3.1
+// @version      1.3.2
 // @description  Lets Character Library reach Cloudflare-gated pages from your own browser: DataCat's JanitorAI Hampter sorts and JannyAI card definitions. Not used by the JanitorAI provider, which needs a real browser.
 // @author       Sillyanonymous
-// @match        *://*/*
+// @match        *://*/scripts/extensions/third-party/*/app/library.html*
 // @connect      janitorai.com
 // @connect      jannyai.com
 // @grant        GM_xmlhttpRequest
@@ -65,12 +65,9 @@
     const PAGE_SRC = 'character-library';
     const SCRIPT_SRC = 'cl-janitor-bridge';
 
-    // Only run on the Character Library page (the manifest @match is broad; this narrows it without
-    // needing to know the user's SillyTavern host). CL announces itself with a page marker.
-    // Frames are deliberately NOT excluded: CL's embedded pane mode IS an iframe, so @noframes
-    // would make the bridge unreachable there. Every other frame exits on the next line.
-    const isCLPage = /\/SillyTavern-CharacterLibrary\/app\/library\.html/i.test(location.pathname)
-        || !!document.querySelector('meta[name="character-library"]');
+    // The embedded pane is an iframe. Require the extension route and the CL page marker.
+    const isCLPage = /^\/scripts\/extensions\/third-party\/[^/]+\/app\/library\.html$/i.test(location.pathname)
+        && !!document.querySelector('meta[name="character-library"]');
     if (!isCLPage) return;
     console.debug('[CL-JanitorBridge] active on Character Library page');
 
@@ -86,6 +83,7 @@
         if (typeof url !== 'string') return null;
         let u;
         try { u = new URL(url); } catch { return null; }
+        if (u.username || u.password) return null;
         const normalized = u.origin + u.pathname;
         return ALLOWED.find(r => u.hostname === r.host && normalized.startsWith(r.prefix)) || null;
     }
@@ -179,7 +177,7 @@
         window.postMessage({
             source: SCRIPT_SRC,
             type: 'ready',
-            version: '1.3.0',
+            version: '1.3.2',
             caps: { clearance: typeof GM_openInTab === 'function' },
         }, location.origin);
     }
@@ -217,7 +215,19 @@
             url,
             headers,
             timeout: 20000,
-            onload: (r) => reply(id, r.status >= 200 && r.status < 300, r.status, r.responseText || ''),
+            redirect: 'error',
+            onload: (response) => {
+                if (response.finalUrl && allowedRule(response.finalUrl) !== rule) {
+                    reply(id, false, 0, 'Bridge redirect refused');
+                    return;
+                }
+                const body = response.responseText || '';
+                if (body.length > 8 * 1024 * 1024) {
+                    reply(id, false, 0, 'Bridge response too large');
+                    return;
+                }
+                reply(id, response.status >= 200 && response.status < 300, response.status, body);
+            },
             onerror: () => reply(id, false, 0, 'Network error'),
             ontimeout: () => reply(id, false, 0, 'Timed out'),
         });

@@ -291,6 +291,10 @@ export function replaceMediaUrlsInText(text, urlMap) {
  * @param {string} name - Folder name to sanitize
  * @returns {string} Sanitized folder name
  */
+export function saveDownloadedGalleryMedia(downloadResult, filename, format, folder, scope) {
+    return window.saveDownloadedGalleryMedia(downloadResult, filename, format, folder, scope);
+}
+
 export function sanitizeFolderName(name) {
     return window.sanitizeFolderName?.(name) ?? '';
 }
@@ -674,6 +678,17 @@ export function renderEmptyState(container, opts) {
     window.renderEmptyState?.(container, opts);
 }
 
+export function restoreOverlayLauncherFocus(opener) {
+    const visible = node => node?.checkVisibility({ visibilityProperty:true });
+    const mobile = opener?.closest('.mobile-sheet');
+    const desktop = opener?.closest('#moreOptionsMenu');
+    const launcher = mobile ? document.getElementById('mobileNavMoreBtn')
+        : desktop ? document.getElementById('moreOptionsBtn') : opener;
+    const target = launcher !== document.body && visible(launcher) ? launcher
+        : Array.from(document.querySelectorAll('#moreOptionsBtn, #mobileNavMoreBtn')).find(visible);
+    target?.focus({ preventScroll:true });
+}
+
 export function getCharacterAvatarStThumbUrl(avatar) {
     return window.getCharacterAvatarStThumbUrl?.(avatar) ?? '';
 }
@@ -933,10 +948,11 @@ export async function autoSnapshotBeforeChange(char, reason, opts) {
 /**
  * Async duplicate check with hydration for cross-provider matching
  * @param {Object} card - Character card to check
+ * @param {Object} [options] - Online comparison options
  * @returns {Promise<Array>} Duplicate matches sorted by score
  */
-export function checkCharacterForDuplicatesAsync(card) {
-    return window.checkCharacterForDuplicatesAsync?.(card) || Promise.resolve([]);
+export function checkCharacterForDuplicatesAsync(card, options) {
+    return window.checkCharacterForDuplicatesAsync?.(card, options) || Promise.resolve([]);
 }
 
 /**
@@ -945,8 +961,8 @@ export function checkCharacterForDuplicatesAsync(card) {
  * @param {Array} matches - Duplicate matches from checkCharacterForDuplicates
  * @returns {Promise<{choice: string}>} User's choice ('import' | 'replace' | 'skip')
  */
-export function showPreImportDuplicateWarning(newCharInfo, matches) {
-    return window.showPreImportDuplicateWarning?.(newCharInfo, matches) || Promise.resolve({ choice: 'skip' });
+export function showPreImportDuplicateWarning(newCharInfo, matches, options) {
+    return window.showPreImportDuplicateWarning?.(newCharInfo, matches, options) || Promise.resolve({ choice: 'skip' });
 }
 
 /**
@@ -1032,8 +1048,8 @@ export function convertImageToPng(imageData) {
  * @param {Object} charData - Character data to embed
  * @returns {Promise<Blob>} PNG with embedded data
  */
-export function embedCharacterDataInPng(pngData, charData) {
-    return window.embedCharacterDataInPng?.(pngData, charData) || Promise.resolve(null);
+export function embedCharacterDataInPng(pngData, charData, options) {
+    return window.embedCharacterDataInPng?.(pngData, charData, options) || Promise.resolve(null);
 }
 
 // ========================================
@@ -1177,10 +1193,11 @@ export function openBulkAutoLinkModal() {
 /**
  * Extract character data from PNG buffer
  * @param {ArrayBuffer} pngBuffer - PNG file data
+ * @param {Object} [options] - Optional parser behavior
  * @returns {Object|null} Parsed character card or null
  */
-export function extractCharacterDataFromPng(pngBuffer) {
-    return window.extractCharacterDataFromPng?.(pngBuffer) || null;
+export function extractCharacterDataFromPng(pngBuffer, options) {
+    return window.extractCharacterDataFromPng?.(pngBuffer, options) || null;
 }
 
 /**
@@ -1531,6 +1548,7 @@ export default {
     getGalleryThumbUrl,
     createThumbLoader,
     sanitizeFolderName,
+    saveDownloadedGalleryMedia,
     getCharacterGalleryInfo,
     getCharacterGalleryId,
     extensionsReady,
@@ -1584,6 +1602,7 @@ export default {
     renderSkeletonGrid,
     openGalleryInfoModal,
     renderEmptyState,
+    restoreOverlayLauncherFocus,
     getCharacterAvatarStThumbUrl,
     getListingNameFromExtensions,
     bumpAvatarCacheBust,

@@ -1,38 +1,17 @@
+import { t as clLocaleLabel } from '../../i18n.js';
+import { t as clLocaleText } from '../../i18n.js';
+import { attachLocalComparison, onlineCard, reviewOnlineImport } from '../smart-import.js';
 // SpicyChat Online provider: native Character Library browse, preview and permitted imports.
 // Public read-only endpoints, no account session, no hidden definition extraction.
 import { ProviderBase } from '../provider-interface.js';
 import { BrowseView } from '../browse-view.js';
 import CoreAPI from '../../core-api.js';
 import { assignGalleryId, importFromPng, fetchWithProxy, finishBrowseImport } from '../provider-utils.js';
-import { searchSpicyCharacters, fetchSpicyDetail, parseSpicyDetail, isSpicyImportable } from './spicychat-api.js';
+import { searchSpicyCharacters, fetchSpicyDetail, parseSpicyDetail, spicyPublicCardFields, isSpicyImportable } from './spicychat-api.js';
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[ch]);
 const msg = value => String(value || '').trim();
 const safeId = value => /^[a-z0-9_-]{4,128}$/i.test(String(value || ''));
-
-// Use the same image-overlay badge structure as CharacterTavern.
-function markSpicyCardImported(card) {
-    if (!card) return;
-    card.classList.add('in-library');
-    card.classList.remove('possible-library');
-    const img = card.querySelector('.browse-card-image');
-    if (!img) return;
-    let badges = img.querySelector('.browse-feature-badges:not(.browse-feature-badges-tl)');
-    if (!badges) {
-        badges = document.createElement('div');
-        badges.className = 'browse-feature-badges';
-        img.appendChild(badges);
-    }
-    badges.querySelector('.possible-library')?.remove();
-    if (!badges.querySelector('.browse-feature-badge.in-library')) {
-        const badge = document.createElement('span');
-        badge.className = 'browse-feature-badge in-library';
-        badge.title = 'In Your Library';
-        badge.innerHTML = '<i class="fa-solid fa-check"></i>';
-        badges.prepend(badge);
-    }
-}
-
 
 function buildCard(detail) {
     const id = String(detail.id);
@@ -90,92 +69,98 @@ class SpicyChatBrowseView extends BrowseView {
     getSettingsConfig() {
         return {
             browseSortOptions: [
-                { value: 'trending', label: 'Trending' },
-                { value: 'rating', label: 'Top Rated' },
-                { value: 'popular', label: 'Popular' },
-                { value: 'newest', label: 'Newest' },
+                { value: 'trending', get label() { return clLocaleLabel("ui.trending-ddfe68ad"); } },
+                { value: 'rating', get label() { return clLocaleLabel("ui.top-rated-820691a9"); } },
+                { value: 'popular', get label() { return clLocaleLabel("ui.popular-2a7deddb"); } },
+                { value: 'newest', get label() { return clLocaleLabel("ui.newest-f286119e"); } },
             ],
             followingSortOptions: [], viewModes: [],
         };
     }
-    _getImageGridIds() { return ['spicyGrid']; }
-    _extractProviderIds(char, ids) {
-        // The library holds both full V2 and slim character records.
-        for (const info of [char?.data?.extensions?.spicychat, char?.extensions?.spicychat]) {
-            const id = info?.id || info?.path;
-            if (id) ids.add(String(id));
+    applyDefaults(defaults) {
+        if (this.getSettingsConfig().browseSortOptions.some(option => option.value === defaults.sort)) {
+            this.sort = defaults.sort;
         }
     }
 
+    get mobileFilterIds() { return { sort: 'spicySort', tags: 'spicyTagsSummary', refresh: 'spicyRefresh' }; }
+
+    _getImageGridIds() { return ['spicyGrid']; }
+    _extractProviderIds(char, ids) {
+        const link = this.provider.getLinkInfo(char);
+        if (link) ids.add(link.id);
+    }
+
     isInLocalLibrary(hit) {
-        if (hit?.id && this._lookup.byProviderId.has(String(hit.id))) return true;
-        // Mirror CharacterTavern's exact name+creator fallback for old
-        // imported cards without provider link metadata.
-        const name = String(hit?.name || '').toLowerCase().trim();
-        const creator = String(hit?.creator || '').toLowerCase().trim();
-        return !!(name && creator && this._lookup.byNameAndCreator?.has(name + '|' + creator));
+        return !!(hit?.id && this._lookup.byProviderId.has(String(hit.id)));
+    }
+
+    _cardPossibleTier(card, name) {
+        const creator = card.dataset.spicyCreator;
+        const key = name.toLowerCase().trim() + '|' + creator;
+        return {
+            show: !!(name && creator && this._lookup.byNameAndCreator?.has(key)),
+            tier: 'high',
+            tooltip: clLocaleText("ui.possible-match-same-name-and-creator-61216e34"),
+        };
     }
 
     refreshInLibraryBadges() {
         const grid = document.getElementById('spicyGrid');
         if (!grid) return;
-        const byId = new Map(this.hits.map(hit => [String(hit.id), hit]));
-        for (const card of grid.querySelectorAll('.browse-card[data-spicy-id]')) {
-            const hit = byId.get(card.dataset.spicyId);
-            if (hit && this.isInLocalLibrary(hit)) {
-                markSpicyCardImported(card);
-            } else {
-                card.classList.remove('in-library');
-                card.querySelector('.browse-feature-badge.in-library')?.remove();
-            }
+        for (const card of grid.querySelectorAll('.browse-card.in-library')) {
+            if (this.isInLocalLibrary({ id: card.dataset.spicyId })) continue;
+            card.classList.remove('in-library');
+            card.querySelector('.browse-feature-badge.in-library')?.remove();
         }
+        super.refreshInLibraryBadges(card => this.isInLocalLibrary({ id: card.dataset.spicyId }));
     }
 
     renderFilterBar() {
-        return '<div class="browse-sort-container"><select id="spicySort" class="glass-select" aria-label="SpicyChat sorting"><option value="trending">Trending</option><option value="rating">Top Rated</option><option value="popular">Popular</option><option value="newest">Newest</option></select></div>' +
-            '<details id="spicyTagsPanel" class="browse-tags-dropdown-container" style="position:relative">' +
-            '<summary id="spicyTagsSummary" class="glass-btn" style="cursor:pointer;list-style:none"><i class="fa-solid fa-tags"></i> Tags</summary>' +
-            '<div class="dropdown-menu browse-tags-dropdown" style="display:block;position:absolute;z-index:100;right:0;min-width:260px;max-height:360px;overflow:auto;background:var(--glass-bg, #222);padding:10px;border:1px solid var(--glass-border, #555)">' +
-            '<input id="spicyTagSearch" type="search" placeholder="Find tags..." class="glass-input" autocomplete="off" aria-label="Find SpicyChat tags" style="width:100%">' +
+        return "<div class=\"browse-sort-container\"><select data-cl-i18n-aria-label=\"ui.spicychat-sorting-de96bb73\" id=\"spicySort\" class=\"glass-select\" aria-label=\"SpicyChat sorting\"><option data-cl-i18n-text=\"ui.trending-ddfe68ad\" value=\"trending\">Trending</option><option data-cl-i18n-text=\"ui.top-rated-820691a9\" value=\"rating\">Top Rated</option><option data-cl-i18n-text=\"ui.popular-2a7deddb\" value=\"popular\">Popular</option><option data-cl-i18n-text=\"ui.newest-f286119e\" value=\"newest\">Newest</option></select></div>" +
+            '<div class="browse-tags-dropdown-container" style="position:relative">' +
+            "<button data-cl-i18n-text=\"ui.tags\" type=\"button\" id=\"spicyTagsSummary\" class=\"glass-btn\" aria-controls=\"spicyTagsPanel\"><i class=\"fa-solid fa-tags\"></i> Tags</button>" +
+            '<div id="spicyTagsPanel" class="dropdown-menu browse-tags-dropdown hidden" style="position:absolute;z-index:100;right:0;min-width:260px;max-height:360px;overflow:auto;background:var(--glass-bg, #222);padding:10px;border:1px solid var(--glass-border, #555)">' +
+            "<input data-cl-i18n-aria-label=\"ui.find-spicychat-tags-d5edf775\" data-cl-i18n-placeholder=\"ui.find-tags\" id=\"spicyTagSearch\" type=\"search\" placeholder=\"Find tags...\" class=\"glass-input\" autocomplete=\"off\" aria-label=\"Find SpicyChat tags\" style=\"width:100%\">" +
             '<div id="spicyTagOptions" style="max-height:260px;overflow:auto"></div>' +
-            '<button id="spicyTagClear" type="button" class="glass-btn">Clear tags</button>' +
-            '<div class="settings-hint">Click tag: include → exclude → off. Include matches any selected tag.</div>' +
-            '</div></details>' +
-            '<label class="glass-btn nsfw-toggle" style="display:inline-flex;align-items:center;gap:6px"><input id="spicyNsfw" type="checkbox">Include NSFW</label>' +
-            '<label class="glass-btn" style="display:inline-flex;align-items:center;gap:6px"><input id="spicyHideHidden" type="checkbox">Hide hidden definitions</label>' +
-            '<button id="spicyRefresh" type="button" class="glass-btn icon-only" title="Refresh"><i class="fa-solid fa-rotate-right"></i></button>';
+            "<button data-cl-i18n-text=\"ui.clear-tags-9d20d2ba\" id=\"spicyTagClear\" type=\"button\" class=\"glass-btn\">Clear tags</button>" +
+            "<div data-cl-i18n-text=\"ui.click-tag-include-exclude-off-include-2ea1bbe1\" class=\"settings-hint\">Click tag: include → exclude → off. Include matches any selected tag.</div>" +
+            '</div></div>' +
+            "<label data-cl-i18n-text=\"ui.include-nsfw-8c69bc60\" class=\"glass-btn nsfw-toggle\" style=\"display:inline-flex;align-items:center;gap:6px\"><input id=\"spicyNsfw\" type=\"checkbox\">Include NSFW</label>" +
+            "<label data-cl-i18n-text=\"ui.hide-hidden-definitions-905120e5\" class=\"glass-btn\" style=\"display:inline-flex;align-items:center;gap:6px\"><input id=\"spicyHideHidden\" type=\"checkbox\">Hide hidden definitions</label>" +
+            "<button data-cl-i18n-title=\"ui.refresh\" id=\"spicyRefresh\" type=\"button\" class=\"glass-btn icon-only\" title=\"Refresh\"><i class=\"fa-solid fa-rotate-right\"></i></button>";
     }
 
     renderView() {
         return '<div class="browse-section" id="spicyBrowseSection">' +
           '<div class="browse-search-bar"><div class="browse-search-input-wrapper">' +
-          '<i class="fa-solid fa-search"></i><input id="spicySearch" type="search" placeholder="Search SpicyChat characters..." autocomplete="off" maxlength="140">' +
-          '<button id="spicySubmit" class="browse-search-submit" type="button" aria-label="Search"><i class="fa-solid fa-arrow-right"></i></button>' +
+          "<i class=\"fa-solid fa-search\"></i><input data-cl-i18n-placeholder=\"ui.search-spicychat-characters-92c62298\" id=\"spicySearch\" type=\"search\" placeholder=\"Search SpicyChat characters...\" autocomplete=\"off\" maxlength=\"140\">" +
+          "<button data-cl-i18n-aria-label=\"ui.search\" id=\"spicySubmit\" class=\"browse-search-submit\" type=\"button\" aria-label=\"Search\"><i class=\"fa-solid fa-arrow-right\"></i></button>" +
           '</div></div>' +
           '<div id="spicyStatus" class="browse-error-banner" role="status" aria-live="polite" style="padding:8px 16px;display:none"></div>' +
           '<div id="spicyGrid" class="browse-grid"></div>' +
-          '<div class="browse-load-more" id="spicyLoadMore" style="display:none"><button id="spicyMoreBtn" class="glass-btn" type="button"><i class="fa-solid fa-plus"></i> Load More</button></div>' +
+          "<div class=\"browse-load-more\" id=\"spicyLoadMore\" style=\"display:none\"><button data-cl-i18n-text=\"ui.load-more\" id=\"spicyMoreBtn\" class=\"glass-btn\" type=\"button\"><i class=\"fa-solid fa-plus\"></i> Load More</button></div>" +
           '</div>';
     }
 
     renderModals() {
-        return '<div id="spicyCharModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-label="SpicyChat character preview">' +
+        return "<div data-cl-i18n-aria-label=\"ui.spicychat-character-preview-6c368554\" id=\"spicyCharModal\" class=\"modal-overlay hidden\" role=\"dialog\" aria-modal=\"true\" aria-label=\"SpicyChat character preview\">" +
           '<div class="modal-glass browse-char-modal">' +
           '<div class="modal-header">' +
-          '<div class="browse-char-header-info"><img id="spicyCharAvatar" src="/img/ai4.png" alt="" class="browse-char-avatar" role="button" tabindex="0" title="View full-size avatar" aria-label="View full-size avatar" style="cursor:zoom-in">' +
-          '<div><h2 id="spicyCharName">Character</h2><p class="browse-char-meta" id="spicyCharAuthor"></p></div></div>' +
-          '<div class="modal-controls"><a id="spicyOpenOriginal" target="_blank" rel="noopener noreferrer" class="action-btn secondary"><i class="fa-solid fa-external-link"></i> Open</a>' +
-          '<button id="spicyImport" type="button" class="action-btn primary" disabled>Checking...</button>' +
-          '<button id="spicyClose" type="button" class="close-btn" aria-label="Close">&times;</button></div></div>' +
+          "<div class=\"browse-char-header-info\"><img data-cl-i18n-title=\"ui.view-full-size-avatar-40239be5\" data-cl-i18n-aria-label=\"ui.view-full-size-avatar-40239be5\" id=\"spicyCharAvatar\" src=\"/img/ai4.png\" alt=\"\" class=\"browse-char-avatar\" role=\"button\" tabindex=\"0\" title=\"View full-size avatar\" aria-label=\"View full-size avatar\" style=\"cursor:zoom-in\">" +
+          "<div><h2 data-cl-i18n-text=\"ui.character-3dbc743c\" id=\"spicyCharName\">Character</h2><p class=\"browse-char-meta\" id=\"spicyCharAuthor\"></p></div></div>" +
+          "<div class=\"modal-controls\"><a data-cl-i18n-text=\"ui.open\" id=\"spicyOpenOriginal\" target=\"_blank\" rel=\"noopener noreferrer\" class=\"action-btn secondary\"><i class=\"fa-solid fa-external-link\"></i> Open</a>" +
+          "<button data-cl-i18n-text=\"ui.checking\" id=\"spicyImport\" type=\"button\" class=\"action-btn primary\" disabled>Checking...</button>" +
+          "<button data-cl-i18n-aria-label=\"ui.close\" id=\"spicyClose\" type=\"button\" class=\"close-btn\" aria-label=\"Close\">&times;</button></div></div>" +
           '<div class="browse-char-body">' +
           '<div class="browse-char-tagline"><div id="spicyCharTagline" class="browse-tagline-text"></div></div>' +
-          '<div class="browse-char-meta-grid"><div class="browse-char-stats"><div class="browse-stat"><i class="fa-solid fa-message"></i> <span id="spicyCharMessages">0</span> messages</div>' +
-          '<div class="browse-stat" id="spicyCharVisibility">Loading definition status...</div></div><div id="spicyCharTags" class="browse-char-tags"></div></div>' +
+          "<div class=\"browse-char-meta-grid\"><div class=\"browse-char-stats\"><div data-cl-i18n-text=\"ui.messages-462bbae6\" class=\"browse-stat\"><i class=\"fa-solid fa-message\"></i> <span id=\"spicyCharMessages\">0</span> messages</div>" +
+          "<div data-cl-i18n-text=\"ui.loading-definition-status-0d2783b4\" class=\"browse-stat\" id=\"spicyCharVisibility\">Loading definition status...</div></div><div id=\"spicyCharTags\" class=\"browse-char-tags\"></div></div>" +
           '<div id="spicyDetailStatus" role="status" aria-live="polite" style="padding:10px 0"></div>' +
-          '<div class="browse-char-section"><h3 class="browse-section-title">Description</h3><div id="spicyCharDescription" class="scrolling-text"></div></div>' +
-          '<div class="browse-char-section"><h3 class="browse-section-title">Scenario</h3><div id="spicyCharScenario" class="scrolling-text"></div></div>' +
-          '<div class="browse-char-section"><h3 class="browse-section-title">First Message</h3><div id="spicyCharFirstMessage" class="scrolling-text first-message-preview"></div></div>' +
-          '<div class="browse-char-section"><h3 class="browse-section-title">Example Dialogues</h3><div id="spicyCharExamples" class="scrolling-text"></div></div>' +
+          "<div class=\"browse-char-section\"><h3 data-cl-i18n-text=\"smart.field.description\" class=\"browse-section-title\">Description</h3><div id=\"spicyCharDescription\" class=\"scrolling-text\"></div></div>" +
+          "<div class=\"browse-char-section\"><h3 data-cl-i18n-text=\"smart.field.scenario\" class=\"browse-section-title\">Scenario</h3><div id=\"spicyCharScenario\" class=\"scrolling-text\"></div></div>" +
+          "<div class=\"browse-char-section\"><h3 data-cl-i18n-text=\"ui.first-message\" class=\"browse-section-title\">First Message</h3><div id=\"spicyCharFirstMessage\" class=\"scrolling-text first-message-preview\"></div></div>" +
+          "<div class=\"browse-char-section\"><h3 data-cl-i18n-text=\"ui.example-dialogues-37f275ec\" class=\"browse-section-title\">Example Dialogues</h3><div id=\"spicyCharExamples\" class=\"scrolling-text\"></div></div>" +
           '</div></div></div>';
     }
 
@@ -203,6 +188,13 @@ class SpicyChatBrowseView extends BrowseView {
             CoreAPI.setSetting?.('spicyHideHiddenDefinitions', this.hideHidden);
             this.newSearch();
         });
+        const tagsButton = document.getElementById('spicyTagsSummary');
+        if (tagsButton) {
+            tagsButton.addEventListener('click', () => {
+                document.getElementById('spicyTagsPanel')?.classList.toggle('hidden');
+            });
+            this._registerDropdownDismiss([{ dropdownId: 'spicyTagsPanel', buttonId: 'spicyTagsSummary' }]);
+        }
         document.getElementById('spicyTagSearch')?.addEventListener('input', e => {
             this.tagSearch = e.target.value.trim().toLocaleLowerCase();
             this.renderTagOptions();
@@ -215,6 +207,10 @@ class SpicyChatBrowseView extends BrowseView {
         });
         document.getElementById('spicyRefresh')?.addEventListener('click', () => this.newSearch());
         document.getElementById('spicyMoreBtn')?.addEventListener('click', () => { void this.loadMore(); });
+        this.wirePreview();
+    }
+
+    wirePreview() {
         const modal = document.getElementById('spicyCharModal');
         if (modal && !modal.dataset.spicyWired) {
             modal.dataset.spicyWired = '1';
@@ -279,7 +275,6 @@ class SpicyChatBrowseView extends BrowseView {
         if (!this.hits.length) void this.loadPage(true);
         else {
             this.renderGrid();
-            this.refreshInLibraryBadges();
         }
     }
 
@@ -314,7 +309,8 @@ class SpicyChatBrowseView extends BrowseView {
         const summary = document.getElementById('spicyTagsSummary');
         if (summary) {
             const count = this.tagInclude.size + this.tagExclude.size;
-            summary.textContent = count ? 'Tags (' + count + ')' : 'Tags';
+            summary.classList.toggle('has-filters', count > 0);
+            summary.textContent = count ? clLocaleText("ui.tags-497aa3b0") + count + ')' : clLocaleText("ui.tags");
         }
         if (!list) return;
         list.replaceChildren();
@@ -329,7 +325,7 @@ class SpicyChatBrowseView extends BrowseView {
             });
         if (!matches.length) {
             const empty = document.createElement('div');
-            empty.textContent = 'No tags in current results';
+            empty.textContent = clLocaleText("ui.no-tags-in-current-results-0edff2d2");
             empty.style.padding = '10px';
             list.appendChild(empty);
         }
@@ -342,8 +338,10 @@ class SpicyChatBrowseView extends BrowseView {
             button.setAttribute('aria-pressed', state !== 'off' ? 'true' : 'false');
             const mark = state === 'include' ? '+ ' : state === 'exclude' ? '− ' : '';
             button.textContent = mark + tag + (count == null ? '' : ' (' + count + ')');
-            button.title = state === 'include' ? 'Included. Click to exclude' : state === 'exclude' ? 'Excluded. Click to clear' : 'Click to include';
-            button.addEventListener('click', () => {
+            button.title = state === 'include' ? clLocaleText("ui.included-click-to-exclude-dae6169b") : state === 'exclude' ? clLocaleText("ui.excluded-click-to-clear-7af7db9f") : clLocaleText("ui.click-to-include-3f78c5a8");
+            button.addEventListener('click', event => {
+                // Updating facets replaces this button before the document click handler runs.
+                event.stopPropagation();
                 if (state === 'off') { this.tagInclude.add(tag); this.tagExclude.delete(tag); }
                 else if (state === 'include') { this.tagInclude.delete(tag); this.tagExclude.add(tag); }
                 else { this.tagInclude.delete(tag); this.tagExclude.delete(tag); }
@@ -420,9 +418,10 @@ class SpicyChatBrowseView extends BrowseView {
             const card = document.createElement('div');
             card.className = 'browse-card';
             card.dataset.spicyId = hit.id;
+            card.dataset.spicyCreator = (hit.creator || '').toLowerCase().trim();
             card.tabIndex = 0;
             card.setAttribute('role', 'button');
-            card.setAttribute('aria-label', 'Preview ' + hit.name);
+            card.setAttribute('aria-label', (clLocaleText("ui.preview") + " ") + hit.name);
             card.addEventListener('keydown', e => {
                 if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); void this.openPreview(hit); }
             });
@@ -465,22 +464,32 @@ class SpicyChatBrowseView extends BrowseView {
             footer.className = 'browse-card-footer';
             const messages = document.createElement('span');
             messages.className = 'browse-card-stat';
-            messages.textContent = Number(hit.messages || 0).toLocaleString() + ' messages';
+            messages.textContent = Number(hit.messages || 0).toLocaleString() + (" " + clLocaleText("ui.messages-462bbae6"));
             footer.appendChild(messages);
             card.appendChild(footer);
-            if (this.isInLocalLibrary(hit)) markSpicyCardImported(card);
             fragment.appendChild(card);
         }
         grid.appendChild(fragment);
+        this.refreshInLibraryBadges();
         this.observeImages(grid);
         this.updateLoadMoreVisibility('spicyLoadMore', this.hasMore, this.hits.length > 0);
     }
 
+    smartCard(selected) {
+        const { hit, detail, raw } = selected;
+        return onlineCard('spicychat', hit.id, {
+            name:hit.name, creator:hit.creator, ...spicyPublicCardFields(raw, detail),
+        }, { avatarUrl:detail?.avatar || hit.avatar, allowImport:isSpicyImportable(detail) });
+    }
+
     async openPreview(hit) {
+        this.closeDropdowns();
         this.selected = { hit, detail: null };
         const token = ++this.detailToken;
         const modal = document.getElementById('spicyCharModal');
         if (!modal) return;
+        window.clAttachBookmarkPreview?.(modal, { provider:'spicychat', id:hit.id, name:hit.name, author:hit.creator });
+        attachLocalComparison(modal, 'spicyImport', () => this.smartCard(this.selected || { hit }));
         const set = (id, text) => {
             const node = document.getElementById(id);
             if (node) node.textContent = text || '';
@@ -502,13 +511,14 @@ class SpicyChatBrowseView extends BrowseView {
         const open = document.getElementById('spicyOpenOriginal');
         if (open) open.href = hit.url;
         const importBtn = document.getElementById('spicyImport');
-        if (importBtn) { importBtn.disabled = true; importBtn.textContent = 'Checking...'; }
+        if (importBtn) { importBtn.disabled = true; importBtn.textContent = clLocaleText("ui.checking"); }
         modal.classList.remove('hidden');
         try {
             const raw = await fetchSpicyDetail(hit.id);
             if (token !== this.detailToken) return;
             const detail = parseSpicyDetail(raw, hit);
             this.selected.detail = detail;
+            this.selected.raw = raw;
             set('spicyCharVisibility', detail.definitionVisible ? 'Public definition' : 'Definition hidden by creator');
             set('spicyCharTagline', detail.tagline || '');
             set('spicyCharDescription', detail.definitionVisible
@@ -523,39 +533,27 @@ class SpicyChatBrowseView extends BrowseView {
             if (tags) tags.textContent = detail.tags.join(' · ');
             if (importBtn) {
                 importBtn.disabled = !isSpicyImportable(detail);
-                importBtn.textContent = isSpicyImportable(detail) ? 'Import to SillyTavern' : 'Import unavailable';
+                importBtn.textContent = isSpicyImportable(detail) ? clLocaleText("ui.import-to-sillytavern-9c56a5a8") : clLocaleText("ui.import-unavailable-9c7ad146");
             }
         } catch (error) {
             if (token !== this.detailToken) return;
             set('spicyCharVisibility', 'Details unavailable');
             set('spicyCharDescription', 'Character details could not be retrieved. The public listing remains available.');
             set('spicyDetailStatus', 'Unable to load details: ' + (error?.message || error));
-            if (importBtn) { importBtn.disabled = true; importBtn.textContent = 'Import unavailable'; }
+            if (importBtn) { importBtn.disabled = true; importBtn.textContent = clLocaleText("ui.import-unavailable-9c7ad146"); }
         }
     }
 
     async importSelected() {
+        if (document.getElementById('spicyCharModal')?.hasAttribute?.('data-discovery-preview')) return;
         const selected = this.selected;
         if (!selected?.detail || !isSpicyImportable(selected.detail)) return;
         const btn = document.getElementById('spicyImport');
-        if (btn) { btn.disabled = true; btn.textContent = 'Importing...'; }
+        if (btn?.disabled) return;
+        if (btn) { btn.disabled = true; btn.textContent = clLocaleText("ui.importing-89a91ff8"); }
         try {
-            const matching = await CoreAPI.checkCharacterForDuplicatesAsync({
-                name: selected.detail.name, creator: selected.detail.creator,
-                fullPath: selected.detail.id, description: selected.detail.description,
-                first_mes: selected.detail.firstMessage,
-            });
-            if (matching?.length) {
-                const choice = await CoreAPI.showPreImportDuplicateWarning({
-                    name: selected.detail.name, creator: selected.detail.creator,
-                    fullPath: selected.detail.id, avatarUrl: selected.detail.avatar,
-                }, matching);
-                // Do not delete/replace existing local cards in this initial integration.
-                if (choice?.choice !== 'import' && choice?.choice !== 'keep-both') {
-                    CoreAPI.showToast?.('Import cancelled to avoid changing an existing character', 'info');
-                    return;
-                }
-            }
+            if (!await reviewOnlineImport(this.smartCard(selected))) return;
+            if (this.selected !== selected) return;
             const provider = CoreAPI.getProvider('spicychat');
             const result = await provider.importCharacter(selected.detail.id, selected.hit);
             if (!result?.success) throw new Error(result?.error || 'Import failed');
@@ -578,21 +576,16 @@ class SpicyChatBrowseView extends BrowseView {
                 },
                 showSummary: (mediaUrls.length > 0 || galleryPageUrls.length > 0)
                     && CoreAPI.getSetting('importMediaAction') !== 'none',
-                closePreview: () => this.closePreview(),
-                importBtn: btn,
+                closePreview: () => { if (this.selected === selected) this.closePreview(); },
+                importBtn: this.selected === selected ? btn : null,
                 characterName: result.characterName,
                 avatarFileName: result.fileName,
-                markImported: () => {
-                    this._lookup.byProviderId.add(String(selected.detail.id));
-                    const card = [...(document.getElementById('spicyGrid')?.querySelectorAll('.browse-card[data-spicy-id]') || [])]
-                        .find(node => node.dataset.spicyId === selected.detail.id);
-                    markSpicyCardImported(card);
-                },
+                markImported: () => this.refreshInLibraryBadges(),
             });
         } catch (error) {
-            CoreAPI.showToast?.('SpicyChat import failed: ' + (error?.message || error), 'error');
+            CoreAPI.showToast?.((clLocaleText("ui.spicychat-import-failed-259e63ed") + " ") + (error?.message || error), 'error');
         } finally {
-            if (btn) { btn.disabled = !this.selected?.detail || !isSpicyImportable(this.selected.detail); btn.textContent = 'Import to SillyTavern'; }
+            if (btn && this.selected === selected) { btn.disabled = false; btn.textContent = clLocaleText("ui.import-to-sillytavern-9c56a5a8"); }
         }
     }
 }
@@ -601,6 +594,7 @@ class SpicyChatProvider extends ProviderBase {
     constructor() {
         super();
         this.view = new SpicyChatBrowseView(this);
+        this.importingIds = new Set();
         this.api = null;
     }
     get id() { return 'spicychat'; }
@@ -619,43 +613,104 @@ class SpicyChatProvider extends ProviderBase {
     renderModals() { return this.view.renderModals(); }
     activate(container, options = {}) { this.view.activate(container, options); }
     deactivate() { this.view.deactivate(); }
+    get supportsImport() { return true; }
+
     getLinkInfo(char) {
-        const info = char?.data?.extensions?.spicychat || char?.extensions?.spicychat;
-        const id = info?.id || info?.path;
-        return id ? { providerId: 'spicychat', id: String(id), fullPath: String(id) } : null;
+        const info = char?.data?.extensions?.spicychat ?? char?.extensions?.spicychat;
+        const id = [info?.id, info?.path].find(safeId);
+        return id == null ? null : { providerId: this.id, id: String(id), fullPath: String(id) };
     }
+
+    setLinkInfo(char, linkInfo) {
+        if (!linkInfo) {
+            if (char.data?.extensions) delete char.data.extensions.spicychat;
+            if (char.extensions) delete char.extensions.spicychat;
+            return;
+        }
+
+        const id = String(linkInfo.id || linkInfo.fullPath || '');
+        if (!safeId(id)) throw new Error('Invalid SpicyChat character ID');
+        char.data ??= {};
+        char.data.extensions ??= { ...char.extensions };
+        const previous = char.data.extensions.spicychat || {};
+        const fallback = char.data.extensions.cl || {};
+        char.data.extensions.spicychat = {
+            ...previous,
+            id,
+            path: id,
+            pageName: previous.pageName ?? fallback.pageName ?? linkInfo.pageName ?? '',
+            tagline: previous.tagline ?? fallback.tagline ?? linkInfo.tagline ?? '',
+            linkedAt: previous.linkedAt ?? new Date().toISOString(),
+        };
+    }
+
+    getCharacterUrl(linkInfo) {
+        const id = linkInfo?.id || linkInfo?.fullPath;
+        return safeId(id) ? 'https://spicychat.ai/chatbot/' + encodeURIComponent(id) : null;
+    }
+
     getListingName(hit) { return hit?.name || null; }
     canHandleUrl(url) {
         try {
             const u = new URL(url);
-            return u.hostname === 'spicychat.ai' && /^\/(chatbot|chat)\/[\w-]+\/?$/.test(u.pathname);
+            return u.origin === 'https://spicychat.ai' && /^\/(chatbot|chat)\/[\w-]+\/?$/.test(u.pathname)
+                && safeId(u.pathname.split('/')[2]);
         } catch { return false; }
     }
     parseUrl(url) { return this.canHandleUrl(url) ? new URL(url).pathname.split('/')[2] : null; }
+    openLinkUI(char) { window.openProviderLinkModal?.(char); }
     get supportsInAppPreview() { return true; }
     async buildPreviewObject(_char, link) {
         if (!safeId(link?.id)) return null;
         const id = String(link.id);
         const raw = await fetchSpicyDetail(id);
-        return { ...parseSpicyDetail(raw, { id }), id };
+        const detail = parseSpicyDetail(raw, { id });
+        return { ...detail, id, title: detail.tagline };
     }
-    openPreview(hit) {
+    openPreview(hit, { discovery = false } = {}) {
+        if (discovery) {
+            this.view.injectModals();
+            this.view.wirePreview();
+            return this.view.openPreview(hit);
+        }
         const original = this.view.hits.find(item => item.id === hit?.id);
         if (original) return this.view.openPreview(original);
         return this.view.openPreview(hit);
     }
     async fetchMetadata(id) {
-        try { return await fetchSpicyDetail(id); }
-        catch { return null; }
+        const raw = await fetchSpicyDetail(id, { refresh: true });
+        return { id, name: typeof raw.name === 'string' ? raw.name.trim() : '', tagline: parseSpicyDetail(raw, { id }).tagline };
     }
+
     async fetchRemoteCard(link) {
-        const raw = await fetchSpicyDetail(link?.id || link?.fullPath, { refresh: true });
-        const detail = parseSpicyDetail(raw, { id: link?.id });
-        return isSpicyImportable(detail) ? buildCard(detail) : null;
+        const id = link?.id || link?.fullPath;
+        const raw = await fetchSpicyDetail(id, { refresh: true });
+        const detail = parseSpicyDetail(raw, { id });
+        if (!detail.definitionVisible) return null;
+
+        const card = buildCard(detail);
+        // The API does not distinguish omitted or empty fields from an intentional clear.
+        const unavailable = new Set([
+            'creator_notes', 'character_book', 'nickname', 'group_only_greetings',
+            'depth_prompt.prompt', 'depth_prompt.depth', 'depth_prompt.role',
+        ]);
+        for (const [field, value] of Object.entries(card.data)) {
+            if (!value || (Array.isArray(value) && value.length === 0)) unavailable.add(field);
+        }
+        const name = typeof raw.name === 'string' ? raw.name.trim() : '';
+        if (!name) unavailable.add('name');
+        if (!detail.definition) unavailable.add('description');
+        card._listingName = name;
+        card._unavailableFields = unavailable;
+        return card;
     }
     async importCharacter(id, hit = {}, options = {}) {
+        id = String(id ?? '').trim();
+        if (this.importingIds.has(id)) return { success: false, error: 'This SpicyChat card is already being imported' };
+        this.importingIds.add(id);
         try {
-            const raw = await fetchSpicyDetail(id, { refresh: true });
+            options.signal?.throwIfAborted();
+            const raw = await fetchSpicyDetail(id, { refresh: true, signal: options.signal });
             const detail = parseSpicyDetail(raw, { id: String(id), ...hit });
             if (!isSpicyImportable(detail)) {
                 throw new Error('The creator has not published a complete character definition and greeting');
@@ -665,7 +720,7 @@ class SpicyChatProvider extends ProviderBase {
             let imageBuffer = null;
             if (detail.avatar) {
                 try {
-                    const image = await fetchWithProxy(detail.avatar);
+                    const image = await fetchWithProxy(detail.avatar, { signal: options.signal });
                     const mime = image.headers.get('content-type') || '';
                     if (!mime.toLowerCase().startsWith('image/')) throw new Error('Avatar is not an image');
                     const contentLength = Number(image.headers.get('content-length'));
@@ -676,17 +731,21 @@ class SpicyChatProvider extends ProviderBase {
                     console.warn('[SpicyChat] Avatar unavailable, using placeholder:', error?.message);
                 }
             }
+            options.signal?.throwIfAborted();
             return await importFromPng({
+                provider: this, signal: options.signal,
                 characterCard: card, imageBuffer,
                 fileName: 'spicy_' + String(id).replace(/[^\w-]/g, '') + '.png',
                 characterName: detail.name,
                 providerCharId: detail.id,
                 fullPath: detail.id,
-                avatarUrl: detail.avatar, api: this.api,
+                avatarUrl: detail.avatar, publicFields:spicyPublicCardFields(raw, detail), api: this.api, beforeWrite: options.beforeWrite, onWriteStart: options.onWriteStart, onCardWritten: options.onCardWritten, operationId: options.operationId, writeTimeout: options.writeTimeout,
             });
         } catch (error) {
             console.error('[SpicyChat] Import error:', error);
-            return { success: false, error: error?.message || String(error) };
+            return { success: false, error: error?.message || String(error), status: error?.status, retryAfter: error?.retryAfter };
+        } finally {
+            this.importingIds.delete(id);
         }
     }
 }

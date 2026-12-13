@@ -1,3 +1,6 @@
+import { markupText as clLocaleMarkup } from './i18n.js';
+import { t as clLocaleText } from './i18n.js';
+import { t as clText } from './i18n.js';
 // Character Creator Module
 // Create new characters from scratch with AI-assisted field generation
 
@@ -100,9 +103,9 @@ function createModal() {
     <div id="creatorModal" class="modal-overlay hidden">
         <div class="modal-glass creator-modal-glass">
             <div class="modal-header creator-header">
-                <h2><i class="fa-solid fa-plus-circle"></i> Create Character</h2>
+                <h2 data-cl-i18n-text="ui.create-character"><i class="fa-solid fa-plus-circle"></i> Create Character</h2>
                 <div class="modal-controls">
-                    <button class="glass-btn icon-only" id="creatorFieldsToggle" title="Expand all fields to fit content">
+                    <button data-cl-i18n-title="ui.expand-all-fields-to-fit-content" class="glass-btn icon-only" id="creatorFieldsToggle" title="Expand all fields to fit content">
                         <i class="fa-solid fa-up-right-and-down-left-from-center"></i>
                     </button>
                     <button class="close-btn" id="creatorClose">&times;</button>
@@ -114,37 +117,37 @@ function createModal() {
                     <div class="creator-avatar-area">
                         <div class="creator-avatar-preview" id="creatorAvatarPreview">
                             <i class="fa-solid fa-image"></i>
-                            <span>Click to add avatar</span>
+                            <span data-cl-i18n-text="ui.click-to-add-avatar-5c33a134">Click to add avatar</span>
                         </div>
                         <input type="file" id="creatorAvatarInput" accept="image/*" style="display: none;">
-                        <button type="button" class="action-btn secondary small creator-avatar-clear hidden" id="creatorAvatarClear">
+                        <button data-cl-i18n-text="ui.remove" type="button" class="action-btn secondary small creator-avatar-clear hidden" id="creatorAvatarClear">
                             <i class="fa-solid fa-times"></i> Remove
                         </button>
                     </div>
 
                     <div class="creator-sidebar-section">
-                        <div class="sidebar-label"><i class="fa-solid fa-tags"></i> Tags
-                            <button type="button" class="creator-tag-ai-btn" id="creatorTagAiBtn" title="AI-suggest tags based on character">
+                        <div data-cl-i18n-text="ui.tags" class="sidebar-label"><i class="fa-solid fa-tags"></i> Tags
+                            <button data-cl-i18n-title="ui.ai-suggest-tags-based-on-character-75c8c832" type="button" class="creator-tag-ai-btn" id="creatorTagAiBtn" title="AI-suggest tags based on character">
                                 <i class="fa-solid fa-wand-magic-sparkles"></i>
                             </button>
                         </div>
                         <div class="tags-container" id="creatorTagsContainer"></div>
                         <div id="creatorTagSuggestions" class="creator-tag-suggestions hidden"></div>
                         <div class="creator-tag-input-row">
-                            <input type="search" id="creatorTagInput" class="glass-input tag-input" placeholder="Add tag..." autocomplete="one-time-code">
+                            <input data-cl-i18n-placeholder="ui.add-tag" type="search" id="creatorTagInput" class="glass-input tag-input" placeholder="Add tag..." autocomplete="one-time-code">
                             <div id="creatorTagAutocomplete" class="tag-autocomplete hidden"></div>
                         </div>
                     </div>
 
                     <div class="creator-sidebar-section creator-ai-section">
-                        <div class="sidebar-label"><i class="fa-solid fa-wand-magic-sparkles"></i> AI Assist</div>
+                        <div data-cl-i18n-text="ui.ai-assist-c8e12a5e" class="sidebar-label"><i class="fa-solid fa-wand-magic-sparkles"></i> AI Assist</div>
                         <div class="creator-profile-area" id="creatorStConnection">
                             <select id="creatorStProfile" class="hidden">
-                                <option value="" disabled selected>Loading...</option>
+                                <option data-cl-i18n-text="ui.loading" value="" disabled selected>Loading...</option>
                             </select>
                             <div class="creator-connection-status">
                                 <span class="creator-connection-dot neutral" id="creatorConnectionDot"></span>
-                                <span class="creator-connection-label" id="creatorConnectionLabel">Loading...</span>
+                                <span data-cl-i18n-text="ui.loading" class="creator-connection-label" id="creatorConnectionLabel">Loading...</span>
                             </div>
                         </div>
                     </div>
@@ -159,90 +162,90 @@ function createModal() {
                             <div class="creator-mobile-profile">
                                 <span class="creator-connection-dot neutral" id="creatorMobileProfileDot"></span>
                                 <select id="creatorMobileProfileSelect" class="creator-mobile-profile-select">
-                                    <option value="" disabled selected>Loading...</option>
+                                    <option data-cl-i18n-text="ui.loading" value="" disabled selected>Loading...</option>
                                 </select>
                             </div>
                         </div>
                         <div class="edit-section">
-                            <h4 class="section-header"><i class="fa-solid fa-user"></i> Basic Information</h4>
+                            <h4 data-cl-i18n-text="ui.basic-information" class="section-header"><i class="fa-solid fa-user"></i> Basic Information</h4>
                             <div class="form-group">
-                                <label>Character Name <span class="creator-required">*</span></label>
-                                <input type="search" id="creatorName" class="glass-input" placeholder="Give your character a name" autocomplete="one-time-code">
+                                <label data-cl-i18n-text="ui.character-name">Character Name <span class="creator-required">*</span></label>
+                                <input data-cl-i18n-placeholder="ui.give-your-character-a-name-b257fa68" type="search" id="creatorName" class="glass-input" placeholder="Give your character a name" autocomplete="one-time-code">
                             </div>
                             <div class="form-row">
                                 <div class="form-group half">
-                                    <label>Creator / Author</label>
-                                    <input type="search" id="creatorAuthor" class="glass-input" placeholder="Your name" autocomplete="one-time-code">
+                                    <label data-cl-i18n-text="ui.creator-author">Creator / Author</label>
+                                    <input data-cl-i18n-placeholder="ui.your-name-b8dcc566" type="search" id="creatorAuthor" class="glass-input" placeholder="Your name" autocomplete="one-time-code">
                                 </div>
                                 <div class="form-group half">
-                                    <label>Version</label>
+                                    <label data-cl-i18n-text="ui.version-e9659d14">Version</label>
                                     <input type="search" id="creatorVersion" class="glass-input" placeholder="1.0" autocomplete="one-time-code">
                                 </div>
                             </div>
                             <div class="form-group creator-field-group">
                                 <div class="creator-field-header">
-                                    <label>Tagline</label>
-                                    <button type="button" class="creator-ai-btn" data-field="tagline" title="Generate with AI">
+                                    <label data-cl-i18n-text="ui.tagline">Tagline</label>
+                                    <button data-cl-i18n-title="ui.generate-with-ai-5b2b623f" type="button" class="creator-ai-btn" data-field="tagline" title="Generate with AI">
                                         <i class="fa-solid fa-wand-magic-sparkles"></i>
                                     </button>
                                 </div>
-                                <input type="search" id="creatorTagline" class="glass-input" placeholder="Short hook shown under the name" autocomplete="one-time-code">
+                                <input data-cl-i18n-placeholder="ui.short-hook-shown-under-the-name" type="search" id="creatorTagline" class="glass-input" placeholder="Short hook shown under the name" autocomplete="one-time-code">
                             </div>
                         </div>
 
                         <div class="edit-section">
-                            <h4 class="section-header"><i class="fa-solid fa-scroll"></i> Character Definition</h4>
+                            <h4 data-cl-i18n-text="ui.character-definition" class="section-header"><i class="fa-solid fa-scroll"></i> Character Definition</h4>
                             <div class="form-group creator-field-group">
                                 <div class="creator-field-header">
-                                    <label>Description / Persona</label>
-                                    <button type="button" class="creator-ai-btn" data-field="description" title="Generate with AI">
+                                    <label data-cl-i18n-text="ui.description-persona">Description / Persona</label>
+                                    <button data-cl-i18n-title="ui.generate-with-ai-5b2b623f" type="button" class="creator-ai-btn" data-field="description" title="Generate with AI">
                                         <i class="fa-solid fa-wand-magic-sparkles"></i>
                                     </button>
                                 </div>
-                                <textarea id="creatorDescription" class="glass-input" rows="6" placeholder="Who is this character? Their appearance, backstory, personality..."></textarea>
+                                <textarea data-cl-i18n-placeholder="ui.who-is-this-character-their-appearance-462c4cf9" id="creatorDescription" class="glass-input" rows="6" placeholder="Who is this character? Their appearance, backstory, personality..."></textarea>
                             </div>
                             <div class="form-group creator-field-group">
                                 <div class="creator-field-header">
-                                    <label>Personality Summary</label>
-                                    <button type="button" class="creator-ai-btn" data-field="personality" title="Generate with AI">
+                                    <label data-cl-i18n-text="ui.personality-summary">Personality Summary</label>
+                                    <button data-cl-i18n-title="ui.generate-with-ai-5b2b623f" type="button" class="creator-ai-btn" data-field="personality" title="Generate with AI">
                                         <i class="fa-solid fa-wand-magic-sparkles"></i>
                                     </button>
                                 </div>
-                                <textarea id="creatorPersonality" class="glass-input" rows="3" placeholder="Key traits, mannerisms, quirks..."></textarea>
+                                <textarea data-cl-i18n-placeholder="ui.key-traits-mannerisms-quirks-f773b8ca" id="creatorPersonality" class="glass-input" rows="3" placeholder="Key traits, mannerisms, quirks..."></textarea>
                             </div>
                             <div class="form-group creator-field-group">
                                 <div class="creator-field-header">
-                                    <label>Scenario / Setting</label>
-                                    <button type="button" class="creator-ai-btn" data-field="scenario" title="Generate with AI">
+                                    <label data-cl-i18n-text="ui.scenario-setting">Scenario / Setting</label>
+                                    <button data-cl-i18n-title="ui.generate-with-ai-5b2b623f" type="button" class="creator-ai-btn" data-field="scenario" title="Generate with AI">
                                         <i class="fa-solid fa-wand-magic-sparkles"></i>
                                     </button>
                                 </div>
-                                <textarea id="creatorScenario" class="glass-input" rows="3" placeholder="Where and when does the story take place?"></textarea>
+                                <textarea data-cl-i18n-placeholder="ui.where-and-when-does-the-story-82d33540" id="creatorScenario" class="glass-input" rows="3" placeholder="Where and when does the story take place?"></textarea>
                             </div>
                         </div>
 
                         <div class="edit-section">
-                            <h4 class="section-header"><i class="fa-solid fa-comments"></i> Messages</h4>
+                            <h4 data-cl-i18n-text="ui.messages" class="section-header"><i class="fa-solid fa-comments"></i> Messages</h4>
                             <div class="form-group creator-field-group">
                                 <div class="creator-field-header">
-                                    <label>First Message</label>
-                                    <button type="button" class="creator-ai-btn" data-field="first_mes" title="Generate with AI">
+                                    <label data-cl-i18n-text="ui.first-message">First Message</label>
+                                    <button data-cl-i18n-title="ui.generate-with-ai-5b2b623f" type="button" class="creator-ai-btn" data-field="first_mes" title="Generate with AI">
                                         <i class="fa-solid fa-wand-magic-sparkles"></i>
                                     </button>
                                 </div>
-                                <textarea id="creatorFirstMes" class="glass-input" rows="6" placeholder="The character's opening message..."></textarea>
+                                <textarea data-cl-i18n-placeholder="ui.the-character-s-opening-message-0f8d1a04" id="creatorFirstMes" class="glass-input" rows="6" placeholder="The character's opening message..."></textarea>
                             </div>
                             <div class="form-group">
-                                <label>Alternate Greetings</label>
+                                <label data-cl-i18n-text="ui.alternate-greetings">Alternate Greetings</label>
                                 <div id="creatorAltGreetings" class="creator-alt-greetings"></div>
-                                <button type="button" class="action-btn secondary small" id="creatorAddAltGreeting" style="margin-top: 8px;">
+                                <button data-cl-i18n-text="ui.add-greeting" type="button" class="action-btn secondary small" id="creatorAddAltGreeting" style="margin-top: 8px;">
                                     <i class="fa-solid fa-plus"></i> Add Greeting
                                 </button>
                             </div>
                             <div class="form-group creator-field-group">
                                 <div class="creator-field-header">
-                                    <label>Example Dialogue</label>
-                                    <button type="button" class="creator-ai-btn" data-field="mes_example" title="Generate with AI">
+                                    <label data-cl-i18n-text="ui.example-dialogue">Example Dialogue</label>
+                                    <button data-cl-i18n-title="ui.generate-with-ai-5b2b623f" type="button" class="creator-ai-btn" data-field="mes_example" title="Generate with AI">
                                         <i class="fa-solid fa-wand-magic-sparkles"></i>
                                     </button>
                                 </div>
@@ -251,54 +254,54 @@ function createModal() {
                         </div>
 
                         <div class="edit-section">
-                            <h4 class="section-header"><i class="fa-solid fa-wand-magic-sparkles"></i> Advanced</h4>
+                            <h4 data-cl-i18n-text="ui.advanced-fe1272fe" class="section-header"><i class="fa-solid fa-wand-magic-sparkles"></i> Advanced</h4>
                             <div class="form-group creator-field-group">
                                 <div class="creator-field-header">
-                                    <label>System Prompt <span class="label-hint">(Override)</span></label>
-                                    <button type="button" class="creator-ai-btn" data-field="system_prompt" title="Generate with AI">
+                                    <label data-cl-i18n-text="ui.system-prompt">System Prompt <span data-cl-i18n-text="ui.override-cafcb19d" class="label-hint">(Override)</span></label>
+                                    <button data-cl-i18n-title="ui.generate-with-ai-5b2b623f" type="button" class="creator-ai-btn" data-field="system_prompt" title="Generate with AI">
                                         <i class="fa-solid fa-wand-magic-sparkles"></i>
                                     </button>
                                 </div>
-                                <textarea id="creatorSystemPrompt" class="glass-input" rows="3" placeholder="Optional system prompt override..."></textarea>
+                                <textarea data-cl-i18n-placeholder="ui.optional-system-prompt-override-ea166de7" id="creatorSystemPrompt" class="glass-input" rows="3" placeholder="Optional system prompt override..."></textarea>
                             </div>
                             <div class="form-group">
-                                <label>Post-History Instructions <span class="label-hint">(Jailbreak)</span></label>
-                                <textarea id="creatorPostHistory" class="glass-input" rows="3" placeholder="Instructions placed after chat history..."></textarea>
+                                <label data-cl-i18n-text="ui.post-history-instructions">Post-History Instructions <span class="label-hint">(Jailbreak)</span></label>
+                                <textarea data-cl-i18n-placeholder="ui.instructions-placed-after-chat-history" id="creatorPostHistory" class="glass-input" rows="3" placeholder="Instructions placed after chat history..."></textarea>
                             </div>
                             <div class="form-group creator-field-group">
                                 <div class="creator-field-header">
-                                    <label>Creator's Notes <span class="label-hint">(Not sent to AI)</span></label>
+                                    <label data-cl-i18n-text="ui.creator-s-notes">Creator's Notes <span data-cl-i18n-text="ui.not-sent-to-ai-1b7cb704" class="label-hint">(Not sent to AI)</span></label>
                                     <div class="creator-field-actions">
-                                        <button type="button" class="creator-ai-btn" id="creatorNotesPreviewBtn" title="Preview rendered notes">
+                                        <button data-cl-i18n-title="ui.preview-rendered-notes-07e718ae" type="button" class="creator-ai-btn" id="creatorNotesPreviewBtn" title="Preview rendered notes">
                                             <i class="fa-solid fa-eye"></i>
                                         </button>
-                                        <button type="button" class="creator-ai-btn" data-field="creator_notes" title="Generate with AI">
+                                        <button data-cl-i18n-title="ui.generate-with-ai-5b2b623f" type="button" class="creator-ai-btn" data-field="creator_notes" title="Generate with AI">
                                             <i class="fa-solid fa-wand-magic-sparkles"></i>
                                         </button>
                                     </div>
                                 </div>
-                                <textarea id="creatorNotes" class="glass-input" rows="3" placeholder="Tips and info for users who download this card..."></textarea>
+                                <textarea data-cl-i18n-placeholder="ui.tips-and-info-for-users-who-97abfbe5" id="creatorNotes" class="glass-input" rows="3" placeholder="Tips and info for users who download this card..."></textarea>
                             </div>
                         </div>
                     </div>
 
                     <div class="creator-footer">
                         <div class="creator-footer-left">
-                            <button type="button" class="action-btn secondary" id="creatorImportBtn">
+                            <button data-cl-i18n-text="ui.import-from-library" type="button" class="action-btn secondary" id="creatorImportBtn">
                                 <i class="fa-solid fa-file-import"></i> Import from Library
                             </button>
                         </div>
                         <div class="creator-footer-right">
-                            <button type="button" class="action-btn secondary" id="creatorCancelBtn">Cancel</button>
+                            <button data-cl-i18n-text="ui.cancel" type="button" class="action-btn secondary" id="creatorCancelBtn">Cancel</button>
                             <div class="creator-split-btn">
-                                <button type="button" class="action-btn primary" id="creatorCreateBtn">
+                                <button data-cl-i18n-text="ui.create-character" type="button" class="action-btn primary" id="creatorCreateBtn">
                                     <i class="fa-solid fa-plus"></i> Create Character
                                 </button>
                                 <button type="button" class="action-btn primary creator-split-caret" id="creatorCreateCaret">
                                     <i class="fa-solid fa-caret-down"></i>
                                 </button>
                                 <div class="creator-split-menu hidden" id="creatorSplitMenu">
-                                    <button type="button" class="dropdown-item" id="creatorSaveAsBtn">
+                                    <button data-cl-i18n-text="ui.save-as-existing-character-f8c99a31" type="button" class="dropdown-item" id="creatorSaveAsBtn">
                                         <i class="fa-solid fa-floppy-disk"></i> Save as existing character...
                                     </button>
                                 </div>
@@ -360,10 +363,10 @@ function isDirty() {
 
 function showUnsavedConfirm() {
     return CoreAPI.showConfirm({
-        title: 'Discard unsaved character?',
-        message: 'Your character draft has unsaved changes. Discard them and close?',
-        confirmLabel: 'Discard',
-        cancelLabel: 'Keep Editing',
+        title: clLocaleText("ui.discard-unsaved-character-b7c51d4e"),
+        message: clLocaleText("ui.your-character-draft-has-unsaved-changes-4a33f11c"),
+        confirmLabel: clLocaleText("ui.discard-821f1d6a"),
+        cancelLabel: clLocaleText("ui.keep-editing-1095ba9b"),
         danger: true,
     });
 }
@@ -431,7 +434,7 @@ function clearAllFieldStates() {
         btn.classList.remove('active');
         const icon = btn.querySelector('i');
         if (icon) icon.className = 'fa-solid fa-up-right-and-down-left-from-center';
-        btn.title = 'Expand all fields to fit content';
+        btn.title = clLocaleText("ui.expand-all-fields-to-fit-content");
         document.querySelectorAll('.creator-fields textarea.glass-input, .creator-alt-textarea').forEach(ta => {
             ta.style.height = '';
         });
@@ -450,7 +453,7 @@ function toggleFieldExpand() {
         detachFieldsAutoGrow();
         btn.classList.remove('active');
         icon.className = 'fa-solid fa-up-right-and-down-left-from-center';
-        btn.title = 'Expand all fields to fit content';
+        btn.title = clLocaleText("ui.expand-all-fields-to-fit-content");
     } else {
         // Initial pass only expands fields that already overflow, so empty textareas keep their min-height.
         textareas.forEach(ta => {
@@ -468,7 +471,7 @@ function toggleFieldExpand() {
         }
         btn.classList.add('active');
         icon.className = 'fa-solid fa-down-left-and-up-right-to-center';
-        btn.title = 'Contract fields to default size';
+        btn.title = clLocaleText("ui.contract-fields-to-default-size-bacd9d3c");
     }
 }
 
@@ -573,12 +576,12 @@ async function handleAvatarSelect(e) {
     if (!file) return;
 
     if (!file.type.startsWith('image/')) {
-        CoreAPI.showToast('Please select an image file', 'warning');
+        CoreAPI.showToast(clLocaleText("ui.please-select-an-image-file-25c0cd1a"), 'warning');
         return;
     }
 
     if (file.size > 20 * 1024 * 1024) {
-        CoreAPI.showToast('Image is too large (max 20MB)', 'warning');
+        CoreAPI.showToast(clLocaleText("ui.image-is-too-large-max-20mb-f812b40c"), 'warning');
         return;
     }
 
@@ -588,7 +591,7 @@ async function handleAvatarSelect(e) {
         avatarSourceAvatar = null;
 
         if (!avatarBuffer) {
-            CoreAPI.showToast('Could not process image', 'error');
+            CoreAPI.showToast(clLocaleText("ui.could-not-process-image-6bf58530"), 'error');
             return;
         }
 
@@ -609,7 +612,7 @@ async function handleAvatarSelect(e) {
         }
     } catch (err) {
         console.error('[Creator] Avatar processing failed:', err);
-        CoreAPI.showToast('Failed to process avatar image', 'error');
+        CoreAPI.showToast(clLocaleText("ui.failed-to-process-avatar-image-4829072b"), 'error');
     }
 
     e.target.value = '';
@@ -682,7 +685,7 @@ function renderCreatorTags() {
     const container = document.getElementById('creatorTagsContainer');
     if (!container) return;
     container.innerHTML = creatorTagsArray.map(tag =>
-        `<span class="modal-tag editable">${CoreAPI.escapeHtml(tag)}<button type="button" class="tag-remove-btn" data-tag="${CoreAPI.escapeHtml(tag)}" title="Remove tag"><i class="fa-solid fa-times"></i></button></span>`
+        `<span class="modal-tag editable">${CoreAPI.escapeHtml(tag)}<button data-cl-i18n-title="ui.remove-tag-fe0bfe14" type="button" class="tag-remove-btn" data-tag="${CoreAPI.escapeHtml(tag)}" title="Remove tag"><i class="fa-solid fa-times"></i></button></span>`
     ).join('');
     container.querySelectorAll('.tag-remove-btn').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -719,7 +722,7 @@ async function generateTagSuggestions() {
 
     const ctx = gatherContext();
     if (!ctx.name) {
-        CoreAPI.showToast('Enter a character name first', 'warning', 3000);
+        CoreAPI.showToast(clText("ui.enter-a-character-name-first"), 'warning', 3000);
         return;
     }
 
@@ -729,7 +732,7 @@ async function generateTagSuggestions() {
 
     tagAiGenerating = true;
     btn?.classList.add('generating');
-    container.innerHTML = '<span class="creator-tag-suggestions-loading"><i class="fa-solid fa-spinner fa-spin"></i> Generating...</span>';
+    container.innerHTML = "<span data-cl-i18n-text=\"ui.generating-fc00e5d8\" class=\"creator-tag-suggestions-loading\"><i class=\"fa-solid fa-spinner fa-spin\"></i> Generating...</span>";
     container.classList.remove('hidden');
 
     let userContent = `Character name: ${ctx.name}\n`;
@@ -763,14 +766,14 @@ async function generateTagSuggestions() {
             .filter(t => !creatorTagsArray.includes(t));
 
         if (!tags.length) {
-            container.innerHTML = '<span class="creator-tag-suggestions-empty">No new tags to suggest.</span>';
+            container.innerHTML = "<span data-cl-i18n-text=\"ui.no-new-tags-to-suggest-a636f4c0\" class=\"creator-tag-suggestions-empty\">No new tags to suggest.</span>";
             return;
         }
 
         renderTagSuggestions(tags);
     } catch (err) {
         console.error('[Creator] Tag AI failed:', err);
-        container.innerHTML = '<span class="creator-tag-suggestions-empty">Failed to generate tags. Try again.</span>';
+        container.innerHTML = "<span data-cl-i18n-text=\"ui.failed-to-generate-tags-try-again-c4fa8139\" class=\"creator-tag-suggestions-empty\">Failed to generate tags. Try again.</span>";
     } finally {
         tagAiGenerating = false;
         btn?.classList.remove('generating');
@@ -787,9 +790,9 @@ function renderTagSuggestions(tags) {
 
     container.innerHTML = `
         <div class="creator-tag-suggestions-header">
-            <span>Suggestions</span>
-            <button type="button" class="creator-tag-suggestions-add-all" title="Add all">Add All</button>
-            <button type="button" class="creator-tag-suggestions-dismiss" title="Dismiss"><i class="fa-solid fa-times"></i></button>
+            <span data-cl-i18n-text="ui.suggestions-67a40545">Suggestions</span>
+            <button data-cl-i18n-title="ui.add-all-39d0712f" data-cl-i18n-text="ui.add-all-4f41c557" type="button" class="creator-tag-suggestions-add-all" title="Add all">Add All</button>
+            <button data-cl-i18n-title="ui.dismiss" type="button" class="creator-tag-suggestions-dismiss" title="Dismiss"><i class="fa-solid fa-times"></i></button>
         </div>
         <div class="creator-tag-suggestions-pills">${pillsHtml}</div>`;
     container.classList.remove('hidden');
@@ -868,8 +871,8 @@ function addAltGreeting(value = '') {
     const item = document.createElement('div');
     item.className = 'creator-alt-greeting-item';
     item.innerHTML = `
-        <textarea class="glass-input creator-alt-textarea" rows="3" placeholder="Alternate greeting #${idx}...">${value}</textarea>
-        <button type="button" class="creator-alt-remove" title="Remove"><i class="fa-solid fa-times"></i></button>
+        <textarea class="glass-input creator-alt-textarea" rows="3" placeholder="${clLocaleMarkup("ui.alternate-greeting-07e6e149", [(idx)])}">${value}</textarea>
+        <button data-cl-i18n-title="ui.remove" type="button" class="creator-alt-remove" title="Remove"><i class="fa-solid fa-times"></i></button>
     `;
     container.appendChild(item);
 }
@@ -894,7 +897,7 @@ async function loadProfiles() {
     if (!dot || !label || !selectEl) return;
 
     dot.className = 'creator-connection-dot neutral';
-    label.textContent = 'Loading profiles...';
+    label.textContent = clLocaleText("ui.loading-profiles-f91d1c3a");
     const selectContainer = selectEl._customSelect?.container;
     if (selectContainer) selectContainer.classList.add('hidden');
     else selectEl.classList.add('hidden');
@@ -912,7 +915,7 @@ async function loadProfiles() {
             dot.className = activeSource ? 'creator-connection-dot connected' : 'creator-connection-dot neutral';
             label.textContent = activeSource
                 ? `${activeSource}${activeModel ? ' / ' + activeModel : ''}`
-                : 'No Connection Profiles found';
+                : clLocaleText("ui.no-connection-profiles-found-a109450e");
             loadedProfiles = [];
             return;
         }
@@ -921,14 +924,14 @@ async function loadProfiles() {
             dot.className = activeSource ? 'creator-connection-dot connected' : 'creator-connection-dot neutral';
             label.textContent = activeSource
                 ? `${activeSource}${activeModel ? ' / ' + activeModel : ''}`
-                : 'No Chat Completion profiles found';
+                : clText("ui.no-chat-completion-profiles-found");
             loadedProfiles = [];
             return;
         }
 
         loadedProfiles = ccProfiles;
         selectEl.innerHTML = ccProfiles.map(p =>
-            `<option value="${CoreAPI.escapeHtml(p.id)}">${CoreAPI.escapeHtml(p.name || p.api || 'Unnamed')}</option>`
+            `<option value="${CoreAPI.escapeHtml(p.id)}">${CoreAPI.escapeHtml(p.name || p.api || clLocaleText("collection.unnamed"))}</option>`
         ).join('');
 
         const mobileSelect = document.getElementById('creatorMobileProfileSelect');
@@ -953,7 +956,7 @@ async function loadProfiles() {
     } catch (err) {
         console.error('[Creator] Failed to load profiles:', err);
         dot.className = 'creator-connection-dot neutral';
-        label.textContent = 'Could not reach SillyTavern server';
+        label.textContent = clText("ui.could-not-reach-sillytavern-server");
         loadedProfiles = [];
     }
 }
@@ -977,7 +980,7 @@ function updateProfileStatus() {
 
     if (!source) {
         dot.className = 'creator-connection-dot neutral';
-        label.textContent = 'No active Chat Completion source';
+        label.textContent = clLocaleText("ui.no-active-chat-completion-source-6cec61e2");
         if (btnDot) btnDot.className = 'creator-connection-dot neutral';
         return;
     }
@@ -1193,7 +1196,7 @@ async function saveSavedPrompts(data) {
         ok = true;
     } catch (e) {
         console.error('[Creator] Failed to save prompt presets:', e.message);
-        CoreAPI.showToast('Failed to save prompt preset', 'error');
+        CoreAPI.showToast(clLocaleText("ui.failed-to-save-prompt-preset-63a122bb"), 'error');
     } finally {
         _savedPromptsSaving = false;
         if (_savedPromptsSaveQueued) {
@@ -1218,12 +1221,12 @@ function populateStudioSettings() {
     ctxContainer.innerHTML = '';
     for (const key of Object.keys(FIELD_PROMPTS)) {
         if (key === fieldKey) continue;
-        const label = FIELD_PROMPTS[key].label;
+        const label = creatorFieldLabel(FIELD_PROMPTS[key].label);
         const checked = ctxOverrides[key] !== false;
         ctxContainer.insertAdjacentHTML('beforeend', `
             <label class="studio-settings-check">
                 <input type="checkbox" data-ctx-field="${key}" ${checked ? 'checked' : ''}>
-                <span>${label}</span>
+                <span>${CoreAPI.escapeHtml(label)}</span>
             </label>`);
     }
 
@@ -1279,11 +1282,11 @@ async function loadPromptPresetList() {
     if (!select) return;
     const data = await loadSavedPrompts();
     const presets = data[studioFieldKey] || [];
-    select.innerHTML = '<option value="" disabled selected>Load saved prompt...</option>';
+    select.innerHTML = "<option data-cl-i18n-text=\"ui.load-saved-prompt-3cd6df31\" value=\"\" disabled selected>Load saved prompt...</option>";
     presets.forEach((p, i) => {
         const opt = document.createElement('option');
         opt.value = i;
-        opt.textContent = p.name || `Preset ${i + 1}`;
+        opt.textContent = p.name || clLocaleText("ui.preset-51e1d115", { p0: (i + 1) });
         select.appendChild(opt);
     });
     select.value = '';
@@ -1293,7 +1296,7 @@ async function loadPromptPresetList() {
 async function saveCurrentPrompt() {
     const promptText = document.getElementById('studioSettingsPrompt')?.value?.trim();
     if (!promptText) {
-        CoreAPI.showToast('Write a custom prompt first', 'warning', 2000);
+        CoreAPI.showToast(clLocaleText("ui.write-a-custom-prompt-first-d5737ed6"), 'warning', 2000);
         return;
     }
     const data = await loadSavedPrompts();
@@ -1320,7 +1323,7 @@ async function saveCurrentPrompt() {
         select._customSelect?.refresh();
     }
 
-    CoreAPI.showToast('Prompt saved', 'success', 2000);
+    CoreAPI.showToast(clLocaleText("ui.prompt-saved-ba908c30"), 'success', 2000);
 }
 
 async function loadSelectedPreset() {
@@ -1345,7 +1348,7 @@ async function deleteSelectedPreset() {
     const select = document.getElementById('studioPromptPresets');
     const idx = parseInt(select?.value, 10);
     if (isNaN(idx)) {
-        CoreAPI.showToast('Select a preset to delete', 'warning', 2000);
+        CoreAPI.showToast(clLocaleText("ui.select-a-preset-to-delete-0b3817b2"), 'warning', 2000);
         return;
     }
     const data = await loadSavedPrompts();
@@ -1356,7 +1359,7 @@ async function deleteSelectedPreset() {
     presets.splice(idx, 1);
     data[studioFieldKey] = presets;
     if (!(await saveSavedPrompts(data))) return;
-    CoreAPI.showToast(`"${name}" deleted`, 'info', 2000);
+    CoreAPI.showToast(clLocaleText("ui.deleted-ab341a0e", { p0: (name) }), 'info', 2000);
     await loadPromptPresetList();
 }
 
@@ -1375,14 +1378,14 @@ function createImportPicker() {
     <div id="creatorImportPicker" class="creator-import-overlay hidden">
         <div class="creator-import-panel">
             <div class="creator-import-header">
-                <h3><i class="fa-solid fa-file-import"></i> Import from Library</h3>
+                <h3 data-cl-i18n-text="ui.import-from-library"><i class="fa-solid fa-file-import"></i> Import from Library</h3>
                 <button type="button" class="ai-studio-close-btn" id="importPickerClose">
                     <i class="fa-solid fa-times"></i>
                 </button>
             </div>
             <div class="creator-import-search">
                 <i class="fa-solid fa-search"></i>
-                <input type="search" id="importPickerSearch" class="glass-input" placeholder="Search characters..." autocomplete="one-time-code">
+                <input data-cl-i18n-placeholder="ui.search-characters" type="search" id="importPickerSearch" class="glass-input" placeholder="Search characters..." autocomplete="one-time-code">
             </div>
             <div class="creator-import-list" id="importPickerList"></div>
         </div>
@@ -1422,7 +1425,7 @@ function openImportPicker() {
     const picker = document.getElementById('creatorImportPicker');
     picker.classList.remove('hidden');
     picker.dataset.mode = 'import';
-    picker.querySelector('h3').innerHTML = '<i class="fa-solid fa-file-import"></i> Import from Library';
+    picker.querySelector('h3').innerHTML = ("<i class=\"fa-solid fa-file-import\"></i>" + " " + clLocaleMarkup("ui.import-from-library", []) + "");
     requestAnimationFrame(() => document.getElementById('importPickerSearch')?.focus());
 }
 
@@ -1477,7 +1480,7 @@ function renderImportList(query, isSaveAs = false) {
     }).join('');
 
     if (!display.length) {
-        list.innerHTML = '<div class="creator-import-empty">No characters found</div>';
+        list.innerHTML = "<div data-cl-i18n-text=\"ui.no-characters-found-2\" class=\"creator-import-empty\">No characters found</div>";
     }
 }
 
@@ -1487,7 +1490,7 @@ async function importCharacterFromLibrary(avatar) {
     const chars = CoreAPI.getAllCharacters() || [];
     const char = chars.find(c => c.avatar === avatar);
     if (!char) {
-        CoreAPI.showToast('Character not found', 'error');
+        CoreAPI.showToast(clText("ui.character-not-found"), 'error');
         return;
     }
 
@@ -1542,7 +1545,7 @@ async function importCharacterFromLibrary(avatar) {
         }
     } catch { /* avatar load failed, non-critical */ }
 
-    CoreAPI.showToast(`Imported "${char.name}" fields`, 'success', 2000);
+    CoreAPI.showToast(clLocaleText("ui.imported-fields-503d447a", { p0: (char.name) }), 'success', 2000);
 }
 
 
@@ -1560,28 +1563,28 @@ function createNotesPreviewModal() {
     <div id="creatorNotesPreview" class="modal-overlay hidden">
         <div class="modal-glass creator-notes-fullscreen-modal" id="creatorNotesPreviewInner" data-size="normal">
             <div class="modal-header">
-                <h2><i class="fa-solid fa-eye"></i> Creator's Notes Preview</h2>
+                <h2 data-cl-i18n-text="ui.creator-s-notes-preview-a68234af"><i class="fa-solid fa-eye"></i> Creator's Notes Preview</h2>
                 <div class="creator-notes-display-controls">
                     <div class="display-control-btns zoom-controls" id="previewZoomBtns">
-                        <button type="button" class="display-control-btn" data-zoom="out" title="Zoom Out">
+                        <button data-cl-i18n-title="ui.zoom-out-40ec55e3" type="button" class="display-control-btn" data-zoom="out" title="Zoom Out">
                             <i class="fa-solid fa-minus"></i>
                         </button>
                         <span class="zoom-level" id="previewZoomLevel">100%</span>
-                        <button type="button" class="display-control-btn" data-zoom="in" title="Zoom In">
+                        <button data-cl-i18n-title="ui.zoom-in-28d88822" type="button" class="display-control-btn" data-zoom="in" title="Zoom In">
                             <i class="fa-solid fa-plus"></i>
                         </button>
-                        <button type="button" class="display-control-btn" data-zoom="reset" title="Reset Zoom">
+                        <button data-cl-i18n-title="ui.reset-zoom-b6b5f5ac" type="button" class="display-control-btn" data-zoom="reset" title="Reset Zoom">
                             <i class="fa-solid fa-rotate-left"></i>
                         </button>
                     </div>
                     <div class="display-control-btns" id="previewSizeBtns">
-                        <button type="button" class="display-control-btn" data-size="compact" title="Compact">
+                        <button data-cl-i18n-title="ui.compact" type="button" class="display-control-btn" data-size="compact" title="Compact">
                             <i class="fa-solid fa-compress"></i>
                         </button>
-                        <button type="button" class="display-control-btn active" data-size="normal" title="Normal">
+                        <button data-cl-i18n-title="ui.normal-4c9f45d6" type="button" class="display-control-btn active" data-size="normal" title="Normal">
                             <i class="fa-regular fa-window-maximize"></i>
                         </button>
-                        <button type="button" class="display-control-btn" data-size="wide" title="Wide">
+                        <button data-cl-i18n-title="ui.wide-b761fec0" type="button" class="display-control-btn" data-size="wide" title="Wide">
                             <i class="fa-solid fa-expand"></i>
                         </button>
                     </div>
@@ -1648,7 +1651,7 @@ function updatePreviewZoom(zoom) {
 function openNotesPreview() {
     const content = document.getElementById('creatorNotes')?.value?.trim();
     if (!content) {
-        CoreAPI.showToast('No notes to preview', 'warning', 2000);
+        CoreAPI.showToast(clLocaleText("ui.no-notes-to-preview-125a03a6"), 'warning', 2000);
         return;
     }
     createNotesPreviewModal();
@@ -1704,24 +1707,24 @@ function createStudioModal() {
                 <div class="ai-studio-header-left">
                     <div class="ai-studio-icon"><i class="fa-solid fa-wand-magic-sparkles"></i></div>
                     <div class="ai-studio-title">
-                        <h3>AI Studio</h3>
-                        <span class="ai-studio-field-label" id="studioFieldLabel">Description</span>
+                        <h3 data-cl-i18n-text="ui.ai-studio">AI Studio</h3>
+                        <span data-cl-i18n-text="smart.field.description" class="ai-studio-field-label" id="studioFieldLabel">Description</span>
                     </div>
                 </div>
                 <div class="ai-studio-header-actions">
-                    <button type="button" class="ai-studio-nav-btn" id="studioBrainstormToggle" title="Brainstorm mode: develop your character through conversation">
+                    <button data-cl-i18n-title="ui.brainstorm-mode-develop-your-character-through-b0e47b2d" type="button" class="ai-studio-nav-btn" id="studioBrainstormToggle" title="Brainstorm mode: develop your character through conversation">
                         <i class="fa-solid fa-lightbulb"></i>
                     </button>
                     <div class="ai-studio-history-nav">
-                        <button type="button" class="ai-studio-nav-btn" id="studioUndo" title="Undo" disabled>
+                        <button data-cl-i18n-title="ui.undo-70374434" type="button" class="ai-studio-nav-btn" id="studioUndo" title="Undo" disabled>
                             <i class="fa-solid fa-rotate-left"></i>
                         </button>
                         <span class="ai-studio-history-pos" id="studioHistoryPos"></span>
-                        <button type="button" class="ai-studio-nav-btn" id="studioRedo" title="Redo" disabled>
+                        <button data-cl-i18n-title="ui.redo-616c79e6" type="button" class="ai-studio-nav-btn" id="studioRedo" title="Redo" disabled>
                             <i class="fa-solid fa-rotate-right"></i>
                         </button>
                     </div>
-                    <button type="button" class="ai-studio-nav-btn" id="studioSettingsToggle" title="Field AI Settings">
+                    <button data-cl-i18n-title="ui.field-ai-settings-7f091d9a" type="button" class="ai-studio-nav-btn" id="studioSettingsToggle" title="Field AI Settings">
                         <i class="fa-solid fa-sliders"></i>
                     </button>
                     <button type="button" class="ai-studio-close-btn" id="studioClose">
@@ -1732,25 +1735,25 @@ function createStudioModal() {
 
             <div id="studioSettingsPanel" class="studio-settings-panel hidden">
                 <div class="studio-settings-section">
-                    <label class="studio-settings-label">Custom System Prompt</label>
-                    <textarea id="studioSettingsPrompt" class="glass-input studio-settings-prompt" rows="3"
+                    <label data-cl-i18n-text="ui.custom-system-prompt-2d298a28" class="studio-settings-label">Custom System Prompt</label>
+                    <textarea data-cl-i18n-placeholder="ui.custom-instructions-for-this-field-leave-86297908" id="studioSettingsPrompt" class="glass-input studio-settings-prompt" rows="3"
                         placeholder="Custom instructions for this field (leave empty for default)"></textarea>
                     <div class="studio-settings-presets">
                         <select id="studioPromptPresets" class="studio-settings-preset-select">
-                            <option value="" disabled selected>Load saved prompt...</option>
+                            <option data-cl-i18n-text="ui.load-saved-prompt-3cd6df31" value="" disabled selected>Load saved prompt...</option>
                         </select>
-                        <button type="button" class="ai-studio-nav-btn" id="studioPromptSave" title="Save current prompt">
+                        <button data-cl-i18n-title="ui.save-current-prompt-096d0888" type="button" class="ai-studio-nav-btn" id="studioPromptSave" title="Save current prompt">
                             <i class="fa-solid fa-floppy-disk"></i>
                         </button>
-                        <button type="button" class="ai-studio-nav-btn" id="studioPromptDelete" title="Delete selected preset">
+                        <button data-cl-i18n-title="ui.delete-selected-preset-5d00e901" type="button" class="ai-studio-nav-btn" id="studioPromptDelete" title="Delete selected preset">
                             <i class="fa-solid fa-trash-can"></i>
                         </button>
                     </div>
                 </div>
                 <div class="studio-settings-section">
                     <div class="studio-settings-context-row">
-                        <label class="studio-settings-label">Include as Context</label>
-                        <button type="button" class="ai-studio-nav-btn" id="studioSettingsReset" title="Reset field overrides">
+                        <label data-cl-i18n-text="ui.include-as-context-78f4c25a" class="studio-settings-label">Include as Context</label>
+                        <button data-cl-i18n-title="ui.reset-field-overrides-98796791" data-cl-i18n-text="ui.reset-1273fbb7" type="button" class="ai-studio-nav-btn" id="studioSettingsReset" title="Reset field overrides">
                             <i class="fa-solid fa-rotate-left"></i> Reset
                         </button>
                     </div>
@@ -1762,17 +1765,17 @@ function createStudioModal() {
                 <div class="ai-studio-content-area">
                     <div class="ai-studio-editor-wrap">
                         <div class="ai-studio-highlight-layer" id="studioHighlightLayer" aria-hidden="true"></div>
-                        <textarea id="studioContent" class="ai-studio-textarea" placeholder="AI-generated content will appear here. Type your instructions below to get started..."></textarea>
+                        <textarea data-cl-i18n-placeholder="ui.ai-generated-content-will-appear-here-28489bb1" id="studioContent" class="ai-studio-textarea" placeholder="AI-generated content will appear here. Type your instructions below to get started..."></textarea>
                     </div>
                     <div class="ai-studio-content-meta">
-                        <span id="studioWordCount">0 words</span>
+                        <span data-cl-i18n-text="ui.0-words-9c5ab187" id="studioWordCount">0 words</span>
                     </div>
                 </div>
 
                 <div class="ai-studio-conversation" id="studioConversation">
                     <div class="ai-studio-empty-state" id="studioEmptyState">
                         <i class="fa-solid fa-comments"></i>
-                        <p>Tell the AI what to write. Be specific about tone, style, details you want.</p>
+                        <p data-cl-i18n-text="ui.tell-the-ai-what-to-write-ce5d570e">Tell the AI what to write. Be specific about tone, style, details you want.</p>
                         <div class="ai-studio-suggestions" id="studioSuggestions"></div>
                     </div>
                 </div>
@@ -1780,14 +1783,14 @@ function createStudioModal() {
                 <div class="ai-studio-input-area">
                     <div class="ai-studio-selection-badge hidden" id="studioSelectionBadge">
                         <i class="fa-solid fa-highlighter"></i>
-                        <span>Revising selection</span>
-                        <button type="button" class="ai-studio-selection-clear" id="studioSelectionClear" title="Clear selection">
+                        <span data-cl-i18n-text="ui.revising-selection-9a63e0b9">Revising selection</span>
+                        <button data-cl-i18n-title="ui.clear-selection" type="button" class="ai-studio-selection-clear" id="studioSelectionClear" title="Clear selection">
                             <i class="fa-solid fa-times"></i>
                         </button>
                     </div>
                     <div class="ai-studio-pool" id="studioPool">
                         <div class="ai-studio-pool-head">
-                            <label for="studioPoolPlaylist"><i class="fa-solid fa-layer-group"></i> Inspiration pool</label>
+                            <label data-cl-i18n-text="ui.inspiration-pool-9818a361" for="studioPoolPlaylist"><i class="fa-solid fa-layer-group"></i> Inspiration pool</label>
                             <select id="studioPoolPlaylist" class="ai-studio-pool-select"></select>
                             <span class="ai-studio-pool-status" id="studioPoolStatus"></span>
                         </div>
@@ -1795,26 +1798,26 @@ function createStudioModal() {
                         <div class="ai-studio-pool-foot">
                             <span class="ai-studio-pool-tokens" id="studioPoolTokens"></span>
                             <div class="ai-studio-pool-max">
-                                <label for="studioPoolMaxTokens">Max input</label>
+                                <label data-cl-i18n-text="ui.max-input-62605cba" for="studioPoolMaxTokens">Max input</label>
                                 <input type="number" id="studioPoolMaxTokens" min="200" max="200000" step="100">
-                                <span>tok</span>
+                                <span data-cl-i18n-text="ui.tok-a5a7adc1">tok</span>
                             </div>
                         </div>
                         <button type="button" class="ai-studio-pool-summary" id="studioPoolSummary"></button>
                     </div>
                     <div class="ai-studio-input-meta">
                         <div class="ai-studio-word-target">
-                            <label for="studioWordTarget"><i class="fa-solid fa-ruler-horizontal"></i> Target</label>
-                            <input type="number" id="studioWordTarget" min="0" max="9999" step="50" placeholder="auto">
-                            <span>words</span>
+                            <label data-cl-i18n-text="ui.target-fd214812" for="studioWordTarget"><i class="fa-solid fa-ruler-horizontal"></i> Target</label>
+                            <input data-cl-i18n-placeholder="ui.auto-21cbe209" type="number" id="studioWordTarget" min="0" max="9999" step="50" placeholder="auto">
+                            <span data-cl-i18n-text="ui.words-fa7fa0bd">words</span>
                         </div>
                     </div>
                     <div class="ai-studio-input-row">
-                        <textarea id="studioInput" class="ai-studio-input" placeholder="Describe what you want..." rows="1"></textarea>
-                        <button type="button" class="ai-studio-send-btn" id="studioSend" title="Generate">
+                        <textarea data-cl-i18n-placeholder="ui.describe-what-you-want-d9d3ebf7" id="studioInput" class="ai-studio-input" placeholder="Describe what you want..." rows="1"></textarea>
+                        <button data-cl-i18n-title="ui.generate-6c9d14ae" type="button" class="ai-studio-send-btn" id="studioSend" title="Generate">
                             <i class="fa-solid fa-arrow-up"></i>
                         </button>
-                        <button type="button" class="ai-studio-stop-btn hidden" id="studioStop" title="Stop">
+                        <button data-cl-i18n-title="ui.stop" type="button" class="ai-studio-stop-btn hidden" id="studioStop" title="Stop">
                             <i class="fa-solid fa-stop"></i>
                         </button>
                     </div>
@@ -1822,11 +1825,11 @@ function createStudioModal() {
             </div>
 
             <div class="ai-studio-footer">
-                <button type="button" class="action-btn secondary" id="studioDiscard">Discard</button>
-                <button type="button" class="action-btn primary" id="studioBrainstormFinalize" style="display:none;">
+                <button data-cl-i18n-text="ui.discard-821f1d6a" type="button" class="action-btn secondary" id="studioDiscard">Discard</button>
+                <button data-cl-i18n-text="ui.finalize-into-description-46c4f634" type="button" class="action-btn primary" id="studioBrainstormFinalize" style="display:none;">
                     <i class="fa-solid fa-wand-magic-sparkles"></i> Finalize into Description
                 </button>
-                <button type="button" class="action-btn primary" id="studioApply">
+                <button data-cl-i18n-text="ui.apply-to-card-a03f20d9" type="button" class="action-btn primary" id="studioApply">
                     <i class="fa-solid fa-check"></i> Apply to Card
                 </button>
             </div>
@@ -1968,7 +1971,7 @@ function openStudio(fieldKey) {
 
     const ctx = gatherContext();
     if (!ctx.name) {
-        CoreAPI.showToast('Enter a character name first', 'warning', 3000);
+        CoreAPI.showToast(clText("ui.enter-a-character-name-first"), 'warning', 3000);
         document.getElementById('creatorName')?.focus();
         return;
     }
@@ -1997,10 +2000,10 @@ function openStudio(fieldKey) {
     studioHistory = [existingContent];
     studioHistoryIdx = 0;
 
-    document.getElementById('studioFieldLabel').textContent = fieldConfig.label;
+    document.getElementById('studioFieldLabel').textContent = creatorFieldLabel(fieldConfig.label);
     document.getElementById('studioContent').value = existingContent;
     document.getElementById('studioInput').value = '';
-    document.getElementById('studioInput').placeholder = 'Describe what you want...';
+    document.getElementById('studioInput').placeholder = clLocaleText("ui.describe-what-you-want-d9d3ebf7");
     document.getElementById('studioInput').style.height = '';
     document.getElementById('studioConversation').innerHTML = '';
     document.getElementById('studioHighlightLayer').innerHTML = '';
@@ -2048,7 +2051,7 @@ function renderStudioEmptyState(fieldKey, ctx) {
     conv.innerHTML = `
         <div class="ai-studio-empty-state" id="studioEmptyState">
             <i class="fa-solid fa-comments"></i>
-            <p>Tell the AI what to write. Be specific about tone, style, and details.</p>
+            <p data-cl-i18n-text="ui.tell-the-ai-what-to-write-5b99febb">Tell the AI what to write. Be specific about tone, style, and details.</p>
             ${chipsHtml ? `<div class="ai-studio-suggestions">${chipsHtml}</div>` : ''}
         </div>`;
 }
@@ -2218,10 +2221,10 @@ function studioHasUnsavedWork() {
 
 function showStudioDiscardConfirm() {
     return CoreAPI.showConfirm({
-        title: 'Discard AI Studio progress?',
-        message: 'You have unsaved work in the AI Studio. Discard and close?',
-        confirmLabel: 'Discard',
-        cancelLabel: 'Keep Editing',
+        title: clLocaleText("ui.discard-ai-studio-progress-ba1133c0"),
+        message: clLocaleText("ui.you-have-unsaved-work-in-the-d04049e6"),
+        confirmLabel: clLocaleText("ui.discard-821f1d6a"),
+        cancelLabel: clLocaleText("ui.keep-editing-1095ba9b"),
         danger: true,
     });
 }
@@ -2251,8 +2254,8 @@ function applyStudio() {
         textarea.dispatchEvent(new Event('input'));
     }
 
-    const label = FIELD_PROMPTS[studioFieldKey]?.label || 'Field';
-    CoreAPI.showToast(`${label} applied`, 'success', 2000);
+    const label = creatorFieldLabel(FIELD_PROMPTS[studioFieldKey]?.label) || clLocaleText("ui.field");
+    CoreAPI.showToast(clLocaleText("ui.applied-8f3154fa", { p0: (label) }), 'success', 2000);
     forceCloseStudio();
 }
 
@@ -2305,7 +2308,7 @@ function updateStudioWordCount() {
     const content = document.getElementById('studioContent')?.value || '';
     const words = content.trim() ? content.trim().split(/\s+/).length : 0;
     const el = document.getElementById('studioWordCount');
-    if (el) el.textContent = `${words} word${words !== 1 ? 's' : ''}`;
+    if (el) el.textContent = clLocaleText("ui.words-6fbf5f63", { p0: (words) });
 }
 
 function updateStudioSendState() {
@@ -2412,7 +2415,7 @@ function renderConversationEntry(entry) {
         div.innerHTML = `
             <div class="ai-studio-msg-icon"><i class="fa-solid fa-user"></i></div>
             <div class="ai-studio-msg-body">${CoreAPI.escapeHtml(entry.text)}</div>
-            <button type="button" class="ai-studio-retry-btn hidden" title="Resend this message"><i class="fa-solid fa-rotate-right"></i> Retry</button>`;
+            <button data-cl-i18n-title="ui.resend-this-message-6767fa9c" data-cl-i18n-text="ui.retry" type="button" class="ai-studio-retry-btn hidden" title="Resend this message"><i class="fa-solid fa-rotate-right"></i> Retry</button>`;
         div.querySelector('.ai-studio-retry-btn').addEventListener('click', () => retryStudioMessage(entry));
         if (entry.failed) {
             div.classList.add('failed');
@@ -2430,7 +2433,7 @@ function renderConversationEntry(entry) {
         div.setAttribute('id', 'studioThinkingMsg');
         div.innerHTML = `
             <div class="ai-studio-msg-icon"><div class="ai-studio-thinking-dots"><span></span><span></span><span></span></div></div>
-            <div class="ai-studio-msg-body">Generating...</div>`;
+            <div data-cl-i18n-text="ui.generating-fc00e5d8" class="ai-studio-msg-body">Generating...</div>`;
     }
 
     conv.appendChild(div);
@@ -2468,7 +2471,7 @@ async function renderPoolControls() {
     if (!sel) return;
     try { await CoreAPI.playlistsLoadPlaylists(); } catch {}
     const playlists = CoreAPI.playlistsGetAll() || [];
-    sel.innerHTML = '<option value="">None</option>' + playlists.map(p =>
+    sel.innerHTML = "<option data-cl-i18n-text=\"ui.none\" value=\"\">None</option>" + playlists.map(p =>
         `<option value="${CoreAPI.escapeHtml(p.uid)}">${CoreAPI.escapeHtml(p.name)}</option>`).join('');
     sel.value = studioPoolPlaylistUid || '';
     if (sel._customSelect) sel._customSelect.refresh(); else CoreAPI.initCustomSelect(sel);
@@ -2489,7 +2492,7 @@ function renderPoolFieldPills() {
     if (!wrap) return;
     const enabled = getPoolFields();
     wrap.innerHTML = CCPOOL_FIELDS.map(([key, label, heavy]) =>
-        `<button type="button" class="ai-studio-pool-pill${enabled.has(key) ? ' active' : ''}${heavy ? ' heavy' : ''}" data-pool-field="${key}" title="${heavy ? 'Full-card field (loads the card)' : 'Light field (no extra load)'}">${CoreAPI.escapeHtml(label)}</button>`).join('');
+        `<button type="button" class="ai-studio-pool-pill${enabled.has(key) ? ' active' : ''}${heavy ? ' heavy' : ''}" data-pool-field="${key}" title="${heavy ? clLocaleMarkup("ui.full-card-field-loads-the-704d4821", []) : clLocaleMarkup("ui.light-field-no-extra-load-f137af96", [])}">${CoreAPI.escapeHtml(label)}</button>`).join('');
 }
 
 function togglePoolField(key) {
@@ -2506,7 +2509,7 @@ function refreshPoolReadout() {
     const tokEl = document.getElementById('studioPoolTokens');
     if (!tokEl) return;
     if (!studioPoolPlaylistUid || getPoolFields().size === 0 || !studioPoolText) { tokEl.textContent = ''; return; }
-    tokEl.textContent = `${fmtTokens(approxTokens(studioPoolText))} / ${fmtTokens(getPoolMaxTokens())} max`;
+    tokEl.textContent = clLocaleText("ui.max-26b5d1df", { p0: (fmtTokens(approxTokens(studioPoolText))), p1: (fmtTokens(getPoolMaxTokens())) });
 }
 
 // Collapsed-after-gen: tuck the pool tuning UI behind a one-line chip; the head's playlist switcher stays live so pools can still be swapped mid-conversation.
@@ -2524,7 +2527,7 @@ function updatePoolSummary() {
     const name = sel?.selectedOptions?.[0]?.textContent?.trim() || 'Inspiration pool';
     const n = getPoolFields().size;
     const tok = studioPoolText ? fmtTokens(approxTokens(studioPoolText)) : '';
-    el.innerHTML = `<i class="fa-solid fa-layer-group"></i><span class="ai-studio-pool-summary-name">${CoreAPI.escapeHtml(name)}</span><span class="ai-studio-pool-summary-meta"> · ${n} ${n === 1 ? 'field' : 'fields'}${tok ? ' · ~' + tok : ''}</span><i class="fa-solid fa-chevron-down ai-studio-pool-summary-caret"></i>`;
+    el.innerHTML = `<i class="fa-solid fa-layer-group"></i><span class="ai-studio-pool-summary-name">${CoreAPI.escapeHtml(name)}</span><span class="ai-studio-pool-summary-meta"> · ${clLocaleText('ui.field-count', { count: n })}${tok ? ' · ~' + tok : ''}</span><i class="fa-solid fa-chevron-down ai-studio-pool-summary-caret"></i>`;
 }
 
 // rebuilt on playlist/field/token change, not per turn (cached)
@@ -2671,7 +2674,7 @@ async function studioBrainstormGenerate() {
         if (!content) {
             studioBrainstormMessages.pop();
             markLastUserEntryFailed();
-            addConversationEntry('error', 'AI returned an empty response. Try rephrasing.');
+            addConversationEntry('error', clLocaleText("ui.ai-returned-an-empty-response-try-0a25d646"));
             return;
         }
 
@@ -2681,10 +2684,10 @@ async function studioBrainstormGenerate() {
         studioBrainstormMessages.pop();
         markLastUserEntryFailed();
         if (err.message === 'Generation cancelled.') {
-            addConversationEntry('error', 'Generation stopped.');
+            addConversationEntry('error', clLocaleText("ui.generation-stopped-18cb8fbc"));
         } else {
             console.error('[Creator] Brainstorm generation failed:', err);
-            addConversationEntry('error', err.message || 'Generation failed. Check your connection and try again.');
+            addConversationEntry('error', err.message || clLocaleText("ui.generation-failed-check-your-connection-and-3adefacb"));
         }
     } finally {
         document.getElementById('studioThinkingMsg')?.remove();
@@ -2816,10 +2819,10 @@ async function studioGenerate() {
         studioLlmMessages.pop();
         markLastUserEntryFailed();
         if (err.message === 'Generation cancelled.') {
-            addConversationEntry('error', 'Generation stopped.');
+            addConversationEntry('error', clLocaleText("ui.generation-stopped-18cb8fbc"));
         } else {
             console.error('[Creator] Studio generation failed:', err);
-            addConversationEntry('error', err.message || 'Generation failed. Check your connection and try again.');
+            addConversationEntry('error', err.message || clLocaleText("ui.generation-failed-check-your-connection-and-3adefacb"));
         }
     } finally {
         document.getElementById('studioThinkingMsg')?.remove();
@@ -2856,7 +2859,7 @@ function toggleBrainstormMode() {
         renderBrainstormEmptyState();
         renderPoolControls();
 
-        if (input) input.placeholder = 'Describe your character idea...';
+        if (input) input.placeholder = clLocaleText("ui.describe-your-character-idea-e176174b");
     } else {
         modal?.classList.remove('brainstorm-mode');
         toggle?.classList.remove('active');
@@ -2870,7 +2873,7 @@ function toggleBrainstormMode() {
         const ctx = gatherContext();
         renderStudioEmptyState(studioFieldKey, ctx);
 
-        if (input) input.placeholder = 'Describe what you want...';
+        if (input) input.placeholder = clLocaleText("ui.describe-what-you-want-d9d3ebf7");
     }
 
     input?.focus();
@@ -2895,7 +2898,7 @@ function renderBrainstormEmptyState() {
     conv.innerHTML = `
         <div class="ai-studio-empty-state" id="studioEmptyState">
             <i class="fa-solid fa-lightbulb"></i>
-            <p>Brainstorm mode: have a conversation to explore your character concept. When you're happy with the direction, hit Finalize to distill it into a description.</p>
+            <p data-cl-i18n-text="ui.brainstorm-mode-have-a-conversation-to-d8feeb84">Brainstorm mode: have a conversation to explore your character concept. When you're happy with the direction, hit Finalize to distill it into a description.</p>
             ${chipsHtml ? `<div class="ai-studio-suggestions">${chipsHtml}</div>` : ''}
         </div>`;
 }
@@ -2946,10 +2949,10 @@ async function finalizeBrainstorm() {
         toggleBrainstormMode();
     } catch (err) {
         if (err.message === 'Generation cancelled.') {
-            addConversationEntry('error', 'Generation stopped.');
+            addConversationEntry('error', clLocaleText("ui.generation-stopped-18cb8fbc"));
         } else {
             console.error('[Creator] Brainstorm finalization failed:', err);
-            addConversationEntry('error', err.message || 'Finalization failed. Check your connection and try again.');
+            addConversationEntry('error', err.message || clLocaleText("ui.finalization-failed-check-your-connection-and-034ada4b"));
         }
     } finally {
         document.getElementById('studioThinkingMsg')?.remove();
@@ -2971,19 +2974,19 @@ function studioStopGeneration() {
 async function handleCreate() {
     const name = document.getElementById('creatorName')?.value?.trim();
     if (!name) {
-        CoreAPI.showToast('Character name is required', 'warning');
+        CoreAPI.showToast(clLocaleText("ui.character-name-is-required-7de12af0"), 'warning');
         document.getElementById('creatorName')?.focus();
         return;
     }
 
     if (name.length > 128) {
-        CoreAPI.showToast('Character name is too long (max 128 characters)', 'warning');
+        CoreAPI.showToast(clLocaleText("ui.character-name-is-too-long-max-25d4c8d3"), 'warning');
         return;
     }
 
     const createBtn = document.getElementById('creatorCreateBtn');
     createBtn.disabled = true;
-    createBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Creating...';
+    createBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.creating-e64728a4", []) + "");
 
     try {
         const card = buildCharacterCard();
@@ -3016,7 +3019,7 @@ async function handleCreate() {
         const result = await response.json();
         if (result.error) throw new Error('Server returned an error after import');
 
-        CoreAPI.showToast(`Character "${name}" created!`, 'success');
+        CoreAPI.showToast(clLocaleText("ui.character-created-26f41dd1", { p0: (name) }), 'success');
 
         await CoreAPI.fetchCharacters(true);
 
@@ -3034,10 +3037,10 @@ async function handleCreate() {
         }
     } catch (err) {
         console.error('[Creator] Character creation failed:', err);
-        CoreAPI.showToast(`Creation failed: ${err.message}`, 'error');
+        CoreAPI.showToast(clLocaleText("ui.creation-failed-cd9dd2ff", { p0: (err.message) }), 'error');
     } finally {
         createBtn.disabled = false;
-        createBtn.innerHTML = '<i class="fa-solid fa-plus"></i> Create Character';
+        createBtn.innerHTML = ("<i class=\"fa-solid fa-plus\"></i>" + " " + clLocaleMarkup("ui.create-character", []) + "");
     }
 }
 
@@ -3055,16 +3058,16 @@ function createSaveAsDiffModal() {
     <div id="creatorSaveAsDiff" class="cl-modal creator-saveas-diff-overlay">
         <div class="cl-modal-content creator-saveas-diff-content">
             <div class="cl-modal-header">
-                <h3><i class="fa-solid fa-code-compare"></i> Review Changes</h3>
+                <h3 data-cl-i18n-text="ui.review-changes-719aa50f"><i class="fa-solid fa-code-compare"></i> Review Changes</h3>
                 <button type="button" class="cl-modal-close" id="saveAsDiffClose"><i class="fa-solid fa-xmark"></i></button>
             </div>
             <div class="cl-modal-body">
-                <p class="creator-saveas-diff-subtitle" id="saveAsDiffSubtitle">Changes to be applied:</p>
+                <p data-cl-i18n-text="ui.changes-to-be-applied-c36d7dec" class="creator-saveas-diff-subtitle" id="saveAsDiffSubtitle">Changes to be applied:</p>
                 <div class="changes-diff" id="saveAsDiffContainer"></div>
             </div>
             <div class="cl-modal-footer">
-                <button type="button" class="action-btn secondary" id="saveAsDiffCancel">Cancel</button>
-                <button type="button" class="action-btn primary" id="saveAsDiffConfirm">
+                <button data-cl-i18n-text="ui.cancel" type="button" class="action-btn secondary" id="saveAsDiffCancel">Cancel</button>
+                <button data-cl-i18n-text="ui.save-changes" type="button" class="action-btn primary" id="saveAsDiffConfirm">
                     <i class="fa-solid fa-floppy-disk"></i> Save Changes
                 </button>
             </div>
@@ -3088,7 +3091,7 @@ function openSaveAsPicker() {
     closeSplitMenu();
     const name = document.getElementById('creatorName')?.value?.trim();
     if (!name) {
-        CoreAPI.showToast('Enter a character name first', 'warning');
+        CoreAPI.showToast(clText("ui.enter-a-character-name-first"), 'warning');
         document.getElementById('creatorName')?.focus();
         return;
     }
@@ -3099,7 +3102,7 @@ function openSaveAsPicker() {
     document.getElementById('creatorImportPicker').classList.remove('hidden');
     document.getElementById('creatorImportPicker').dataset.mode = 'saveas';
     document.getElementById('creatorImportPicker').querySelector('h3').innerHTML =
-        '<i class="fa-solid fa-floppy-disk"></i> Save As...';
+        ("<i class=\"fa-solid fa-floppy-disk\"></i>" + " " + clLocaleMarkup("ui.save-as-a310298a", []) + "");
     requestAnimationFrame(() => document.getElementById('importPickerSearch')?.focus());
 }
 
@@ -3107,11 +3110,11 @@ async function handleSaveAsSelection(avatar) {
     closeImportPicker();
     // Restore picker title for import use
     const pickerH3 = document.getElementById('creatorImportPicker')?.querySelector('h3');
-    if (pickerH3) pickerH3.innerHTML = '<i class="fa-solid fa-file-import"></i> Import from Library';
+    if (pickerH3) pickerH3.innerHTML = ("<i class=\"fa-solid fa-file-import\"></i>" + " " + clLocaleMarkup("ui.import-from-library", []) + "");
 
     const chars = CoreAPI.getAllCharacters() || [];
     const char = chars.find(c => c.avatar === avatar);
-    if (!char) { CoreAPI.showToast('Character not found', 'error'); return; }
+    if (!char) { CoreAPI.showToast(clText("ui.character-not-found"), 'error'); return; }
 
     await CoreAPI.hydrateCharacter(char);
     saveAsTarget = char;
@@ -3123,7 +3126,7 @@ async function handleSaveAsSelection(avatar) {
     const hasAvatarChange = avatarBuffer && avatarSourceAvatar !== avatar;
 
     if (changes.length === 0 && !hasAvatarChange) {
-        CoreAPI.showToast('No changes detected vs. this character', 'info');
+        CoreAPI.showToast(clLocaleText("ui.no-changes-detected-vs-this-character-03546a66"), 'info');
         saveAsTarget = null;
         return;
     }
@@ -3131,7 +3134,7 @@ async function handleSaveAsSelection(avatar) {
     createSaveAsDiffModal();
     const totalChanges = changes.length + (hasAvatarChange ? 1 : 0);
     document.getElementById('saveAsDiffSubtitle').textContent =
-        `${totalChanges} field${totalChanges > 1 ? 's' : ''} changed on "${char.name}":`;
+        clLocaleText("ui.fields-changed-in-79d9eaed", { p0: (totalChanges), p1: (char.name) });
 
     let diffHtml = '';
     if (hasAvatarChange) {
@@ -3139,16 +3142,16 @@ async function handleSaveAsSelection(avatar) {
         const newSrc = avatarDataUrl;
         diffHtml += `
         <div class="diff-item">
-            <div class="diff-item-label">Avatar</div>
+            <div data-cl-i18n-text="ui.avatar-5acd6a94" class="diff-item-label">Avatar</div>
             <div class="diff-avatar-row">
                 <div class="diff-avatar-side diff-old">
-                    <img src="${CoreAPI.escapeHtml(oldSrc)}" alt="Current">
-                    <span>Current</span>
+                    <img data-cl-i18n-alt="ui.current-e5c23f85" src="${CoreAPI.escapeHtml(oldSrc)}" alt="Current">
+                    <span data-cl-i18n-text="ui.current-e5c23f85">Current</span>
                 </div>
                 <div class="diff-avatar-arrow"><i class="fa-solid fa-arrow-right"></i></div>
                 <div class="diff-avatar-side diff-new">
-                    <img src="${CoreAPI.escapeHtml(newSrc)}" alt="New">
-                    <span>New</span>
+                    <img data-cl-i18n-alt="ui.new-05466283" src="${CoreAPI.escapeHtml(newSrc)}" alt="New">
+                    <span data-cl-i18n-text="ui.new-05466283">New</span>
                 </div>
             </div>
         </div>`;
@@ -3215,6 +3218,29 @@ const DIFF_FIELD_LABELS = {
     tags: 'Tags', alternate_greetings: 'Alternate Greetings',
 };
 
+
+const CREATOR_FIELD_LABEL_KEYS = {
+    "Character Name": "ui.character-name",
+    "Description": "smart.field.description",
+    "Personality": "smart.field.personality",
+    "Scenario": "smart.field.scenario",
+    "First Message": "ui.first-message-df2b7721",
+    "Example Dialogue": "ui.example-dialogue-a9a38e25",
+    "System Prompt": "ui.system-prompt",
+    "Post-History Instructions": "ui.post-history-instructions",
+    "Creator's Notes": "ui.creator-s-notes",
+    "Creator": "ui.creator",
+    "Version": "collection.field.version",
+    "Tagline": "ui.tagline",
+    "Tags": "ui.tags",
+    "Alternate Greetings": "ui.alternate-greetings",
+};
+
+function creatorFieldLabel(label) {
+    const key = CREATOR_FIELD_LABEL_KEYS[label];
+    return typeof key === 'string' ? clLocaleText(key) : label;
+}
+
 function generateCreatorDiff(original, current) {
     const changes = [];
     const norm = s => String(s || '').replace(/\r\n/g, '\n').trim();
@@ -3225,7 +3251,7 @@ function generateCreatorDiff(original, current) {
             const newT = (current.tags || []).map(t => norm(t)).filter(Boolean).sort((a, b) => a.localeCompare(b));
             if (JSON.stringify(oldT) !== JSON.stringify(newT)) {
                 changes.push({
-                    field: DIFF_FIELD_LABELS[key],
+                    field: creatorFieldLabel(DIFF_FIELD_LABELS[key]),
                     oldHtml: CoreAPI.escapeHtml(oldT.join(', ') || '(none)'),
                     newHtml: CoreAPI.escapeHtml(newT.join(', ') || '(none)'),
                 });
@@ -3237,7 +3263,7 @@ function generateCreatorDiff(original, current) {
             const newG = (current.alternate_greetings || []).map(g => norm(g)).filter(Boolean);
             if (JSON.stringify(oldG) !== JSON.stringify(newG)) {
                 changes.push({
-                    field: DIFF_FIELD_LABELS[key],
+                    field: creatorFieldLabel(DIFF_FIELD_LABELS[key]),
                     oldHtml: CoreAPI.escapeHtml(oldG.map((g, i) => `#${i+1}: ${g}`).join('\n') || '(none)'),
                     newHtml: CoreAPI.escapeHtml(newG.map((g, i) => `#${i+1}: ${g}`).join('\n') || '(none)'),
                 });
@@ -3248,7 +3274,7 @@ function generateCreatorDiff(original, current) {
         const newVal = norm(current[key]);
         if (oldVal === newVal) continue;
         changes.push({
-            field: DIFF_FIELD_LABELS[key],
+            field: creatorFieldLabel(DIFF_FIELD_LABELS[key]),
             oldHtml: diffHighlight(oldVal, newVal, 'old'),
             newHtml: diffHighlight(oldVal, newVal, 'new'),
         });
@@ -3257,9 +3283,9 @@ function generateCreatorDiff(original, current) {
 }
 
 function diffHighlight(oldStr, newStr, side) {
-    if (!oldStr && !newStr) return '<span class="diff-empty">(empty)</span>';
-    if (!oldStr) return side === 'old' ? '<span class="diff-empty">(empty)</span>' : `<span class="diff-added">${CoreAPI.escapeHtml(truncDiff(newStr))}</span>`;
-    if (!newStr) return side === 'new' ? '<span class="diff-empty">(empty)</span>' : `<span class="diff-removed">${CoreAPI.escapeHtml(truncDiff(oldStr))}</span>`;
+    if (!oldStr && !newStr) return "<span data-cl-i18n-text=\"ui.empty-aca12bc3\" class=\"diff-empty\">(empty)</span>";
+    if (!oldStr) return side === 'old' ? "<span data-cl-i18n-text=\"ui.empty-aca12bc3\" class=\"diff-empty\">(empty)</span>" : `<span class="diff-added">${CoreAPI.escapeHtml(truncDiff(newStr))}</span>`;
+    if (!newStr) return side === 'new' ? "<span data-cl-i18n-text=\"ui.empty-aca12bc3\" class=\"diff-empty\">(empty)</span>" : `<span class="diff-removed">${CoreAPI.escapeHtml(truncDiff(oldStr))}</span>`;
 
     const diffStart = findDiffStart(oldStr, newStr);
     if (diffStart === -1) return CoreAPI.escapeHtml(side === 'old' ? oldStr : newStr);
@@ -3311,7 +3337,7 @@ async function confirmSaveAs() {
     if (!saveAsTarget) return;
     const btn = document.getElementById('saveAsDiffConfirm');
     btn.disabled = true;
-    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Saving...';
+    btn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.saving-1d1b513a", []) + "");
 
     try {
         const current = collectCreatorValues();
@@ -3360,17 +3386,17 @@ async function confirmSaveAs() {
             CoreAPI.bumpAvatarCacheBust(saveAsTarget.avatar);
         }
 
-        CoreAPI.showToast(`Saved over "${saveAsTarget.name}"`, 'success');
+        CoreAPI.showToast(clLocaleText("ui.saved-over-0993aff8", { p0: (saveAsTarget.name) }), 'success');
         await CoreAPI.fetchCharacters(true);
         closeSaveAsDiff();
         closeModal();
     } catch (err) {
         console.error('[Creator] Save-as failed:', err);
-        CoreAPI.showToast(`Save failed: ${err.message}`, 'error');
+        CoreAPI.showToast(clLocaleText("ui.save-failed-3a8bec9e", { p0: (err.message) }), 'error');
     } finally {
         saveAsTarget = null;
         btn.disabled = false;
-        btn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Save Changes';
+        btn.innerHTML = ("<i class=\"fa-solid fa-floppy-disk\"></i>" + " " + clLocaleMarkup("ui.save-changes", []) + "");
     }
 }
 

@@ -4,16 +4,21 @@
 // custom headers (like Origin) that browsers forbid setting.
 // Also provides gallery thumbnail generation via ST's bundled jimp.
 
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { canonicalJson, canonicalQualityEvidence, cleanupLocalSignals, cleanupPassport, cleanupProtected, estimateCardTokens, inspectCard, projectSearchCard, projectSummaryCard, summarizeCard, summarizeDuplicates, summarizeReviewCard } from './fingerprint-algorithms.js';
 import { spawn, spawnSync } from 'node:child_process';
 import { homedir, tmpdir } from 'node:os';
 import { createServer } from 'node:net';
+import { lookup as dnsLookup } from 'node:dns/promises';
+import { Agent as HttpAgent } from 'node:http';
+import { Agent as HttpsAgent } from 'node:https';
 import { join, resolve, sep, dirname } from 'node:path';
-import { existsSync, mkdirSync, readdirSync, rmSync, readFileSync, lstatSync, realpathSync } from 'node:fs';
-import { stat, lstat, readFile, writeFile, rename, unlink, readdir, open } from 'node:fs/promises';
+import { constants as fsConstants, existsSync, mkdirSync, readdirSync, rmSync, readFileSync, lstatSync, realpathSync, openSync, writeFileSync, fsyncSync, closeSync, renameSync, unlinkSync, fstatSync, linkSync, rmdirSync } from 'node:fs';
+import { lstat, realpath, readFile, writeFile, rename, unlink, readdir, mkdir, open, rm, link } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as zlib from 'node:zlib';
 import { promisify } from 'node:util';
+import { createRequire } from 'node:module';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -59,106 +64,102 @@ if (!_isLinkedInstall) {
 // =============================================================================
 
 const THUMB_QUALITY = 82;
-const THUMB_MAX_SIZE = 1024;
+const THUMB_SIZES = [64, 128, 256, 384, 512, 768, 1024];
+const THUMB_CACHE_VERSION = 'jpeg-v1';
+const THUMB_CACHE_BUDGET = 512 * 1024 * 1024;
+const THUMB_CACHE_MAX_AGE = 30 * 24 * 60 * 60 * 1000;
+const THUMB_CACHE_CHECK_INTERVAL = 5 * 60 * 1000;
+const THUMB_MAX_OUTPUT = 5 * 1024 * 1024;
 // only types the loaded Jimp decoders handle; anything else 400s instead of decode-500ing
 const THUMB_EXTENSIONS = /\.(png|jpe?g|webp|gif)$/i;
-const THUMB_CONCURRENCY = 2;
+
 const THUMB_MAX_FILE_BYTES = 50 * 1024 * 1024;   // 50 MB on-disk
 // PNG-only avatar route: the pixel cap is the real RAM gate, so a detailed tall avatar (legitimately >50 MB on disk) gets a higher byte pre-filter than the multi-format gallery route
 const AVATAR_THUMB_MAX_FILE_BYTES = 256 * 1024 * 1024;  // 256 MB on-disk
 const THUMB_MAX_PIXELS = 150_000_000;            // ~150 MP (decoded RAM ~600 MB worst case)
 const THUMB_HEADER_PEEK_BYTES = 65536;           // 64 KB scan for JPEG SOF
 
-/**
- * Peek image dimensions without decoding. Returns {w, h} when known, null otherwise.
- * Handles PNG (IHDR at fixed offset), GIF (LSD), and JPEG (scan first 64KB for SOF).
- * WebP/AVIF/TIFF/BMP fall through to the file-size cap.
- */
-async function peekImageDimensions(filePath) {
-    let fh;
-    try {
-        fh = await open(filePath, 'r');
-        const buf = Buffer.alloc(THUMB_HEADER_PEEK_BYTES);
-        const { bytesRead } = await fh.read(buf, 0, THUMB_HEADER_PEEK_BYTES, 0);
-        if (bytesRead < 16) return null;
-
-        // PNG: 89 50 4E 47 0D 0A 1A 0A, IHDR width/height at bytes 16..23 (BE uint32)
-        if (bytesRead >= 24 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47) {
-            return { w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) };
-        }
-
-        // GIF: "GIF87a"/"GIF89a", logical screen width/height at bytes 6..9 (LE uint16)
-        if (bytesRead >= 10 && buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46) {
-            return { w: buf.readUInt16LE(6), h: buf.readUInt16LE(8) };
-        }
-
-        // JPEG: starts FF D8; scan markers for SOF0/1/2 (FF C0/C1/C2)
-        if (bytesRead >= 4 && buf[0] === 0xFF && buf[1] === 0xD8) {
-            let i = 2;
-            while (i + 9 < bytesRead) {
-                if (buf[i] !== 0xFF) { i++; continue; }
-                let marker = buf[i + 1];
-                // skip padding 0xFF bytes
-                while (marker === 0xFF && i + 2 < bytesRead) { i++; marker = buf[i + 1]; }
-                if (marker === 0xD8 || marker === 0xD9) { i += 2; continue; }
-                // SOF0/1/2/3/5/6/7/9..11/13..15 carry dimensions; SOF4/8/12 are not frame headers
-                if ((marker >= 0xC0 && marker <= 0xCF) && marker !== 0xC4 && marker !== 0xC8 && marker !== 0xCC) {
-                    if (i + 9 >= bytesRead) return null;
-                    const h = buf.readUInt16BE(i + 5);
-                    const w = buf.readUInt16BE(i + 7);
-                    return { w, h };
-                }
-                // Other markers carry length at next 2 bytes (BE)
-                const segLen = buf.readUInt16BE(i + 2);
-                if (segLen < 2) return null;
-                i += 2 + segLen;
-            }
-        }
-
-        return null;
-    } catch {
-        return null;
-    } finally {
-        if (fh) await fh.close().catch(() => {});
-    }
-}
-
 let _Jimp = null;
 let _imagesDir = null;
 let _charactersDir = null;
 let _thumbsReady = false;
-let _thumbActive = 0;
-let _thumbQueue = [];
+// Catalog batches, Jimp and local tokenization share two slots. A background task
+// leaves one slot for foreground work. After four foreground starts, the next
+// available background slot goes to the oldest queued background task.
+function createLibraryResourceQueue() {
+    const queue = [];
+    let active = 0;
+    let activeBackground = 0;
+    let foregroundStarts = 0;
+    let interactiveReaders = 0;
+    let lastBackgroundOwner;
+    let backgroundTimer;
 
-function _thumbSemaphore() {
-    if (_thumbActive < THUMB_CONCURRENCY) {
-        _thumbActive++;
-        return Promise.resolve();
+    function drain() {
+        clearTimeout(backgroundTimer);
+        while (active < 2) {
+            const foreground = queue.findIndex(job => !job.background);
+            let background = activeBackground === 0 ? queue.findIndex(job => job.background) : -1;
+            if (background >= 0) {
+                const other = queue.findIndex(job => job.background && job.owner !== lastBackgroundOwner);
+                if (other >= 0) background = other;
+                const remaining = interactiveReaders && 32 - (Date.now() - queue[background].queuedAt);
+                if (remaining > 0) {
+                    backgroundTimer = setTimeout(drain, remaining);
+                    background = -1;
+                }
+            }
+            const index = background >= 0 && (foreground < 0 || foregroundStarts >= 4) ? background : foreground;
+            if (index < 0) return;
+            const [job] = queue.splice(index, 1);
+            job.signal?.removeEventListener('abort', job.cancel);
+            active++;
+            if (job.background) {
+                activeBackground++;
+                lastBackgroundOwner = job.owner;
+                foregroundStarts = 0;
+            } else {
+                foregroundStarts = Math.min(4, foregroundStarts + 1);
+            }
+            Promise.resolve().then(() => {
+                job.signal?.throwIfAborted();
+                return job.work();
+            }).then(job.resolve, job.reject).finally(() => {
+                active--;
+                if (job.background) activeBackground--;
+                drain();
+            });
+        }
     }
-    return new Promise(resolve => _thumbQueue.push(resolve));
+
+    const run = (owner, work, { background = false, signal } = {}) => {
+        if (signal?.aborted) return Promise.reject(signal.reason);
+        if (queue.length >= 96 || queue.filter(job => job.owner === owner).length >= 24) {
+            return Promise.reject(Object.assign(new Error('Library resource queue is busy'), { status: 503 }));
+        }
+        return new Promise((resolve, reject) => {
+            const job = { owner, work, background, signal, resolve, reject, queuedAt:Date.now(), cancel: () => {
+                const index = queue.indexOf(job);
+                if (index >= 0) queue.splice(index, 1);
+                reject(signal.reason);
+                drain();
+            } };
+            queue.push(job);
+            signal?.addEventListener('abort', job.cancel, { once: true });
+            drain();
+        });
+    };
+    run.holdInteractive = () => {
+        interactiveReaders++;
+        return () => { interactiveReaders--; drain(); };
+    };
+    return run;
 }
 
-function _thumbRelease() {
-    if (_thumbQueue.length > 0) {
-        _thumbQueue.shift()();
-    } else {
-        _thumbActive--;
-    }
-}
-
-// Single guaranteed release; a throw after a manual release used to double-release and corrupt the counter.
-async function withThumbSlot(fn) {
-    await _thumbSemaphore();
-    try {
-        return await fn();
-    } finally {
-        _thumbRelease();
-    }
-}
+const withLibraryResource = createLibraryResourceQueue();
 
 function resolveImagesDir() {
-    const stRoot = process.cwd();
-    const dataDir = join(stRoot, 'data');
+    const dataDir = resolve(globalThis.DATA_ROOT || join(process.cwd(), 'data'));
     if (!existsSync(dataDir)) return null;
 
     const defaultPath = join(dataDir, 'default-user', 'user', 'images');
@@ -178,8 +179,7 @@ function resolveImagesDir() {
 function resolveCharactersDir() {
     // ST's USER_DIRECTORY_TEMPLATE puts `characters` at the user root (data/<user>/characters),
     // NOT under user/ like gallery images (data/<user>/user/images).
-    const stRoot = process.cwd();
-    const dataDir = join(stRoot, 'data');
+    const dataDir = resolve(globalThis.DATA_ROOT || join(process.cwd(), 'data'));
     if (!existsSync(dataDir)) return null;
 
     const defaultPath = join(dataDir, 'default-user', 'characters');
@@ -197,19 +197,10 @@ function resolveCharactersDir() {
 }
 
 // resolve() to absolute: a relative DATA_ROOT (eg. ./data) fails the routes' absolute-path startsWith guard and 403s
-function imagesDirForReq(req) {
-    const dir = req.user?.directories?.userImages || _imagesDir;
-    return dir ? resolve(dir) : null;
-}
 function charactersDirForReq(req) {
     const dir = req.user?.directories?.characters || _charactersDir;
     return dir ? resolve(dir) : null;
 }
-function avatarThumbDirForReq(req) {
-    const charactersDir = charactersDirForReq(req);
-    return charactersDir ? join(charactersDir, '..', 'cl_avatar_thumbs') : null;
-}
-
 async function initImageLib() {
     const stModules = join(process.cwd(), 'node_modules');
     const stImport = async (pkg) => {
@@ -241,329 +232,427 @@ async function initImageLib() {
     }
 }
 
+
+const pendingThumbs = new Map();
+const thumbnailMaintenance = new Map();
+const populateJobs = new Map();
+const pictureName = /^[^\x00-\x1f<>:"/\\|?*]+$/;
+const validPictureName = name => typeof name === 'string' && pictureName.test(name) && name !== '.' && name !== '..';
+
+async function childDirectory(parent, name, create = false) {
+    const target = join(parent, name);
+    if (create) await mkdir(target, { recursive: false }).catch(error => {
+        if (error.code !== 'EEXIST') throw error;
+    });
+    try {
+        if (!(await lstat(target)).isDirectory() || !_pathEq(await realpath(target), target)) return null;
+        return target;
+    } catch (error) {
+        if (error.code === 'ENOENT') return null;
+        throw error;
+    }
+}
+
+async function thumbnailProfile(req, gallery = false) {
+    const profile = await getCharacterProfile(req);
+    if (!profile || !gallery) return profile;
+    const user = await childDirectory(profile.profile, 'user');
+    const dir = user && await childDirectory(user, 'images');
+    if (!dir || !req.user?.directories?.userImages) return null;
+    const configured = await realpath(req.user.directories.userImages);
+    return _pathEq(configured, dir) ? { profile: user, dir, owner: profile.profile } : null;
+}
+
+let mediaStoragePolicy;
+
+async function confirmStoredMedia(target, data) {
+    let info = await lstat(target, { bigint: true });
+    if (!info.isFile() || info.size !== BigInt(data.length)) return false;
+    if (info.nlink === 2n) {
+        // A stopped process can leave its staging link behind after publication.
+        const directory = dirname(target);
+        const prefix = '.cl-media-' + sha256(target) + '-';
+        for (const name of await readdir(directory)) {
+            if (!name.startsWith(prefix) || !importUuid.test(name.slice(prefix.length, -4)) || !name.endsWith('.tmp')) continue;
+            const candidate = join(directory, name);
+            const staged = await lstat(candidate, { bigint: true }).catch(error => {
+                if (error.code !== 'ENOENT') throw error;
+            });
+            if (staged?.isFile() && staged.dev === info.dev && staged.ino === info.ino) {
+                await unlink(candidate).catch(error => { if (error.code !== 'ENOENT') throw error; });
+                break;
+            }
+        }
+        info = await lstat(target, { bigint: true });
+    }
+    return regularFile(info) && data.equals(await readProfileFile(target, info, CL_MEDIA_LIMIT));
+}
+
+async function saveLibraryMedia(req, res) {
+    const { scope, folder, filename, format, image } = req.body || {};
+    const maxEncodedSize = Math.ceil(CL_MEDIA_LIMIT / 3) * 4;
+    if (typeof folder !== 'string' || folder.length > 255 || typeof filename !== 'string' || filename.length > 255
+        || typeof image !== 'string' || !image.length) return res.sendStatus(400);
+    if (image.length > maxEncodedSize) return res.sendStatus(413);
+    if (image.length % 4 !== 0 || !/^[a-z0-9+/]+={0,2}$/i.test(image)) return res.sendStatus(400);
+    try {
+        const profile = await thumbnailProfile(req, true);
+        if (!profile || scope !== sha256(profile.owner)) return res.sendStatus(409);
+        mediaStoragePolicy ??= import(pathToFileURL(join(process.cwd(), 'src/constants.js')).href).then(({ MEDIA_EXTENSIONS }) => ({
+            formats: new Set(MEDIA_EXTENSIONS),
+            sanitize: createRequire(join(process.cwd(), 'package.json'))('sanitize-filename'),
+        }));
+        const { formats, sanitize } = await mediaStoragePolicy;
+        if (!formats.has(format)) return res.sendStatus(400);
+        const folderName = sanitize(folder);
+        const mediaName = sanitize(filename.replace(/\.[^.]+$/, '') + '.' + format);
+        if (!validPictureName(folderName) || !validPictureName(mediaName) || !mediaName.endsWith('.' + format)) {
+            return res.sendStatus(400);
+        }
+        const data = Buffer.from(image, 'base64');
+        if (data.length > CL_MEDIA_LIMIT) return res.sendStatus(413);
+        const saved = await withLibraryResource(profile.owner, async () => {
+            const directory = await childDirectory(profile.dir, folderName, true);
+            if (!directory) return false;
+            const target = join(directory, mediaName);
+            try {
+                await writeAtomicProfileCache(directory, target, data, { exclusive: true });
+                return true;
+            } catch (error) {
+                if (error.code !== 'EEXIST') throw error;
+                return confirmStoredMedia(target, data);
+            }
+        }, { background: true });
+        if (!saved) return res.sendStatus(409);
+        res.set('Cache-Control', 'no-store');
+        return res.json({ filename: mediaName, path: '/user/images/' + folderName + '/' + mediaName });
+    } catch {
+        return res.sendStatus(503);
+    }
+}
+
+function thumbDimensions(buffer) {
+    if (buffer.length >= 24 && buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) {
+        return [buffer.readUInt32BE(16), buffer.readUInt32BE(20)];
+    }
+    if (buffer.length >= 10 && buffer.toString('ascii', 0, 3) === 'GIF') {
+        return [buffer.readUInt16LE(6), buffer.readUInt16LE(8)];
+    }
+    if (buffer.length >= 4 && buffer[0] === 0xff && buffer[1] === 0xd8) {
+        for (let i = 2; i + 9 < Math.min(buffer.length, THUMB_HEADER_PEEK_BYTES);) {
+            if (buffer[i++] !== 0xff) continue;
+            const marker = buffer[i++];
+            if (marker === 0xff) { i--; continue; }
+            if (marker === 0xd9 || marker === 0xda) break;
+            if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+                return [buffer.readUInt16BE(i + 5), buffer.readUInt16BE(i + 3)];
+            }
+            const length = buffer.readUInt16BE(i);
+            if (length < 2) break;
+            i += length;
+        }
+    }
+    return null;
+}
+
+async function cachedThumbnail(filename, source, imageRevision) {
+    try {
+        const info = await lstat(filename, { bigint: true });
+        if (!imageRevision && (info.mtimeNs <= source.mtimeNs || info.mtimeNs <= source.ctimeNs)) return null;
+        const bytes = await readProfileFile(filename, info, THUMB_MAX_OUTPUT);
+        return bytes.length > 4 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
+            && bytes.at(-2) === 0xff && bytes.at(-1) === 0xd9 ? bytes : null;
+    } catch { return null; }
+}
+
+const thumbError = (status, message) => Object.assign(new Error(message), { status });
+function thumbSize(value, fallback) {
+    const requested = parseInt(value, 10) || fallback;
+    return THUMB_SIZES.reduce((best, size) => Math.abs(size - requested) < Math.abs(best - requested) ? size : best);
+}
+
+function thumbnailEvictions(files, budget, cutoff) {
+    let bytes = files.reduce((total, file) => total + file.bytes, 0);
+    const expired = [];
+    for (const file of files.sort((a, b) => a.mtime - b.mtime)) {
+        if (bytes <= budget && file.mtime >= cutoff) break;
+        expired.push(file);
+        bytes -= file.bytes;
+    }
+    return expired;
+}
+
+async function pruneThumbnailCache(owner) {
+    if (!_pathEq(await realpath(owner), owner)) return;
+    const user = await childDirectory(owner, 'user');
+    const galleryCache = user && await childDirectory(user, 'cl_thumbs');
+    const avatarCache = await childDirectory(owner, 'cl_avatar_thumbs');
+    const dirs = avatarCache ? [avatarCache] : [];
+    if (galleryCache) {
+        for (const child of await readdir(galleryCache, { withFileTypes: true })) {
+            if (!child.isDirectory() || !validPictureName(child.name)) continue;
+            const dir = await childDirectory(galleryCache, child.name);
+            if (dir) dirs.push(dir);
+        }
+    }
+
+    const files = [];
+    for (const dir of dirs) {
+        const entries = (await readdir(dir, { withFileTypes: true }))
+            .filter(entry => entry.isFile() && /_\d+(?:_[a-f0-9]{24})?\.jpg$/i.test(entry.name));
+        for (let offset = 0; offset < entries.length; offset += 32) {
+            const batch = await withLibraryResource(owner, () => Promise.all(entries.slice(offset, offset + 32).map(async entry => {
+                const target = join(dir, entry.name);
+                const stat = await lstat(target, { bigint: true }).catch(() => null);
+                return stat && regularFile(stat)
+                    ? { target, dir, stamp: fileStamp(stat), bytes: Number(stat.size), mtime: Number(stat.mtimeNs) / 1e6 }
+                    : null;
+            })), { background: true });
+            for (const file of batch) if (file) files.push(file);
+        }
+    }
+    const expired = thumbnailEvictions(files, THUMB_CACHE_BUDGET, Date.now() - THUMB_CACHE_MAX_AGE);
+    for (let offset = 0; offset < expired.length; offset += 32) {
+        await withLibraryResource(owner, () => Promise.all(expired.slice(offset, offset + 32).map(async file => {
+            try {
+                if (!_pathEq(await realpath(file.dir), file.dir)) return;
+                const current = await lstat(file.target, { bigint: true });
+                if (regularFile(current) && fileStamp(current) === file.stamp) await unlink(file.target);
+            } catch { /* an entry may already have been replaced or removed */ }
+        })), { background: true });
+    }
+}
+
+function scheduleThumbnailMaintenance(owner) {
+    const now = Date.now();
+    const previous = thumbnailMaintenance.get(owner);
+    if (previous?.pending || (previous && now - previous.checked < THUMB_CACHE_CHECK_INTERVAL)) return;
+    // Keep diagnostic bookkeeping bounded independently of the number of registered profiles.
+    if (thumbnailMaintenance.size >= 32) {
+        const expired = [...thumbnailMaintenance].find(([, item]) => !item.pending);
+        if (!expired) return;
+        thumbnailMaintenance.delete(expired[0]);
+    }
+    const job = { pending: true, checked: now };
+    thumbnailMaintenance.delete(owner);
+    thumbnailMaintenance.set(owner, job);
+    void pruneThumbnailCache(owner).catch(() => {}).finally(() => { job.pending = false; });
+}
+
+async function makeThumbnail(profile, folder, file, size, { background = false, signal, ifNoneMatch } = {}) {
+    const gallery = folder != null;
+    const originalDir = gallery ? await childDirectory(profile.dir, folder) : profile.dir;
+    if (!originalDir) throw thumbError(404, 'Not found');
+    const original = join(originalDir, file);
+    const originalInfo = await lstat(original, { bigint: true }).catch(() => null);
+    if (!originalInfo || !regularFile(originalInfo)) throw thumbError(404, 'Not found');
+    const limit = gallery ? THUMB_MAX_FILE_BYTES : AVATAR_THUMB_MAX_FILE_BYTES;
+    if (originalInfo.size > BigInt(limit)) throw thumbError(413, 'Image too large');
+    const owner = profile.owner ?? profile.profile;
+    const stamp = fileStamp(originalInfo);
+    const indexed = !gallery && libraryIndexes.get(owner)?.entries?.get(file);
+    const revision = indexed?.stamp === stamp ? indexed.row?.mediaRevision : null;
+    const imageRevision = typeof revision === 'string' && /^[a-f0-9]{24}$/.test(revision) ? revision : null;
+    const etag = '"' + createHash('sha256')
+        .update(JSON.stringify([THUMB_CACHE_VERSION, owner, folder, file, size, imageRevision || stamp])).digest('hex') + '"';
+    if (typeof ifNoneMatch === 'string' && ifNoneMatch.split(',')
+        .some(value => value.trim().replace(/^W\//, '') === etag)) {
+        return { etag, notModified: true };
+    }
+
+    const cacheRoot = await childDirectory(profile.profile, gallery ? 'cl_thumbs' : 'cl_avatar_thumbs', true);
+    const cache = gallery && cacheRoot ? await childDirectory(cacheRoot, folder, true) : cacheRoot;
+    if (!cache) throw thumbError(403, 'Invalid thumbnail storage');
+    const name = file + '_' + size + (imageRevision ? '_' + imageRevision : '') + '.jpg';
+    const target = join(cache, name);
+    const cached = await cachedThumbnail(target, originalInfo, imageRevision);
+    if (cached) {
+        scheduleThumbnailMaintenance(owner);
+        return { buffer: cached, generated: false, etag };
+    }
+
+    const key = target + ':' + stamp;
+    const pending = pendingThumbs.get(key);
+    if (pending) {
+        try {
+            return { buffer: await pending, generated: false, etag };
+        } catch (error) {
+            if (background || error.name !== 'AbortError') throw error;
+            return makeThumbnail(profile, folder, file, size);
+        }
+    }
+    if (pendingThumbs.size >= 256) throw thumbError(503, 'Thumbnail queue is busy');
+
+    const generation = withLibraryResource(owner, async () => {
+        const found = await cachedThumbnail(target, originalInfo, imageRevision);
+        if (found) return found;
+        const bytes = await readProfileFile(original, originalInfo, limit);
+        const dimensions = thumbDimensions(bytes);
+        if (dimensions && dimensions[0] * dimensions[1] > THUMB_MAX_PIXELS) {
+            throw thumbError(413, 'Image dimensions too large');
+        }
+        const image = await _Jimp.fromBuffer(bytes);
+        if (image.bitmap.width * image.bitmap.height > THUMB_MAX_PIXELS) throw thumbError(413, 'Image dimensions too large');
+        if (background) {
+            await new Promise(resolve => setImmediate(resolve));
+            signal?.throwIfAborted();
+        }
+        image.cover({ w: size, h: gallery ? size : Math.round(size * 1.5) });
+        if (background) {
+            await new Promise(resolve => setImmediate(resolve));
+            signal?.throwIfAborted();
+        }
+        const buffer = await image.getBuffer('image/jpeg', { quality: THUMB_QUALITY, jpegColorSpace: 'ycbcr' });
+        try {
+            const latest = await lstat(original, { bigint: true });
+            if (sameCardStamp(originalInfo, latest) && _pathEq(await realpath(cache), cache)) {
+                await writeAtomicProfileCache(cache, target, buffer);
+            }
+        } catch { /* an unwritable cache must not prevent this response */ }
+        return buffer;
+    }, { background, signal }).finally(() => pendingThumbs.delete(key));
+    pendingThumbs.set(key, generation);
+    const buffer = await generation;
+    scheduleThumbnailMaintenance(owner);
+    return { buffer, generated: true, etag };
+}
+
+async function sendThumbnail(req, res, gallery) {
+    if (!_Jimp) return res.status(503).json({ error: 'Thumbnails unavailable' });
+    const { file, folder } = req.params;
+    if (!validPictureName(file) || (gallery && !validPictureName(folder)) ||
+        !(gallery ? THUMB_EXTENSIONS : /\.png$/i).test(file)) {
+        return res.status(400).json({ error: 'Invalid path' });
+    }
+    const controller = req.query?.background === '1' ? new AbortController() : null;
+    const stop = () => controller?.abort();
+    if (controller) res.once?.('close', stop);
+    try {
+        const profile = await thumbnailProfile(req, gallery);
+        if (!profile) return res.status(403).json({ error: 'Profile unavailable' });
+        const { buffer, etag, notModified } = await makeThumbnail(profile, gallery ? folder : null, file,
+            thumbSize(req.query.s, gallery ? 384 : 512), {
+                background: !!controller, signal: controller?.signal, ifNoneMatch: req.headers?.['if-none-match'],
+            });
+        res.set('Cache-Control', 'private, no-cache');
+        res.set('Vary', 'Cookie, Authorization');
+        res.set('ETag', etag);
+        if (notModified) return res.sendStatus(304);
+        return res.type('image/jpeg').send(buffer);
+    } catch (error) {
+        if (!controller?.signal.aborted) {
+            return res.status(error.status || 500).json({ error: error.status ? error.message : 'Thumbnail unavailable' });
+        }
+    } finally {
+        if (controller) res.off?.('close', stop);
+    }
+}
+
+async function runAvatarPopulateJob(profile, size, files, job, signal) {
+    try {
+        for (const file of files) {
+            if (job.cancelled) break;
+            try {
+                const { generated } = await makeThumbnail(profile, null, file, size, { background: true, signal });
+                job[generated ? 'generated' : 'skipped']++;
+            } catch (error) {
+                if (signal.aborted) break;
+                job.failed++;
+            }
+            job.processed++;
+            await new Promise(resolve => setTimeout(resolve, 16));
+        }
+    } finally {
+        job.running = false;
+        job.finishedAt = Date.now();
+    }
+}
+
 function registerThumbnailRoutes(router) {
-    router.get('/gallery-thumb/:folder/:file', async (req, res) => {
-        if (!_Jimp || !_imagesDir) {
-            return res.status(503).json({ error: 'Thumbnails not available' });
-        }
+    router.get('/gallery-thumb/:folder/:file', (req, res) => sendThumbnail(req, res, true));
+    router.get('/avatar-thumb/:file', (req, res) => sendThumbnail(req, res, false));
 
-        const { folder, file } = req.params;
-        const size = Math.min(Math.max(parseInt(req.query.s) || 384, 64), THUMB_MAX_SIZE);
-
-        const imagesDir = imagesDirForReq(req);
-        if (!imagesDir) {
-            return res.status(503).json({ error: 'Thumbnails not available' });
-        }
-
-        // Block path separators only; benign filenames can legitimately contain ".." (eg. ellipsis).
-        // The resolve + startsWith check below catches any traversal that survives this.
-        if (!folder || !file
-            || folder.includes('/') || folder.includes('\\')
-            || file.includes('/') || file.includes('\\')) {
-            return res.status(400).json({ error: 'Invalid path' });
-        }
-
-        if (!THUMB_EXTENSIONS.test(file)) {
-            return res.status(400).json({ error: 'Unsupported file type' });
-        }
-
-        const originalPath = resolve(imagesDir, folder, file);
-        if (!originalPath.startsWith(imagesDir + sep)) {
-            return res.status(403).json({ error: 'Access denied' });
-        }
-
-        let origStat;
-        try {
-            origStat = await stat(originalPath);
-        } catch {
-            console.log(`[cl-helper] 404: ${originalPath}`);
-            return res.status(404).json({ error: 'Not found' });
-        }
-
-        if (origStat.size > THUMB_MAX_FILE_BYTES) {
-            console.log(`[cl-helper] thumb rejected (file too large ${origStat.size}): ${folder}/${file}`);
-            return res.status(413).json({ error: 'Image too large' });
-        }
-
-        const dims = await peekImageDimensions(originalPath);
-        if (dims && (dims.w * dims.h) > THUMB_MAX_PIXELS) {
-            console.log(`[cl-helper] thumb rejected (dimensions ${dims.w}x${dims.h}): ${folder}/${file}`);
-            return res.status(413).json({ error: 'Image dimensions too large' });
-        }
-
-        const cacheFolder = join(imagesDir, '..', 'cl_thumbs', folder);
-        const cachePath = join(cacheFolder, `${file}_${size}.jpg`);
-
-        try {
-            const cacheStat = await stat(cachePath);
-            if (cacheStat.mtimeMs > origStat.mtimeMs) {
-                res.set('Content-Type', 'image/jpeg');
-                res.set('Cache-Control', 'public, max-age=86400');
-                return res.send(await readFile(cachePath));
-            }
-        } catch { /* cache miss */ }
-
-        try {
-            const buffer = await withThumbSlot(async () => {
-                const image = await _Jimp.read(originalPath);
-                image.cover({ w: size, h: size });
-                return image.getBuffer('image/jpeg', { quality: THUMB_QUALITY, jpegColorSpace: 'ycbcr' });
-            });
-
-            mkdirSync(cacheFolder, { recursive: true });
-            writeFile(cachePath, buffer).catch(() => {});
-
-            res.set('Content-Type', 'image/jpeg');
-            res.set('Cache-Control', 'public, max-age=86400');
-            res.send(buffer);
-        } catch (err) {
-            console.error(`[cl-helper] Thumb error ${folder}/${file}:`, err.message);
-            res.status(500).json({ error: 'Generation failed' });
-        }
-    });
-
-    router.post('/gallery-thumb-cleanup/:folder', (req, res) => {
-        const imagesDir = imagesDirForReq(req);
-        if (!imagesDir) {
-            return res.status(503).json({ error: 'Thumbnails not available' });
-        }
-
+    router.post('/gallery-thumb-cleanup/:folder', async (req, res) => {
         const { folder } = req.params;
-        if (!folder || folder.includes('/') || folder.includes('\\')) {
-            return res.status(400).json({ error: 'Invalid folder' });
-        }
-
-        const cacheDir = join(imagesDir, '..', 'cl_thumbs');
-        const cacheFolder = resolve(cacheDir, folder);
-        if (!cacheFolder.startsWith(cacheDir + sep)) {
-            return res.status(403).json({ error: 'Access denied' });
-        }
-
+        if (!validPictureName(folder)) return res.status(400).json({ error: 'Invalid folder' });
         try {
-            if (existsSync(cacheFolder)) {
-                rmSync(cacheFolder, { recursive: true, force: true });
-                console.log(`[cl-helper] Cleaned thumb cache: ${folder}`);
-                res.json({ ok: true, deleted: true });
-            } else {
-                res.json({ ok: true, deleted: false });
-            }
-        } catch (err) {
-            console.error(`[cl-helper] Cache cleanup error ${folder}:`, err.message);
-            res.status(500).json({ error: 'Cleanup failed' });
-        }
-    });
-
-    // Avatar thumbnail: aspect-preserving JPEG resize of a character PNG.
-    // ST's built-in /thumbnail?type=avatar serves 96x144 which is too small
-    // for retina-DPR mobile grids; we serve a larger one (default 512w) with
-    // our own jimp pipeline + on-disk cache.
-    router.get('/avatar-thumb/:file', async (req, res) => {
-        const charactersDir = charactersDirForReq(req);
-        if (!_Jimp || !charactersDir) {
-            return res.status(503).json({ error: 'Avatar thumbnails not available' });
-        }
-
-        const { file } = req.params;
-        const size = Math.min(Math.max(parseInt(req.query.s) || 512, 64), THUMB_MAX_SIZE);
-
-        if (!file || file.includes('/') || file.includes('\\')) {
-            return res.status(400).json({ error: 'Invalid path' });
-        }
-        if (!/\.png$/i.test(file)) {
-            return res.status(400).json({ error: 'Unsupported file type' });
-        }
-
-        const originalPath = resolve(charactersDir, file);
-        if (!originalPath.startsWith(charactersDir + sep)) {
-            return res.status(403).json({ error: 'Access denied' });
-        }
-
-        let origStat;
-        try {
-            origStat = await stat(originalPath);
-        } catch {
-            return res.status(404).json({ error: 'Not found' });
-        }
-
-        if (origStat.size > AVATAR_THUMB_MAX_FILE_BYTES) {
-            return res.status(413).json({ error: 'Image too large' });
-        }
-
-        const dims = await peekImageDimensions(originalPath);
-        if (dims && (dims.w * dims.h) > THUMB_MAX_PIXELS) {
-            console.log(`[cl-helper] avatar thumb rejected (dimensions ${dims.w}x${dims.h}): ${file}`);
-            return res.status(413).json({ error: 'Image dimensions too large' });
-        }
-
-        const avatarThumbDir = avatarThumbDirForReq(req);
-        const cachePath = join(avatarThumbDir, `${file}_${size}.jpg`);
-
-        try {
-            const cacheStat = await stat(cachePath);
-            if (cacheStat.mtimeMs > origStat.mtimeMs) {
-                res.set('Content-Type', 'image/jpeg');
-                res.set('Cache-Control', 'public, max-age=86400');
-                return res.send(await readFile(cachePath));
-            }
-        } catch { /* cache miss */ }
-
-        try {
-            const buffer = await withThumbSlot(async () => {
-                const image = await _Jimp.read(originalPath);
-                // Match .char-card aspect (2:3) so browser object-fit: cover is a no-op and doesnt double-crop.
-                image.cover({ w: size, h: Math.round(size * 1.5) });
-                return image.getBuffer('image/jpeg', { quality: THUMB_QUALITY, jpegColorSpace: 'ycbcr' });
-            });
-
-            mkdirSync(avatarThumbDir, { recursive: true });
-            writeFile(cachePath, buffer).catch(() => {});
-
-            res.set('Content-Type', 'image/jpeg');
-            res.set('Cache-Control', 'public, max-age=86400');
-            res.send(buffer);
-        } catch (err) {
-            console.error(`[cl-helper] Avatar thumb error ${file}:`, err.message);
-            res.status(500).json({ error: 'Generation failed' });
-        }
+            const profile = await thumbnailProfile(req, true);
+            if (!profile) return res.status(403).json({ error: 'Profile unavailable' });
+            const root = await childDirectory(profile.profile, 'cl_thumbs');
+            const dir = root && await childDirectory(root, folder);
+            if (dir) await rm(dir, { recursive: true, force: true });
+            return res.json({ ok: true, deleted: Boolean(dir) });
+        } catch { return res.status(500).json({ error: 'Cleanup failed' }); }
     });
 
     router.get('/avatar-thumb-stats', async (req, res) => {
-        const avatarThumbDir = avatarThumbDirForReq(req);
-        if (!avatarThumbDir) {
-            return res.json({ count: 0, bytes: 0, available: false });
-        }
+        const profile = await getCharacterProfile(req);
+        if (!profile) return res.status(403).json({ error: 'Profile unavailable' });
         try {
-            if (!existsSync(avatarThumbDir)) return res.json({ count: 0, bytes: 0, available: true });
-            const entries = readdirSync(avatarThumbDir);
+            const dir = await childDirectory(profile.profile, 'cl_avatar_thumbs');
+            const files = dir ? (await readdir(dir, { withFileTypes: true })).filter(file => file.isFile() && /\.jpg$/i.test(file.name)) : [];
             let bytes = 0;
-            for (const name of entries) {
-                try {
-                    const s = await stat(join(avatarThumbDir, name));
-                    if (s.isFile()) bytes += s.size;
-                } catch { /* skip */ }
-            }
-            res.json({ count: entries.length, bytes, available: true });
-        } catch (err) {
-            console.error('[cl-helper] Avatar thumb stats error:', err.message);
-            res.status(500).json({ error: 'Stats failed' });
-        }
+            for (const file of files) bytes += await lstat(join(dir, file.name)).then(info => info.isFile() ? info.size : 0, () => 0);
+            return res.json({ count: files.length, bytes, available: Boolean(_Jimp) });
+        } catch { return res.status(500).json({ error: 'Stats failed' }); }
     });
 
-    router.post('/avatar-thumb-cleanup', (req, res) => {
-        const avatarThumbDir = avatarThumbDirForReq(req);
-        if (!avatarThumbDir) {
-            return res.status(503).json({ error: 'Avatar thumbnails not available' });
-        }
+    router.post('/avatar-thumb-cleanup', async (req, res) => {
+        const profile = await getCharacterProfile(req);
+        if (!profile) return res.status(403).json({ error: 'Profile unavailable' });
         try {
-            let deleted = 0;
-            if (existsSync(avatarThumbDir)) {
-                deleted = readdirSync(avatarThumbDir).length;
-                rmSync(avatarThumbDir, { recursive: true, force: true });
-                console.log(`[cl-helper] Purged avatar thumb cache (${deleted} files)`);
-            }
-            res.json({ ok: true, deleted });
-        } catch (err) {
-            console.error('[cl-helper] Avatar thumb cleanup error:', err.message);
-            res.status(500).json({ error: 'Cleanup failed' });
-        }
+            const active = populateJobs.get(profile.profile);
+            if (active?.status.running) return res.status(409).json({ error: 'Stop population before clearing the cache' });
+            const dir = await childDirectory(profile.profile, 'cl_avatar_thumbs');
+            const files = dir ? await readdir(dir) : [];
+            if (dir) await rm(dir, { recursive: true, force: true });
+            return res.json({ ok: true, deleted: files.length });
+        } catch { return res.status(500).json({ error: 'Cleanup failed' }); }
     });
 
-    // Populate runs as a background job: client kicks it off, polls /populate-status
-    // for progress. Sequential + setImmediate yield between each thumb keeps ST's
-    // event loop responsive (jimp's PNG decode is synchronous on the main thread).
     router.post('/avatar-thumb-populate', async (req, res) => {
-        const charactersDir = charactersDirForReq(req);
-        const avatarThumbDir = avatarThumbDirForReq(req);
-        if (!_Jimp || !charactersDir || !avatarThumbDir) {
-            return res.status(503).json({ error: 'Avatar thumbnails not available' });
-        }
-        if (_populateJob && _populateJob.running) {
-            return res.status(409).json({ error: 'Populate already running', job: _populateJob });
-        }
-        const size = Math.min(Math.max(parseInt(req.query.s) || 512, 64), THUMB_MAX_SIZE);
-
+        if (!_Jimp) return res.status(503).json({ error: 'Avatar thumbnails unavailable' });
+        const profile = await getCharacterProfile(req);
+        if (!profile) return res.status(403).json({ error: 'Profile unavailable' });
         let files;
         try {
-            files = readdirSync(charactersDir).filter(f => /\.png$/i.test(f));
-        } catch (err) {
-            return res.status(500).json({ error: 'Failed to read characters directory' });
-        }
+            files = (await readdir(profile.dir, { withFileTypes: true })).filter(file =>
+                file.isFile() && validPictureName(file.name) && /\.png$/i.test(file.name)).map(file => file.name);
+        } catch { return res.status(500).json({ error: 'Failed to read characters directory' }); }
 
-        mkdirSync(avatarThumbDir, { recursive: true });
-        runAvatarPopulateJob(size, files, charactersDir, avatarThumbDir).catch(err => {
-            console.error('[cl-helper] populate job crashed:', err.message);
-            if (_populateJob) { _populateJob.running = false; _populateJob.finishedAt = Date.now(); }
-        });
-        res.json({ started: true, total: files.length, size });
+        const running = [...populateJobs.values()].some(entry => entry.status.running);
+        if (running) {
+            const ownJob = populateJobs.get(profile.profile)?.status;
+            return res.status(409).json({ error: 'Thumbnail background slot is busy', job: ownJob?.running ? ownJob : undefined });
+        }
+        const size = thumbSize(req.query.s, 512);
+        const status = { running: true, total: files.length, processed: 0, generated: 0, skipped: 0, failed: 0,
+            size, startedAt: Date.now(), finishedAt: null, cancelled: false };
+        if (populateJobs.size >= 16) populateJobs.delete(populateJobs.keys().next().value);
+        const controller = new AbortController();
+        populateJobs.set(profile.profile, { status, controller });
+        void runAvatarPopulateJob(profile, size, files, status, controller.signal);
+        return res.json({ started: true, total: files.length, size });
     });
 
-    router.get('/avatar-thumb-populate-status', (req, res) => {
-        res.json(_populateJob || { running: false, total: 0, processed: 0, generated: 0, skipped: 0, failed: 0 });
+    router.get('/avatar-thumb-populate-status', async (req, res) => {
+        const profile = await getCharacterProfile(req);
+        if (!profile) return res.status(403).json({ error: 'Profile unavailable' });
+        res.set('Cache-Control', 'private, no-store');
+        return res.json(populateJobs.get(profile.profile)?.status ??
+            { running: false, total: 0, processed: 0, generated: 0, skipped: 0, failed: 0 });
     });
-}
 
-let _populateJob = null;
-
-async function runAvatarPopulateJob(size, files, charactersDir, avatarThumbDir) {
-    _populateJob = {
-        running: true,
-        total: files.length,
-        processed: 0,
-        generated: 0,
-        skipped: 0,
-        failed: 0,
-        size,
-        startedAt: Date.now(),
-        finishedAt: null,
-    };
-
-    for (const file of files) {
-        const originalPath = resolve(charactersDir, file);
-        const cachePath = join(avatarThumbDir, `${file}_${size}.jpg`);
-
-        try {
-            const origStat = await stat(originalPath);
-            const dims = origStat.size > AVATAR_THUMB_MAX_FILE_BYTES ? null : await peekImageDimensions(originalPath);
-            if (origStat.size > AVATAR_THUMB_MAX_FILE_BYTES) {
-                console.warn(`[cl-helper] Avatar thumb populate skipped (over ${Math.round(AVATAR_THUMB_MAX_FILE_BYTES / 1024 / 1024)} MB cap, ${(origStat.size / 1024 / 1024).toFixed(1)} MB): ${file}`);
-                _populateJob.failed++;
-            } else if (dims && (dims.w * dims.h) > THUMB_MAX_PIXELS) {
-                console.warn(`[cl-helper] Avatar thumb populate skipped (dimensions ${dims.w}x${dims.h}): ${file}`);
-                _populateJob.failed++;
-            } else {
-                let needs = true;
-                try {
-                    const cacheStat = await stat(cachePath);
-                    if (cacheStat.mtimeMs > origStat.mtimeMs) { _populateJob.skipped++; needs = false; }
-                } catch { /* cache miss */ }
-                if (needs) {
-                    try {
-                        const buffer = await withThumbSlot(async () => {
-                            const image = await _Jimp.read(originalPath);
-                            image.cover({ w: size, h: Math.round(size * 1.5) });
-                            return image.getBuffer('image/jpeg', { quality: THUMB_QUALITY, jpegColorSpace: 'ycbcr' });
-                        });
-                        await writeFile(cachePath, buffer);
-                        _populateJob.generated++;
-                    } catch (err) {
-                        console.warn(`[cl-helper] Avatar thumb populate failed for ${file}:`, err.message);
-                        _populateJob.failed++;
-                    }
-                }
-            }
-        } catch (err) {
-            console.warn(`[cl-helper] Avatar thumb populate failed for ${file} (stat):`, err.message);
-            _populateJob.failed++;
+    router.post('/avatar-thumb-populate-cancel', async (req, res) => {
+        const profile = await getCharacterProfile(req);
+        if (!profile) return res.status(403).json({ error: 'Profile unavailable' });
+        const job = populateJobs.get(profile.profile);
+        if (job?.status.running) {
+            job.status.cancelled = true;
+            job.controller.abort();
         }
-
-        _populateJob.processed++;
-        // Yield back to the event loop between every thumb so other ST requests still get serviced during a long populate.
-        await new Promise(r => setImmediate(r));
-    }
-
-    _populateJob.running = false;
-    _populateJob.finishedAt = Date.now();
-    console.log(`[cl-helper] Avatar thumb populate done: ${_populateJob.generated} new, ${_populateJob.skipped} cached, ${_populateJob.failed} failed (size ${size})`);
+        return res.json({ cancelled: Boolean(job?.status.cancelled) });
+    });
 }
 
 // =============================================================================
@@ -574,7 +663,7 @@ const PYGMALION_AUTH_URL = 'https://auth.pygmalion.chat/session';
 const PYGMALION_ORIGIN = 'https://pygmalion.chat';
 
 function registerPygmalionRoutes(router) {
-    router.post('/pyg-login', async (req, res) => {
+    router.post('/pyg-login', withProviderProfile(providerProxy(async (req, res, _profile, upstream) => {
         const { username, password } = req.body ?? {};
 
         if (!username || !password) {
@@ -586,29 +675,21 @@ function registerPygmalionRoutes(router) {
             return res.status(400).json({ error: 'Invalid credentials format' });
         }
 
-        try {
-            const body = new URLSearchParams({ username, password }).toString();
+        const body = new URLSearchParams({ username, password }).toString();
 
-            const response = await fetch(PYGMALION_AUTH_URL, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/x-www-form-urlencoded',
-                    'Origin': PYGMALION_ORIGIN,
-                    'Referer': PYGMALION_ORIGIN + '/',
-                },
-                body,
-            });
+        const response = await upstream(PYGMALION_AUTH_URL, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/x-www-form-urlencoded',
+                'Origin': PYGMALION_ORIGIN,
+                'Referer': PYGMALION_ORIGIN + '/',
+            },
+            body,
+        });
 
-            const text = await response.text();
-
-            res.status(response.status);
-            res.set('Content-Type', response.headers.get('content-type') || 'application/json');
-            res.send(text);
-        } catch (err) {
-            console.error('[cl-helper] Pygmalion login proxy error:', err.message);
-            res.status(502).json({ error: 'Failed to reach Pygmalion auth server' });
-        }
-    });
+        if (!response.ok) return providerFailure(res, response);
+        return sendCatalogResponse(res, response, 'json');
+    })));
 }
 
 // =============================================================================
@@ -631,23 +712,219 @@ const BOTBOORU_ALLOWED_PATHS = [
     /^\/mini-gallery\//,
 ];
 
+const CATALOG_JSON_LIMIT = 8 * 1024 * 1024;
+const CATALOG_IMAGE_LIMIT = 64 * 1024 * 1024;
+
+function catalogProxyTarget(req, origin) {
+    try {
+        const target = new URL('/' + (req.params[0] || ''), origin);
+        if (target.origin !== origin || target.username || target.password) return null;
+        target.search = new URL(req.url, 'http://localhost').search;
+        return Buffer.byteLength(target.search) <= 8192 ? target : null;
+    } catch {
+        return null;
+    }
+}
+
+async function readCatalogBody(response, limit) {
+    if (Number(response.headers.get('content-length')) > limit) {
+        await response.body?.cancel();
+        throw new Error('Catalog response too large');
+    }
+    if (!response.body) return Buffer.alloc(0);
+    const reader = response.body.getReader();
+    const chunks = [];
+    let length = 0;
+    try {
+        for (;;) {
+            const { done, value } = await reader.read();
+            if (done) return Buffer.concat(chunks, length);
+            length += value.byteLength;
+            if (length > limit) {
+                await reader.cancel();
+                throw new Error('Catalog response too large');
+            }
+            chunks.push(value);
+        }
+    } finally {
+        reader.releaseLock();
+    }
+}
+
+async function sendCatalogResponse(res, response, mode, limit = mode === 'image' ? CATALOG_IMAGE_LIMIT : CATALOG_JSON_LIMIT, isCurrent) {
+    const upstreamType = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() || '';
+    const image = mode === 'image' && /^image\/(?:png|jpe?g|gif|webp|avif)$/.test(upstreamType);
+    const body = await readCatalogBody(response, limit);
+    if (isCurrent && !isCurrent()) return sessionChanged(res);
+    res.status(response.status);
+    const retryAfter = response.headers.get('retry-after');
+    if (retryAfter) res.set('Retry-After', retryAfter);
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.set('Cache-Control', 'no-store');
+    const type = image ? upstreamType : mode === 'json' || upstreamType === 'application/json'
+        ? 'application/json' : 'application/octet-stream';
+    if (type === 'application/octet-stream') res.set('Content-Disposition', 'attachment');
+    if (response.status === 204 || response.status === 304) return res.end();
+    return res.type(type).send(body);
+}
+
+function providerProxy(handler) {
+    return async (req, res, profile) => {
+        const client = new AbortController();
+        const close = () => client.abort();
+        res.once('close', close);
+        const signal = AbortSignal.any([client.signal, AbortSignal.timeout(15000)]);
+        const upstream = (url, options) => fetch(url, { ...options, redirect:'error', signal });
+        try {
+            return await handler(req, res, profile, upstream, signal);
+        } catch {
+            if (!client.signal.aborted) {
+                return res.status(signal.aborted ? 504 : 502).json({ error:'Provider request failed' });
+            }
+        } finally {
+            res.off('close', close);
+        }
+    };
+}
+
+const mediaNetworkSlots = createLibraryResourceQueue();
+const CL_MEDIA_LIMIT = 50 * 1024 * 1024;
+const mediaRedirectStatuses = new Set([301, 302, 303, 307, 308]);
+let mediaTransport;
+
+function mediaTarget(input, base) {
+    if (typeof input !== 'string' || Buffer.byteLength(input) > 8192) throw thumbError(400, 'Invalid media URL');
+    let target;
+    try { target = new URL(input, base); } catch { throw thumbError(400, 'Invalid media URL'); }
+    if (!['http:', 'https:'].includes(target.protocol) || target.port || target.username || target.password) {
+        throw thumbError(403, 'Media destination is not allowed');
+    }
+    target.hash = '';
+    return target;
+}
+
+async function fetchPublicMedia(input, signal, transport) {
+    let target = mediaTarget(input);
+    for (let hop = 0; hop <= 3; hop++) {
+        signal.throwIfAborted();
+        const host = target.hostname.replace(/^\[|\]$/g, '');
+        const literal = transport.ipaddr.isValid(host);
+        const addresses = literal
+            ? [{ address: host, family: transport.ipaddr.parse(host).kind() === 'ipv6' ? 6 : 4 }]
+            : await transport.lookup(host, { all: true });
+        if (!addresses.length || addresses.some(entry => transport.ipaddr.process(entry.address).range() !== 'unicast')) {
+            throw thumbError(403, 'Media destination is not public');
+        }
+        signal.throwIfAborted();
+        const pinned = addresses[0];
+        const agent = new (target.protocol === 'https:' ? HttpsAgent : HttpAgent)({
+            keepAlive: false,
+            lookup: (hostname, options, callback) => {
+                if (hostname !== host) return callback(new Error('Media host changed during connection'));
+                if (options.all) return callback(null, [pinned]);
+                callback(null, pinned.address, pinned.family);
+            },
+        });
+        // Only our own media headers leave SillyTavern. Credentials from the incoming
+        // request have no place in this transport, including across redirect hops.
+        const response = await transport.fetch(target, {
+            redirect: 'manual', signal, agent, size: CL_MEDIA_LIMIT,
+            headers: { Accept: 'image/*, audio/*, video/*, application/octet-stream' },
+        });
+        if (!mediaRedirectStatuses.has(response.status)) return response;
+        response.body?.destroy();
+        const location = response.headers.get('location');
+        if (!location || hop === 3) throw thumbError(502, 'Media redirect unavailable');
+        const next = mediaTarget(location, target);
+        if (target.protocol === 'https:' && next.protocol !== 'https:') throw thumbError(403, 'Media redirect is not secure');
+        target = next;
+    }
+}
+
+async function mediaFetchRoute(req, res, profile) {
+    const controller = new AbortController();
+    const close = () => controller.abort();
+    res.once('close', close);
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(70_000)]);
+    try {
+        const { type, bytes } = await mediaNetworkSlots(profile, async () => {
+            mediaTransport ??= (async () => {
+                const require = createRequire(join(process.cwd(), 'package.json'));
+                return {
+                    lookup: dnsLookup,
+                    ipaddr: require('ipaddr.js'),
+                    fetch: (await import(pathToFileURL(require.resolve('node-fetch')).href)).default,
+                };
+            })();
+            const response = await fetchPublicMedia(req.body?.url, signal, await mediaTransport);
+            if (!response.ok) {
+                response.body?.destroy();
+                throw thumbError(response.status >= 400 && response.status <= 599 ? response.status : 502, 'Media request failed');
+            }
+            if (Number(response.headers.get('content-length')) > CL_MEDIA_LIMIT) {
+                response.body?.destroy();
+                throw thumbError(413, 'Media response is too large');
+            }
+            const reportedType = response.headers.get('content-type')?.split(';')[0].trim();
+            const type = /^(?:image\/(?:png|jpeg|gif|webp|avif|bmp|tiff)|audio\/[a-z0-9.+-]+|video\/[a-z0-9.+-]+)$/i.test(reportedType)
+                ? reportedType : 'application/octet-stream';
+            const bytes = Buffer.from(await response.arrayBuffer());
+            return { type, bytes };
+        }, { signal });
+        res.set('X-Content-Type-Options', 'nosniff');
+        res.set('Content-Disposition', 'attachment');
+        return res.type(type).send(bytes);
+    } catch (error) {
+        if (controller.signal.aborted) return;
+        const status = signal.aborted ? 504 : error.status || (error.type === 'max-size' ? 413 : 502);
+        return res.status(status).json({ error: 'Media download unavailable' });
+    } finally {
+        res.off('close', close);
+    }
+}
+
+function withProviderProfile(handler) {
+    return (req, res) => {
+        const profile = req.user?.profile?.handle;
+        if (!profile) return res.sendStatus(403);
+        res.set('Cache-Control', 'no-store');
+        return handler(req, res, profile);
+    };
+}
+
+const visibleCredential = (value, max) =>
+    typeof value === 'string' && value.length > 0 && value.length <= max && /^[\x21-\x7e]+$/.test(value);
+
+function sessionChanged(res) {
+    return res.status(409).json({ ok:false, valid:false, error:'Provider session changed' });
+}
+
+function expireSession(sessions, profile, current, status, forbidden = false) {
+    if ((status === 401 || (forbidden && status === 403)) && sessions.get(profile) === current) {
+        sessions.delete(profile);
+    }
+}
+
+async function readProviderJson(response) {
+    return JSON.parse((await readCatalogBody(response, CATALOG_JSON_LIMIT)).toString('utf8'));
+}
+
+async function providerFailure(res, response) {
+    await response.body?.cancel();
+    const retryAfter = response.headers.get('retry-after');
+    if (retryAfter) res.set('Retry-After', retryAfter);
+    return res.status(response.status).json({ error:`Provider returned HTTP ${response.status}` });
+}
+
 async function handleBotbooruProxy(req, res) {
     const bearer = req.headers['x-cl-botbooru-auth'];
     if (bearer !== undefined && (typeof bearer !== 'string' || bearer.length > 4096)) {
         return res.status(400).json({ error: 'Invalid auth header' });
     }
 
-    const targetPath = '/' + (req.params[0] || '');
-    const normalizedPath = new URL(targetPath, BOTBOORU_BASE).pathname;
-    if (!BOTBOORU_ALLOWED_PATHS.some(re => re.test(normalizedPath))) {
-        console.warn(`[cl-helper] Botbooru proxy blocked: ${normalizedPath}`);
-        return res.status(403).json({ error: 'Proxy path not allowed' });
-    }
-
-    const targetUrl = new URL(targetPath, BOTBOORU_BASE);
-    targetUrl.search = new URL(req.url, 'http://localhost').search;
-    if (targetUrl.hostname !== 'botbooru.com') {
-        return res.status(403).json({ error: 'Proxy target must be botbooru.com' });
+    const targetUrl = catalogProxyTarget(req, BOTBOORU_BASE);
+    if (!targetUrl || !BOTBOORU_ALLOWED_PATHS.some(re => re.test(targetUrl.pathname))) {
+        return res.status(403).json({ error: 'Proxy target not allowed' });
     }
 
     const headers = { Accept: 'application/json' };
@@ -658,27 +935,62 @@ async function handleBotbooruProxy(req, res) {
         && req.body && typeof req.body === 'object' && Object.keys(req.body).length > 0;
     if (hasBody) headers['Content-Type'] = 'application/json';
 
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    res.once('close', abort);
+    const images = /^\/(?:download\/png|images|mini-gallery)\//.test(targetUrl.pathname);
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(images ? 90000 : 30000)]);
     try {
         const response = await fetch(targetUrl.toString(), {
-            method: req.method,
-            headers,
-            body: hasBody ? JSON.stringify(req.body) : undefined,
-            redirect: 'follow',
+            method: req.method, headers, body: hasBody ? JSON.stringify(req.body) : undefined,
+            redirect: 'error', signal,
         });
-
-        res.status(response.status);
-        const contentType = response.headers.get('content-type') || '';
-        if (contentType) res.set('Content-Type', contentType);
-        if (response.status === 204) return res.end();
-        if (contentType.includes('application/json') || contentType.startsWith('text/')) {
-            res.send(await response.text());
-        } else {
-            res.send(Buffer.from(await response.arrayBuffer()));
-        }
+        return await sendCatalogResponse(res, response, images ? 'image' : 'json');
     } catch (err) {
-        console.error('[cl-helper] Botbooru proxy error:', err.message);
+        if (controller.signal.aborted) return;
+        console.error('[cl-helper] Botbooru proxy request failed');
         res.status(502).json({ error: 'Failed to reach Botbooru' });
+    } finally {
+        res.removeListener('close', abort);
     }
+}
+
+function registerSpicyPublicRoutes(router) {
+    const settingsUrl = 'https://prod.nd-api.com/v2/applications/spicychat';
+    const searchBase = 'https://ts-lb.nd-api.com';
+    router.get(['/spicy-public/:endpoint', '/spicy-public/:endpoint/*'], async (req, res) => {
+        const path = req.params[0] || '';
+        const key = req.get('X-CL-Spicy-Search-Key');
+        const headers = { Accept: 'application/json' };
+        let url;
+        if (req.params.endpoint === 'config' && !path) {
+            url = new URL(settingsUrl);
+        } else if (req.params.endpoint === 'search' && /^collections\/[a-zA-Z0-9_-]{1,100}\/documents\/search$/.test(path)
+            && typeof key === 'string' && /^[\x21-\x7e]{1,4096}$/.test(key)) {
+            url = new URL('/' + path, searchBase);
+            url.search = new URL(req.url, 'http://localhost').search;
+            if (Buffer.byteLength(url.search) > 8192) {
+                return res.status(414).json({ error:'Search query too long' });
+            }
+            headers['X-TYPESENSE-API-KEY'] = key;
+            headers['Cache-Control'] = 'no-transform';
+        } else {
+            return res.status(400).json({ error:'Unknown public SpicyChat endpoint' });
+        }
+        const controller = new AbortController();
+        const abort = () => controller.abort();
+        res.once('close', abort);
+        try {
+            const response = await fetch(url.toString(), {
+                headers, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]), redirect: 'error',
+            });
+            return await sendCatalogResponse(res, response, 'json');
+        } catch {
+            if (!controller.signal.aborted) res.status(502).json({ error:'Failed to reach SpicyChat' });
+        } finally {
+            res.off('close', abort);
+        }
+    });
 }
 
 function registerBotbooruRoutes(router) {
@@ -691,7 +1003,7 @@ function registerBotbooruRoutes(router) {
      * Stateless: the token goes straight back to the client, nothing is
      * stored server-side.
      */
-    router.post('/botbooru-login', async (req, res) => {
+    router.post('/botbooru-login', withProviderProfile(providerProxy(async (req, res, _profile, upstream) => {
         const { username, password } = req.body ?? {};
 
         if (!username || !password) {
@@ -703,25 +1015,17 @@ function registerBotbooruRoutes(router) {
             return res.status(400).json({ error: 'Invalid credentials format' });
         }
 
-        try {
-            const body = new URLSearchParams({ username, password }).toString();
+        const body = new URLSearchParams({ username, password }).toString();
 
-            const response = await fetch(BOTBOORU_AUTH_URL, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                body,
-            });
+        const response = await upstream(BOTBOORU_AUTH_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body,
+        });
 
-            const text = await response.text();
-
-            res.status(response.status);
-            res.set('Content-Type', response.headers.get('content-type') || 'application/json');
-            res.send(text);
-        } catch (err) {
-            console.error('[cl-helper] Botbooru login proxy error:', err.message);
-            res.status(502).json({ error: 'Failed to reach Botbooru auth server' });
-        }
-    });
+        if (!response.ok) return providerFailure(res, response);
+        return sendCatalogResponse(res, response, 'json');
+    })));
 
     // Authed botbooru proxy: injects the user's Bearer server-side to dodge ST's basic-auth gate.
     router.get('/botbooru-proxy/*', handleBotbooruProxy);
@@ -734,21 +1038,19 @@ function registerBotbooruRoutes(router) {
 // CharacterTavern: cookie session + read-only API proxy
 // =============================================================================
 
-// In-memory session store (cookies persist until logout or server restart).
-let ctSessionCookies = null; // raw cookie header value, e.g. "session=VALUE"
-// Snapshot (ms epoch) of the rolling Expires CT sends on every authed response, so the client can
-// show a session timer without its own request. Null until the first authed response after a set.
-let ctSessionExpires = null;
+// Keep upstream session state isolated per authenticated SillyTavern profile.
+const ctSessions = new Map();
+const ctProfile = req => req.user?.profile?.handle;
 
 // Snapshot the rolling Expires from a CT authed response's Set-Cookie. Ignores deletion
 // cookies (server rejecting the session) so a rejection doesnt read as a future expiry.
-function captureCtExpiry(setCookieHeader) {
+function captureCtExpiry(session, setCookieHeader) {
     if (!setCookieHeader || !/session=/.test(setCookieHeader)) return;
     if (setCookieHeader.includes('session=;') || /max-age=0/i.test(setCookieHeader)) return;
     const m = setCookieHeader.match(/expires=([^;]+)/i);
     if (!m) return;
     const t = Date.parse(m[1]);
-    if (!Number.isNaN(t)) ctSessionExpires = t;
+    if (!Number.isNaN(t)) session.expires = t;
 }
 
 // CT API paths the proxy is allowed to forward (read-only endpoints only).
@@ -756,7 +1058,7 @@ const CT_ALLOWED_PATHS = [
     // Read-only SvelteKit search endpoint for the updated CharacterTavern site.
     /^\/search\/cards\/__data\.json$/,
 
-    /^\/api\/search\/cards\b/,
+    /^\/api\/search\/cards\/?$/,
     /^\/api\/character\/[^/]+\/[^/]+$/,
     /^\/api\/catalog\/top-tags$/,
 ];
@@ -771,6 +1073,8 @@ function registerCharacterTavernRoutes(router) {
      * multiple cookies or unexpected keys to limit stored scope.
      */
     router.post('/ct-set-cookie', async (req, res) => {
+        const profile = ctProfile(req);
+        if (!profile) return res.sendStatus(403);
         const { cookie } = req.body ?? {};
 
         if (!cookie || typeof cookie !== 'string' || !cookie.trim()) {
@@ -785,7 +1089,7 @@ function registerCharacterTavernRoutes(router) {
         }
 
         // Reject if it looks like multiple cookies or contains suspicious characters
-        if (value.includes(';') || value.length > 4096) {
+        if (!/^[\x21-\x3a\x3c-\x7e]{1,4096}$/.test(value)) {
             return res.status(400).json({ error: 'Invalid cookie value. Paste only the session cookie value.' });
         }
 
@@ -793,8 +1097,7 @@ function registerCharacterTavernRoutes(router) {
             return res.status(400).json({ error: 'Empty cookie value' });
         }
 
-        ctSessionCookies = `session=${value}`;
-        ctSessionExpires = null; // opaque value carries no expiry; learned on the next authed response
+        ctSessions.set(profile, { cookie: `session=${value}`, expires: null });
         console.log('[cl-helper] CT session cookie stored');
         res.json({ ok: true });
     });
@@ -804,11 +1107,14 @@ function registerCharacterTavernRoutes(router) {
      * Makes a test request to CT with stored cookies to verify they work.
      * Returns { valid: true/false }.
      */
-    router.get('/ct-validate', async (_req, res) => {
+    router.get('/ct-validate', async (req, res) => {
+        const profile = ctProfile(req);
+        if (!profile) return res.sendStatus(403);
         // transient = the cookie was NOT judged (no session pushed / CT unreachable / CT unhealthy);
         // definitive = CT answered and rejected it. The client only discards its persisted cookie on
         // definitive, so a VPN being off or an outage can never destroy a saved credential.
-        if (!ctSessionCookies) {
+        const session = ctSessions.get(profile);
+        if (!session) {
             return res.json({ valid: false, transient: true, reason: 'no cookies stored' });
         }
 
@@ -818,12 +1124,19 @@ function registerCharacterTavernRoutes(router) {
                 headers: {
                     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko)',
                     'Accept': 'application/json',
-                    'Cookie': ctSessionCookies,
+                    'Cookie': session.cookie,
                 },
+                redirect: 'error',
+                signal: AbortSignal.timeout(15000),
             });
 
+            if (ctSessions.get(profile) !== session) {
+                await response.body?.cancel();
+                return sessionChanged(res);
+            }
             if (response.ok) {
-                const data = await response.json();
+                const data = await readProviderJson(response);
+                if (ctSessions.get(profile) !== session) return sessionChanged(res);
                 const hits = data?.hits || [];
                 // Authenticated sessions return NSFW results (isNSFW=true, contentWarnings populated)
                 const hasNsfw = hits.some(h => h.isNSFW === true);
@@ -834,25 +1147,25 @@ function registerCharacterTavernRoutes(router) {
                 
                 if (isRejected) {
                     console.warn('[cl-helper] CT session rejected (Set-Cookie deletion detected)');
-                    ctSessionCookies = null; // Clear our invalid cookie
-                    ctSessionExpires = null;
+                    if (ctSessions.get(profile) === session) ctSessions.delete(profile);
                     res.json({ valid: false, definitive: true, reason: 'Session rejected/expired by server' });
                     return;
                 }
 
-                captureCtExpiry(setCookie); // this authed request slid the window; snapshot the new expiry
+                captureCtExpiry(session, setCookie); // this authed request slid the window; snapshot the new expiry
                 console.log(`[cl-helper] CT validate: ${hits.length} hits, totalHits=${data?.totalHits}, hasNSFW=${hasNsfw}`);
-                res.json({ valid: true, hasNsfw, expires: ctSessionExpires });
+                res.json({ valid: true, hasNsfw, expires: session?.expires ?? null });
             } else if (response.status === 403) {
-                ctSessionCookies = null;
-                ctSessionExpires = null;
+                await response.body?.cancel();
+                if (ctSessions.get(profile) !== session) return sessionChanged(res);
+                ctSessions.delete(profile);
                 res.json({ valid: false, definitive: true, reason: 'rejected (cookies expired or invalid)' });
             } else {
+                await response.body?.cancel();
                 res.json({ valid: false, transient: true, reason: `HTTP ${response.status}` });
             }
-        } catch (err) {
-            console.error('[cl-helper] CT validate error:', err.message);
-            res.json({ valid: false, transient: true, reason: err.message });
+        } catch {
+            res.json({ valid:false, transient:true, reason:'CharacterTavern unavailable' });
         }
     });
 
@@ -860,9 +1173,10 @@ function registerCharacterTavernRoutes(router) {
      * POST /ct-logout
      * Clears stored session cookies.
      */
-    router.post('/ct-logout', (_req, res) => {
-        ctSessionCookies = null;
-        ctSessionExpires = null;
+    router.post('/ct-logout', (req, res) => {
+        const profile = ctProfile(req);
+        if (!profile) return res.sendStatus(403);
+        ctSessions.delete(profile);
         console.log('[cl-helper] CT session cleared');
         res.json({ ok: true });
     });
@@ -871,8 +1185,11 @@ function registerCharacterTavernRoutes(router) {
      * GET /ct-session
      * Returns whether a CT session is active.
      */
-    router.get('/ct-session', (_req, res) => {
-        res.json({ active: !!ctSessionCookies, expires: ctSessionExpires });
+    router.get('/ct-session', (req, res) => {
+        const profile = ctProfile(req);
+        if (!profile) return res.sendStatus(403);
+        const session = ctSessions.get(profile);
+        res.json({ active: !!session, expires: session?.expires ?? null });
     });
 
 
@@ -882,55 +1199,41 @@ function registerCharacterTavernRoutes(router) {
      * Path-allowlisted to prevent abuse as an open relay.
      */
     router.get('/ct-proxy/*', async (req, res) => {
-        const targetPath = '/' + req.params[0]; // everything after /ct-proxy/
-
-        // Normalize and allowlist check: only known read-only API paths
-        const normalizedPath = new URL(targetPath, 'https://character-tavern.com/').pathname;
-        if (!CT_ALLOWED_PATHS.some(re => re.test(normalizedPath))) {
-            console.warn(`[cl-helper] CT proxy blocked: ${normalizedPath}`);
-            return res.status(403).json({ error: 'Proxy path not allowed' });
-        }
-
-        const targetUrl = new URL(targetPath, 'https://character-tavern.com/');
-        // Preserve query string from the original request
-        targetUrl.search = new URL(req.url, 'http://localhost').search;
-
-        // Verify resolved URL still points at CT (prevents open-redirect via path tricks)
-        if (targetUrl.hostname !== 'character-tavern.com') {
-            return res.status(403).json({ error: 'Proxy target must be character-tavern.com' });
+        const profile = ctProfile(req);
+        if (!profile) return res.sendStatus(403);
+        const targetUrl = catalogProxyTarget(req, 'https://character-tavern.com');
+        if (!targetUrl || !CT_ALLOWED_PATHS.some(re => re.test(targetUrl.pathname))) {
+            return res.status(403).json({ error: 'Proxy target not allowed' });
         }
 
         const headers = {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
             'Accept': 'application/json',
         };
-        if (ctSessionCookies) {
-            headers['Cookie'] = ctSessionCookies;
-        }
+        const publicOnly = req.get('X-CL-CT-Public') === '1';
+        const session = publicOnly ? null : ctSessions.get(profile);
+        if (session) headers.Cookie = session.cookie;
 
+        const controller = new AbortController();
+        const abort = () => controller.abort();
+        res.on('close', abort);
         try {
             const response = await fetch(targetUrl.toString(), {
                 method: 'GET',
                 headers,
-                redirect: 'follow',
+                redirect: 'error',
+                signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
             });
-
-            captureCtExpiry(response.headers.get('set-cookie')); // browse calls slide the window too
-
-            const contentType = response.headers.get('content-type') || '';
-            res.status(response.status);
-            res.set('Content-Type', contentType);
-
-            if (contentType.includes('application/json')) {
-                const text = await response.text();
-                res.send(text);
-            } else {
-                const buffer = Buffer.from(await response.arrayBuffer());
-                res.send(buffer);
-            }
+            if (session && ctSessions.get(profile) === session) captureCtExpiry(session, response.headers.get('set-cookie'));
+            const isCurrent = session ? () => ctSessions.get(profile) === session : undefined;
+            return await sendCatalogResponse(res, response, 'json', CATALOG_JSON_LIMIT, isCurrent);
         } catch (err) {
-            console.error('[cl-helper] CT proxy error:', err.message);
-            res.status(502).json({ error: 'Failed to reach CharacterTavern' });
+            if (!controller.signal.aborted) {
+                console.error('[cl-helper] Character Tavern proxy request failed');
+                res.status(502).json({ error: 'Failed to reach CharacterTavern' });
+            }
+        } finally {
+            res.off('close', abort);
         }
     });
 }
@@ -942,7 +1245,7 @@ function registerCharacterTavernRoutes(router) {
 const DATACAT_BASE = 'https://datacat.run';
 const DATACAT_ORIGIN = 'https://datacat.run';
 
-let dcSessionToken = null;
+const dcSessions = new Map();
 
 function dcHeaders(token) {
     return {
@@ -954,33 +1257,32 @@ function dcHeaders(token) {
     };
 }
 
-async function testDcToken(token) {
-    const response = await fetch(`${DATACAT_BASE}/api/characters/recent-public?limit=1&offset=0&summary=1&minTotalTokens=889`, {
+function testDcToken(token, upstream) {
+    return upstream(`${DATACAT_BASE}/api/characters/recent-public?limit=1&offset=0&summary=1&minTotalTokens=889`, {
         headers: dcHeaders(token),
     });
-    return response;
 }
 
 // Read-only API paths forwarded by /dc-proxy.
 const DC_ALLOWED_PATHS = [
-    /^\/api\/characters\/fresh\b/,
-    /^\/api\/characters\/recent-public\b/,
+    /^\/api\/characters\/fresh\/?$/,
+    /^\/api\/characters\/recent-public\/?$/,
     /^\/api\/characters\/[a-f0-9-]+$/,
-    /^\/api\/characters\/[a-f0-9-]+\/download\b/,
+    /^\/api\/characters\/[a-f0-9-]+\/download\/?$/,
     /^\/api\/creators\/[a-f0-9-]+$/,
-    /^\/api\/creators\/[a-f0-9-]+\/characters\b/,
-    /^\/api\/tags\/faceted\b/,
+    /^\/api\/creators\/[a-f0-9-]+\/characters\/?$/,
+    /^\/api\/tags\/faceted\/?$/,
     /^\/api\/extraction\/status-projection$/,
 ];
 
 // Resolve a usable public session ID for the extraction endpoint.
-async function getPublicSessionId(token) {
+async function getPublicSessionId(token, upstream) {
     try {
-        const resp = await fetch(`${DATACAT_BASE}/api/users`, {
+        const resp = await upstream(`${DATACAT_BASE}/api/users`, {
             headers: dcHeaders(token),
         });
-        if (!resp.ok) return null;
-        const data = await resp.json();
+        if (!resp.ok) { await resp.body?.cancel(); return null; }
+        const data = await readProviderJson(resp);
         const publicUser = (data.users || []).find(u => u.isPublic);
         if (!publicUser?.sessions) return null;
         // Pick a non-background, logged_in session
@@ -994,109 +1296,76 @@ async function getPublicSessionId(token) {
 }
 
 function registerDataCatRoutes(router) {
-    router.post('/dc-init', async (req, res) => {
-        const { force } = req.body ?? {};
-
-        // If we already have a token and not forcing refresh, verify it still works
-        if (dcSessionToken && !force) {
-            try {
-                const check = await testDcToken(dcSessionToken);
-                if (check.ok) {
-                    return res.json({ ok: true, cached: true, token: dcSessionToken });
+    router.post('/dc-init', withProviderProfile(providerProxy(async (req, res, profile, upstream) => {
+        const pending = { value:dcSessions.get(profile)?.value };
+        dcSessions.set(profile, pending);
+        try {
+            if (pending.value && req.body?.force !== true) {
+                const check = await testDcToken(pending.value, upstream);
+                await check.body?.cancel();
+                if (dcSessions.get(profile) !== pending) return sessionChanged(res);
+                if (check.ok) return res.json({ ok:true, cached:true, token:pending.value });
+                if (check.status !== 401 && check.status !== 403) {
+                    return res.status(check.status).json({ ok:false, reason:'DataCat session verification failed' });
                 }
-            } catch { /* fall through to create new */ }
-            dcSessionToken = null;
-        }
+                pending.value = undefined;
+            }
 
-        // Create anonymous session via the Liberator identify endpoint
-        const deviceToken = randomUUID();
-        try {
-            const response = await fetch(`${DATACAT_BASE}/api/liberator/identify`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-                    'Origin': DATACAT_ORIGIN,
-                    'Referer': DATACAT_ORIGIN + '/',
+            const response = await upstream(`${DATACAT_BASE}/api/liberator/identify`, {
+                method:'POST',
+                headers:{
+                    'Content-Type':'application/json',
+                    'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+                    'Origin':DATACAT_ORIGIN,
+                    'Referer':DATACAT_ORIGIN + '/',
                 },
-                body: JSON.stringify({ deviceToken }),
+                body:JSON.stringify({ deviceToken:randomUUID() }),
             });
-
-            if (!response.ok) {
-                const text = await response.text();
-                console.warn(`[cl-helper] DC identify failed: HTTP ${response.status}`);
-                return res.json({ ok: false, reason: `identify returned ${response.status}: ${text.slice(0, 200)}` });
+            if (!response.ok) return providerFailure(res, response);
+            const data = await readProviderJson(response);
+            if (dcSessions.get(profile) !== pending) return sessionChanged(res);
+            if (!data?.success || !visibleCredential(data.sessionToken, 256)) {
+                return res.status(502).json({ ok:false, reason:'Invalid DataCat session response' });
             }
-
-            const data = await response.json();
-            if (data?.success && data?.sessionToken) {
-                dcSessionToken = data.sessionToken;
-                console.log('[cl-helper] DC anonymous session initialized');
-                return res.json({ ok: true, token: dcSessionToken });
-            }
-
-            console.warn('[cl-helper] DC identify returned unexpected shape:', JSON.stringify(data).slice(0, 300));
-            res.json({ ok: false, reason: 'identify response missing sessionToken' });
-        } catch (err) {
-            console.error('[cl-helper] DC auto-init error:', err.message);
-            res.json({ ok: false, reason: err.message });
+            dcSessions.set(profile, { value:data.sessionToken });
+            return res.json({ ok:true, token:data.sessionToken });
+        } finally {
+            if (dcSessions.get(profile) === pending && !pending.value) dcSessions.delete(profile);
         }
-    });
+    })));
 
-    router.post('/dc-set-token', async (req, res) => {
-        const { token } = req.body ?? {};
+    router.post('/dc-set-token', withProviderProfile((req, res, profile) => {
+        const value = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
+        if (!visibleCredential(value, 256)) return res.status(400).json({ error:'Invalid DataCat token' });
+        dcSessions.set(profile, { value });
+        return res.json({ ok:true });
+    }));
 
-        if (!token || typeof token !== 'string' || !token.trim()) {
-            return res.status(400).json({ error: 'token string is required' });
-        }
+    router.post('/dc-clear-token', withProviderProfile((_req, res, profile) => {
+        dcSessions.delete(profile);
+        return res.json({ ok:true });
+    }));
 
-        const value = token.trim();
-        if (value.length > 256) {
-            return res.status(400).json({ error: 'Token too long' });
-        }
+    router.get('/dc-session', withProviderProfile((_req, res, profile) =>
+        res.json({ active:!!dcSessions.get(profile)?.value })));
 
-        dcSessionToken = value;
-        console.log('[cl-helper] DC session token stored');
-        res.json({ ok: true });
-    });
-
-    router.post('/dc-clear-token', (_req, res) => {
-        dcSessionToken = null;
-        console.log('[cl-helper] DC session token cleared');
-        res.json({ ok: true });
-    });
-
-    router.get('/dc-session', (_req, res) => {
-        res.json({ active: !!dcSessionToken });
-    });
-
-    router.get('/dc-validate', async (_req, res) => {
-        if (!dcSessionToken) {
-            return res.json({ valid: false, reason: 'no token stored' });
-        }
-
-        try {
-            const response = await testDcToken(dcSessionToken);
-
-            if (response.ok) {
-                const data = await response.json();
-                const count = data?.totalCount || 0;
-                console.log(`[cl-helper] DC validate: ${count} total chars available`);
-                res.json({ valid: true, totalCount: count });
-            } else {
-                const text = await response.text();
-                console.warn(`[cl-helper] DC validate failed: HTTP ${response.status}`);
-                res.json({ valid: false, reason: `HTTP ${response.status}: ${text.slice(0, 200)}` });
-            }
-        } catch (err) {
-            console.error('[cl-helper] DC validate error:', err.message);
-            res.json({ valid: false, reason: err.message });
-        }
-    });
+    router.get('/dc-validate', withProviderProfile(providerProxy(async (_req, res, profile, upstream) => {
+        const current = dcSessions.get(profile);
+        if (!current?.value) return res.json({ valid:false, reason:'No token stored' });
+        const response = await testDcToken(current.value, upstream);
+        const data = response.ok ? await readProviderJson(response) : null;
+        if (!response.ok) await response.body?.cancel();
+        if (dcSessions.get(profile) !== current) return sessionChanged(res);
+        expireSession(dcSessions, profile, current, response.status, true);
+        return response.ok
+            ? res.json({ valid:true, totalCount:Number(data?.totalCount) || 0 })
+            : res.json({ valid:false, reason:`HTTP ${response.status}` });
+    })));
 
     // POST-only: submit extraction request to DataCat
-    router.post('/dc-extract', async (req, res) => {
-        if (!dcSessionToken) {
+    router.post('/dc-extract', withProviderProfile(providerProxy(async (req, res, profile, upstream) => {
+        const current = dcSessions.get(profile);
+        if (!current?.value) {
             return res.status(401).json({ error: 'No DataCat session token configured' });
         }
 
@@ -1109,9 +1378,12 @@ function registerDataCatRoutes(router) {
         }
 
         // Allow JanitorAI character URLs and Saucepan companion URLs
-        let extractionKind = null;
+        let extractionKind, publicUrl;
         try {
             const parsed = new URL(url);
+            if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port) {
+                return res.status(400).json({ error:'An HTTPS provider URL is required' });
+            }
             const isJanitor = /^(www\.)?janitorai\.com$/i.test(parsed.hostname) || /^(www\.)?jannyai\.com$/i.test(parsed.hostname);
             const isSaucepan = /^(www\.)?saucepan\.ai$/i.test(parsed.hostname);
             if (!isJanitor && !isSaucepan) {
@@ -1123,6 +1395,8 @@ function registerDataCatRoutes(router) {
             if (isSaucepan && !/^\/companion\/[a-f0-9-]{8,64}\/?$/i.test(parsed.pathname)) {
                 return res.status(400).json({ error: 'Invalid character URL path' });
             }
+            // Only the public character link is needed by the extraction provider.
+            publicUrl = parsed.origin + parsed.pathname;
             extractionKind = isSaucepan ? 'saucepan' : 'janitor';
         } catch {
             return res.status(400).json({ error: 'Invalid URL' });
@@ -1135,99 +1409,74 @@ function registerDataCatRoutes(router) {
         // Resolve a public session ID when public feed is requested
         let sessionId = null;
         if (wantPublicFeed) {
-            sessionId = await getPublicSessionId(dcSessionToken);
+            sessionId = await getPublicSessionId(current.value, upstream);
         }
 
-        try {
-            let endpoint, body;
-            if (extractionKind === 'saucepan') {
-                endpoint = `${DATACAT_BASE}/api/saucepan-extract/run`;
-                body = {
-                    companion: url,
-                    sourceKind: 'one_off',
-                    sourceRef: requestId,
-                    includeSearch: true,
-                    extractHidden: false,
-                    idempotencyKey: requestId,
-                    alwaysReextract,
-                    vpnNamespace: 'general_scraper',
-                    netnsRole: 'general_scraper',
-                };
-            } else {
-                endpoint = `${DATACAT_BASE}/api/character/smart-extract-v2`;
-                body = {
-                    url,
-                    openLoginIfNoSession: true,
-                    sessionId,
-                    appearOnPublicFeed: wantPublicFeed && !!sessionId,
-                    useSeparateWorkerServer: true,
-                    inlinePostExtractCreatorProfile: true,
-                    idempotencyKey: requestId,
-                    extractSourceMode: 'core_plus_janny',
-                    alwaysReextract,
-                };
-            }
-
-            const response = await fetch(endpoint, {
-                method: 'POST',
-                headers: {
-                    ...dcHeaders(dcSessionToken),
-                    'Content-Type': 'application/json',
-                    'X-Request-Id': requestId,
-                },
-                body: JSON.stringify(body),
-            });
-
-            const data = await response.json();
-            res.status(response.status).json(data);
-        } catch (err) {
-            console.error('[cl-helper] DC extract error:', err.message);
-            res.status(502).json({ error: 'Failed to reach DataCat' });
-        }
-    });
-
-    router.get('/dc-proxy/*', async (req, res) => {
-        if (!dcSessionToken) {
-            return res.status(401).json({ error: 'No DataCat session token configured' });
+        if (dcSessions.get(profile) !== current) return sessionChanged(res);
+        let endpoint, body;
+        if (extractionKind === 'saucepan') {
+            endpoint = `${DATACAT_BASE}/api/saucepan-extract/run`;
+            body = {
+                companion: publicUrl,
+                sourceKind: 'one_off',
+                sourceRef: requestId,
+                includeSearch: true,
+                extractHidden: false,
+                idempotencyKey: requestId,
+                alwaysReextract,
+                vpnNamespace: 'general_scraper',
+                netnsRole: 'general_scraper',
+            };
+        } else {
+            endpoint = `${DATACAT_BASE}/api/character/smart-extract-v2`;
+            body = {
+                url:publicUrl,
+                openLoginIfNoSession: true,
+                sessionId,
+                appearOnPublicFeed: wantPublicFeed && !!sessionId,
+                useSeparateWorkerServer: true,
+                inlinePostExtractCreatorProfile: true,
+                idempotencyKey: requestId,
+                extractSourceMode: 'core_plus_janny',
+                alwaysReextract,
+            };
         }
 
-        const targetPath = '/' + req.params[0];
-
-        const normalizedPath = new URL(targetPath, DATACAT_BASE).pathname;
-        if (!DC_ALLOWED_PATHS.some(re => re.test(normalizedPath))) {
-            console.warn(`[cl-helper] DC proxy blocked: ${normalizedPath}`);
-            return res.status(403).json({ error: 'Proxy path not allowed' });
+        const response = await upstream(endpoint, {
+            method: 'POST',
+            headers: {
+                ...dcHeaders(current.value),
+                'Content-Type': 'application/json',
+                'X-Request-Id': requestId,
+            },
+            body: JSON.stringify(body),
+        });
+        const data = response.ok ? await readProviderJson(response) : null;
+        if (dcSessions.get(profile) !== current) {
+            if (!response.ok) await response.body?.cancel();
+            return sessionChanged(res);
         }
+        expireSession(dcSessions, profile, current, response.status, true);
+        if (!response.ok) return providerFailure(res, response);
+        return res.status(response.status).json(data);
+    })));
 
-        const targetUrl = new URL(targetPath, DATACAT_BASE);
-        targetUrl.search = new URL(req.url, 'http://localhost').search;
-
-        if (targetUrl.hostname !== 'datacat.run') {
-            return res.status(403).json({ error: 'Proxy target must be datacat.run' });
+    router.get('/dc-proxy/*', withProviderProfile(providerProxy(async (req, res, profile, upstream) => {
+        const current = dcSessions.get(profile);
+        if (!current?.value) return res.status(401).json({ error:'No DataCat session token configured' });
+        const url = catalogProxyTarget(req, DATACAT_BASE);
+        if (!url || !DC_ALLOWED_PATHS.some(re => re.test(url.pathname))) {
+            return res.status(403).json({ error:'Proxy target not allowed' });
         }
-
-        try {
-            const response = await fetch(targetUrl.toString(), {
-                method: 'GET',
-                headers: dcHeaders(dcSessionToken),
-                redirect: 'follow',
-            });
-
-            const contentType = response.headers.get('content-type') || '';
-            res.status(response.status);
-            res.set('Content-Type', contentType);
-
-            if (contentType.includes('application/json')) {
-                res.send(await response.text());
-            } else {
-                const buffer = Buffer.from(await response.arrayBuffer());
-                res.send(buffer);
-            }
-        } catch (err) {
-            console.error('[cl-helper] DC proxy error:', err.message);
-            res.status(502).json({ error: 'Failed to reach DataCat' });
+        const response = await upstream(url.toString(), { headers:dcHeaders(current.value) });
+        if (dcSessions.get(profile) !== current) {
+            await response.body?.cancel();
+            return sessionChanged(res);
         }
-    });
+        expireSession(dcSessions, profile, current, response.status, true);
+        if (!response.ok) return providerFailure(res, response);
+        return sendCatalogResponse(res, response, 'json', CATALOG_JSON_LIMIT, () => dcSessions.get(profile) === current);
+    })));
 }
 
 // =============================================================================
@@ -1282,7 +1531,7 @@ function registerImgchestRoutes(router) {
      * 2. POST /p/{id}/validate: submit password, receive authenticated cookies
      * 3. GET /p/{id}: fetch unlocked page, extract images from data-page JSON
      */
-    router.post('/imgchest-unlock', async (req, res) => {
+    router.post('/imgchest-unlock', withProviderProfile(providerProxy(async (req, res, _profile, upstream, signal) => {
         const { url, password } = req.body ?? {};
 
         if (!url || typeof url !== 'string') return res.status(400).json({ error: 'url is required' });
@@ -1293,10 +1542,10 @@ function registerImgchestRoutes(router) {
         let postId;
         try {
             const parsed = new URL(url);
-            if (parsed.hostname !== 'imgchest.com') {
+            if (parsed.origin !== 'https://imgchest.com' || parsed.username || parsed.password) {
                 return res.status(400).json({ error: 'Only imgchest.com URLs are supported' });
             }
-            const m = parsed.pathname.match(/^\/p\/([a-zA-Z0-9]+)/);
+            const m = parsed.pathname.match(/^\/p\/([a-zA-Z0-9]{1,128})\/?$/);
             if (!m) return res.status(400).json({ error: 'Invalid imgchest post URL' });
             postId = m[1];
         } catch {
@@ -1306,84 +1555,90 @@ function registerImgchestRoutes(router) {
         const validateUrl = `https://imgchest.com/p/${postId}/validate`;
         const postUrl = `https://imgchest.com/p/${postId}`;
 
-        try {
-            const step1 = await fetch(validateUrl, {
-                headers: { 'User-Agent': IMGCHEST_UA, 'Accept': 'text/html' },
-            });
-            if (!step1.ok) {
-                return res.json({ error: `Validate page returned HTTP ${step1.status}` });
-            }
-
-            const cookies1 = extractImgchestCookies(step1.headers);
-            if (!cookies1.xsrfToken || !cookies1.session) {
-                return res.json({ error: 'Failed to obtain session from imgchest' });
-            }
-
-            const html1 = await step1.text();
-            let inertiaVersion = '';
-            const dataPageMatch = html1.match(/data-page="([^"]+)"/);
-            if (dataPageMatch) {
-                const decoded = dataPageMatch[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&');
-                const vm = decoded.match(/"version":"([^"]+)"/);
-                if (vm) inertiaVersion = vm[1];
-            }
-
-            // POST the password, expecting a 302 redirect on success.
-            const step2 = await fetch(validateUrl, {
-                method: 'POST',
-                headers: {
-                    'User-Agent': IMGCHEST_UA,
-                    'Content-Type': 'application/json',
-                    'Accept': 'text/html, application/xhtml+xml',
-                    'X-Requested-With': 'XMLHttpRequest',
-                    'X-Inertia': 'true',
-                    ...(inertiaVersion ? { 'X-Inertia-Version': inertiaVersion } : {}),
-                    'X-XSRF-TOKEN': decodeURIComponent(cookies1.xsrfToken),
-                    'Cookie': `XSRF-TOKEN=${cookies1.xsrfToken}; image_chest_session=${cookies1.session}`,
-                    'Origin': 'https://imgchest.com',
-                    'Referer': validateUrl,
-                },
-                body: JSON.stringify({ password }),
-                redirect: 'manual',
-            });
-
-            if (step2.status === 422) {
-                return res.json({ error: 'Wrong password' });
-            }
-            if (step2.status !== 302) {
-                await step2.text().catch(() => {});
-                return res.json({ error: `Password validation failed (HTTP ${step2.status})` });
-            }
-
-            const cookies2 = extractImgchestCookies(step2.headers);
-            const finalXsrf = cookies2.xsrfToken || cookies1.xsrfToken;
-            const finalSession = cookies2.session || cookies1.session;
-
-            // Re-fetch the post page now that we hold authenticated cookies.
-            const step3 = await fetch(postUrl, {
-                headers: {
-                    'User-Agent': IMGCHEST_UA,
-                    'Accept': 'text/html',
-                    'Cookie': `XSRF-TOKEN=${finalXsrf}; image_chest_session=${finalSession}`,
-                },
-            });
-
-            if (!step3.ok) {
-                return res.json({ error: `Failed to fetch unlocked post (HTTP ${step3.status})` });
-            }
-
-            const images = parseImgchestImages(await step3.text());
-            if (images.length === 0) {
-                return res.json({ error: 'No images found after password validation' });
-            }
-
-            console.log(`[cl-helper] Imgchest unlocked ${postId}: ${images.length} images`);
-            res.json({ images });
-        } catch (err) {
-            console.error('[cl-helper] Imgchest unlock error:', err.message);
-            res.status(502).json({ error: 'Failed to reach imgchest' });
+        const step1 = await upstream(validateUrl, {
+            headers: { 'User-Agent': IMGCHEST_UA, 'Accept': 'text/html' },
+        });
+        if (!step1.ok) {
+            await step1.body?.cancel();
+            return res.json({ error: `Validate page returned HTTP ${step1.status}` });
         }
-    });
+
+        const cookies1 = extractImgchestCookies(step1.headers);
+        if (!cookies1.xsrfToken || !cookies1.session) {
+            await step1.body?.cancel();
+            return res.json({ error: 'Failed to obtain session from imgchest' });
+        }
+
+        const html1 = (await readCatalogBody(step1, CATALOG_JSON_LIMIT)).toString('utf8');
+        let inertiaVersion = '';
+        const dataPageMatch = html1.match(/data-page="([^"]+)"/);
+        if (dataPageMatch) {
+            const decoded = dataPageMatch[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+            const vm = decoded.match(/"version":"([^"]+)"/);
+            if (vm) inertiaVersion = vm[1];
+        }
+
+        // POST the password, expecting a 302 redirect on success.
+        const step2 = await fetch(validateUrl, {
+            method: 'POST',
+            headers: {
+                'User-Agent': IMGCHEST_UA,
+                'Content-Type': 'application/json',
+                'Accept': 'text/html, application/xhtml+xml',
+                'X-Requested-With': 'XMLHttpRequest',
+                'X-Inertia': 'true',
+                ...(inertiaVersion ? { 'X-Inertia-Version': inertiaVersion } : {}),
+                'X-XSRF-TOKEN': decodeURIComponent(cookies1.xsrfToken),
+                'Cookie': `XSRF-TOKEN=${cookies1.xsrfToken}; image_chest_session=${cookies1.session}`,
+                'Origin': 'https://imgchest.com',
+                'Referer': validateUrl,
+            },
+            body: JSON.stringify({ password }),
+            redirect: 'manual', signal,
+        });
+
+        await step2.body?.cancel();
+        if (step2.status === 422) {
+            return res.json({ error: 'Wrong password' });
+        }
+        if (step2.status !== 302) {
+            return res.json({ error: `Password validation failed (HTTP ${step2.status})` });
+        }
+
+        const location = step2.headers.get('location');
+        if (location) {
+            const destination = new URL(location, validateUrl);
+            if (destination.origin !== 'https://imgchest.com' || destination.username || destination.password ||
+                ![new URL(postUrl).pathname, new URL(validateUrl).pathname].includes(destination.pathname)) {
+                return res.json({ error:'Unexpected Imgchest redirect' });
+            }
+        }
+        const cookies2 = extractImgchestCookies(step2.headers);
+        const finalXsrf = cookies2.xsrfToken || cookies1.xsrfToken;
+        const finalSession = cookies2.session || cookies1.session;
+
+        // Re-fetch the post page now that we hold authenticated cookies.
+        const step3 = await upstream(postUrl, {
+            headers: {
+                'User-Agent': IMGCHEST_UA,
+                'Accept': 'text/html',
+                'Cookie': `XSRF-TOKEN=${finalXsrf}; image_chest_session=${finalSession}`,
+            },
+        });
+
+        if (!step3.ok) {
+            await step3.body?.cancel();
+            return res.json({ error: `Failed to fetch unlocked post (HTTP ${step3.status})` });
+        }
+
+        const images = parseImgchestImages((await readCatalogBody(step3, CATALOG_JSON_LIMIT)).toString('utf8'));
+        if (images.length === 0) {
+            return res.json({ error: 'No images found after password validation' });
+        }
+
+        console.log(`[cl-helper] Imgchest unlocked ${postId}: ${images.length} images`);
+        res.json({ images });
+    })));
 }
 
 // =============================================================================
@@ -1399,95 +1654,60 @@ const CIVITAI_ALLOWED_PATHS = [
 ];
 const CIVITAI_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
 
-let civitaiApiKey = null;
+const civitaiSessions = new Map();
 
 function registerCivitaiRoutes(router) {
-    router.post('/civitai-set-key', (req, res) => {
-        const { key } = req.body ?? {};
-        if (!key || typeof key !== 'string') return res.status(400).json({ error: 'key is required' });
-        if (key.length > 256) return res.status(400).json({ error: 'key too long' });
-        civitaiApiKey = key.trim();
-        console.log('[cl-helper] Civitai API key stored');
-        res.json({ ok: true });
-    });
+    router.post('/civitai-set-key', withProviderProfile((req, res, profile) => {
+        const value = typeof req.body?.key === 'string' ? req.body.key.trim() : '';
+        if (!visibleCredential(value, 256)) return res.status(400).json({ error:'Invalid Civitai key' });
+        civitaiSessions.set(profile, { value });
+        return res.json({ ok:true });
+    }));
 
-    router.post('/civitai-clear-key', (_req, res) => {
-        civitaiApiKey = null;
-        res.json({ ok: true });
-    });
+    router.post('/civitai-clear-key', withProviderProfile((_req, res, profile) => {
+        civitaiSessions.delete(profile);
+        return res.json({ ok:true });
+    }));
 
-    router.get('/civitai-session', (_req, res) => {
-        res.json({ active: !!civitaiApiKey });
-    });
+    router.get('/civitai-session', withProviderProfile((_req, res, profile) =>
+        res.json({ active:civitaiSessions.has(profile) })));
 
-    router.get('/civitai-validate', async (_req, res) => {
-        if (!civitaiApiKey) return res.json({ valid: false, error: 'No API key configured' });
-        try {
-            const response = await fetch('https://civitai.com/api/v1/models?limit=1', {
-                headers: {
-                    'Authorization': `Bearer ${civitaiApiKey}`,
-                    'User-Agent': CIVITAI_UA,
-                    'Accept': 'application/json',
-                },
-            });
-            res.json({ valid: response.ok, status: response.status });
-        } catch (err) {
-            console.error('[cl-helper] Civitai validate error:', err.message);
-            res.status(502).json({ valid: false, error: 'Failed to reach Civitai' });
-        }
-    });
+    router.get('/civitai-validate', withProviderProfile(providerProxy(async (_req, res, profile, upstream) => {
+        const current = civitaiSessions.get(profile);
+        if (!current) return res.json({ valid:false, error:'No API key configured' });
+        const response = await upstream('https://civitai.com/api/v1/models?limit=1', {
+            headers:{ Authorization:`Bearer ${current.value}`, 'User-Agent':CIVITAI_UA, Accept:'application/json' },
+        });
+        await response.body?.cancel();
+        if (civitaiSessions.get(profile) !== current) return sessionChanged(res);
+        expireSession(civitaiSessions, profile, current, response.status);
+        return res.json({ valid:response.ok, status:response.status });
+    })));
 
-    router.get('/civitai-proxy/:host/*', async (req, res) => {
+    router.get('/civitai-proxy/:host/*', withProviderProfile(providerProxy(async (req, res, profile, upstream) => {
         const host = req.params.host;
-        if (!CIVITAI_HOSTS.has(host)) {
-            return res.status(400).json({ error: 'host must be civitai.com or civitai.red' });
+        if (!CIVITAI_HOSTS.has(host)) return res.status(400).json({ error:'Unsupported Civitai host' });
+        const url = catalogProxyTarget(req, `https://${host}`);
+        if (!url || !CIVITAI_ALLOWED_PATHS.some(re => re.test(url.pathname))) {
+            return res.status(403).json({ error:'Proxy target not allowed' });
         }
-
-        const targetPath = '/' + req.params[0];
-        const base = `https://${host}`;
-        const normalizedPath = new URL(targetPath, base).pathname;
-        if (!CIVITAI_ALLOWED_PATHS.some(re => re.test(normalizedPath))) {
-            console.warn(`[cl-helper] Civitai proxy blocked: ${normalizedPath}`);
-            return res.status(403).json({ error: 'Proxy path not allowed' });
+        const current = civitaiSessions.get(profile);
+        const api = url.pathname.startsWith('/api/');
+        const headers = { 'User-Agent':CIVITAI_UA, Accept:api ? 'application/json' : 'text/html' };
+        if (current) headers.Authorization = `Bearer ${current.value}`;
+        const response = await upstream(url.toString(), { headers });
+        if (civitaiSessions.get(profile) !== current) {
+            await response.body?.cancel();
+            return sessionChanged(res);
         }
-
-        const targetUrl = new URL(targetPath, base);
-        targetUrl.search = new URL(req.url, 'http://localhost').search;
-
-        if (!CIVITAI_HOSTS.has(targetUrl.hostname)) {
-            return res.status(403).json({ error: 'Proxy target must be civitai.com or civitai.red' });
-        }
-
-        const headers = {
-            'User-Agent': CIVITAI_UA,
-            'Accept': targetPath.startsWith('/api/') ? 'application/json' : 'text/html',
-        };
-        if (civitaiApiKey) headers['Authorization'] = `Bearer ${civitaiApiKey}`;
-
-        try {
-            const response = await fetch(targetUrl.toString(), {
-                method: 'GET',
-                headers,
-                redirect: 'follow',
-            });
-
-            const contentType = response.headers.get('content-type') || '';
-            res.status(response.status);
-            res.set('Content-Type', contentType);
-
-            if (contentType.includes('application/json')) {
-                res.send(await response.text());
-            } else if (contentType.includes('text/')) {
-                res.send(await response.text());
-            } else {
-                const buffer = Buffer.from(await response.arrayBuffer());
-                res.send(buffer);
-            }
-        } catch (err) {
-            console.error('[cl-helper] Civitai proxy error:', err.message);
-            res.status(502).json({ error: 'Failed to reach Civitai' });
-        }
-    });
+        expireSession(civitaiSessions, profile, current, response.status);
+        if (!response.ok) return providerFailure(res, response);
+        if (api) return sendCatalogResponse(res, response, 'json', CATALOG_JSON_LIMIT, () => civitaiSessions.get(profile) === current);
+        const html = await readCatalogBody(response, CATALOG_JSON_LIMIT);
+        if (civitaiSessions.get(profile) !== current) return sessionChanged(res);
+        res.set('X-Content-Type-Options', 'nosniff');
+        return res.type('text/plain').send(html);
+    })));
 }
 
 // =============================================================================
@@ -1508,7 +1728,7 @@ const PIXIV_VALIDATE_ILLUST = '146636754';
 
 // In-memory session, persists until logout or server restart. Primed from the
 // persisted client setting on demand, like CT/civitai.
-let pixivSessionCookie = null; // raw "PHPSESSID=VALUE"
+const pixivSessions = new Map();
 
 // Read-only ajax paths the proxy is allowed to forward.
 const PIXIV_ALLOWED_PATHS = [
@@ -1522,138 +1742,82 @@ function registerPixivRoutes(router) {
      * Body: { cookie: "PHPSESSID=VALUE" } or { cookie: "VALUE" }
      * Accepts only the bare PHPSESSID value; rejects multi-cookie input.
      */
-    router.post('/pixiv-set-cookie', (req, res) => {
-        const { cookie } = req.body ?? {};
-        if (!cookie || typeof cookie !== 'string' || !cookie.trim()) {
-            return res.status(400).json({ error: 'cookie string is required' });
+    router.post('/pixiv-set-cookie', withProviderProfile((req, res, profile) => {
+        let value = typeof req.body?.cookie === 'string' ? req.body.cookie.trim() : '';
+        value = value.replace(/^PHPSESSID=/i, '').trim();
+        if (!visibleCredential(value, 4096) || value.includes(';')) {
+            return res.status(400).json({ error:'Invalid Pixiv session cookie' });
         }
-        let value = cookie.trim();
-        if (value.toUpperCase().startsWith('PHPSESSID=')) {
-            value = value.slice('PHPSESSID='.length).trim();
-        }
-        if (value.includes(';') || value.length > 4096) {
-            return res.status(400).json({ error: 'Invalid cookie value. Paste only the PHPSESSID value.' });
-        }
-        if (!value) return res.status(400).json({ error: 'Empty cookie value' });
-        pixivSessionCookie = `PHPSESSID=${value}`;
-        console.log('[cl-helper] Pixiv session cookie stored');
-        res.json({ ok: true });
-    });
+        pixivSessions.set(profile, { value:`PHPSESSID=${value}` });
+        return res.json({ ok:true });
+    }));
 
     /**
      * GET /pixiv-validate
      * /ajax/user/me errors even on a valid session, so probe a known R-18 illust:
      * body.urls.original is non-null only when logged in with R-18 viewing ON.
      */
-    router.get('/pixiv-validate', async (_req, res) => {
-        if (!pixivSessionCookie) return res.json({ valid: false, reason: 'no cookie stored' });
-        try {
-            const response = await fetch(`${PIXIV_BASE}/ajax/illust/${PIXIV_VALIDATE_ILLUST}`, {
-                headers: {
-                    'User-Agent': PIXIV_UA,
-                    'Accept': 'application/json',
-                    'Referer': PIXIV_REFERER,
-                    'Cookie': pixivSessionCookie,
-                },
-            });
-            if (!response.ok) return res.json({ valid: false, reason: `HTTP ${response.status}` });
-            const data = await response.json();
-            const original = data?.body?.urls?.original || null;
-            if (original) return res.json({ valid: true });
-            return res.json({ valid: false, reason: 'No R-18 image URLs returned (login expired, or "View R-18 works" is off on the account).' });
-        } catch (err) {
-            console.error('[cl-helper] Pixiv validate error:', err.message);
-            res.json({ valid: false, reason: err.message });
-        }
-    });
+    router.get('/pixiv-validate', withProviderProfile(providerProxy(async (_req, res, profile, upstream) => {
+        const current = pixivSessions.get(profile);
+        if (!current) return res.json({ valid:false, reason:'No cookie stored' });
+        const response = await upstream(`${PIXIV_BASE}/ajax/illust/${PIXIV_VALIDATE_ILLUST}`, {
+            headers:{ 'User-Agent':PIXIV_UA, Accept:'application/json', Referer:PIXIV_REFERER, Cookie:current.value },
+        });
+        const data = response.ok ? await readProviderJson(response) : null;
+        if (!response.ok) await response.body?.cancel();
+        if (pixivSessions.get(profile) !== current) return sessionChanged(res);
+        expireSession(pixivSessions, profile, current, response.status);
+        if (!response.ok) return res.json({ valid:false, reason:`HTTP ${response.status}` });
+        const valid = !!data?.body?.urls?.original;
+        return res.json(valid ? { valid:true } : { valid:false, reason:'Image unavailable to this Pixiv session' });
+    })));
 
     /** GET /pixiv-session , whether a session cookie is stored. */
-    router.get('/pixiv-session', (_req, res) => {
-        res.json({ active: !!pixivSessionCookie });
-    });
+    router.get('/pixiv-session', withProviderProfile((_req, res, profile) =>
+        res.json({ active:pixivSessions.has(profile) })));
 
     /** POST /pixiv-logout , clear the stored cookie. */
-    router.post('/pixiv-logout', (_req, res) => {
-        pixivSessionCookie = null;
-        console.log('[cl-helper] Pixiv session cleared');
-        res.json({ ok: true });
-    });
+    router.post('/pixiv-logout', withProviderProfile((_req, res, profile) => {
+        pixivSessions.delete(profile);
+        return res.json({ ok:true });
+    }));
 
     /**
      * GET /pixiv-proxy/* , read-only ajax proxy to www.pixiv.net with the stored
      * cookie + Referer injected. Path-allowlisted, hostname-pinned.
      */
-    router.get('/pixiv-proxy/*', async (req, res) => {
-        const targetPath = '/' + (req.params[0] || '');
-        let targetUrl;
-        try {
-            targetUrl = new URL(targetPath, PIXIV_BASE);
-        } catch {
-            return res.status(400).json({ error: 'Invalid proxy path' });
+    router.get('/pixiv-proxy/*', withProviderProfile(providerProxy(async (req, res, profile, upstream) => {
+        const url = catalogProxyTarget(req, PIXIV_BASE);
+        if (!url || !PIXIV_ALLOWED_PATHS.some(re => re.test(url.pathname))) {
+            return res.status(403).json({ error:'Proxy target not allowed' });
         }
-        if (!PIXIV_ALLOWED_PATHS.some(re => re.test(targetUrl.pathname))) {
-            console.warn(`[cl-helper] Pixiv proxy blocked: ${targetUrl.pathname}`);
-            return res.status(403).json({ error: 'Proxy path not allowed' });
+        const current = pixivSessions.get(profile);
+        const headers = { 'User-Agent':PIXIV_UA, Accept:'application/json', Referer:PIXIV_REFERER };
+        if (current) headers.Cookie = current.value;
+        const response = await upstream(url.toString(), { headers });
+        if (pixivSessions.get(profile) !== current) {
+            await response.body?.cancel();
+            return sessionChanged(res);
         }
-        targetUrl.search = new URL(req.url, 'http://localhost').search;
-        if (targetUrl.hostname !== 'www.pixiv.net') {
-            return res.status(403).json({ error: 'Proxy target must be www.pixiv.net' });
-        }
-        const headers = {
-            'User-Agent': PIXIV_UA,
-            'Accept': 'application/json',
-            'Referer': PIXIV_REFERER,
-        };
-        if (pixivSessionCookie) headers['Cookie'] = pixivSessionCookie;
-        try {
-            const response = await fetch(targetUrl.toString(), { method: 'GET', headers, redirect: 'follow' });
-            res.status(response.status);
-            const ct = response.headers.get('content-type') || '';
-            if (ct) res.set('Content-Type', ct);
-            if (ct.includes('application/json') || ct.startsWith('text/')) {
-                res.send(await response.text());
-            } else {
-                res.send(Buffer.from(await response.arrayBuffer()));
-            }
-        } catch (err) {
-            console.error('[cl-helper] Pixiv proxy error:', err.message);
-            res.status(502).json({ error: 'Failed to reach Pixiv' });
-        }
-    });
+        expireSession(pixivSessions, profile, current, response.status);
+        if (!response.ok) return providerFailure(res, response);
+        return sendCatalogResponse(res, response, 'json', CATALOG_JSON_LIMIT, () => pixivSessions.get(profile) === current);
+    })));
 
     /**
      * GET /pixiv-image/* , streams an i.pximg.net image with the required Referer
      * injected (the CDN 403s without it). Referer + UA only, no cookie. Pinned to
      * i.pximg.net + a pixiv image path prefix to keep it from being an open relay.
      */
-    router.get('/pixiv-image/*', async (req, res) => {
-        const targetPath = '/' + (req.params[0] || '');
-        let targetUrl;
-        try {
-            targetUrl = new URL(targetPath, `https://${PIXIV_IMG_HOSTNAME}/`);
-        } catch {
-            return res.status(400).json({ error: 'Invalid image path' });
+    router.get('/pixiv-image/*', providerProxy(async (req, res, _profile, upstream) => {
+        const url = catalogProxyTarget(req, `https://${PIXIV_IMG_HOSTNAME}`);
+        if (!url || !/^\/(c|img-original|img-master)\//.test(url.pathname)) {
+            return res.status(403).json({ error:'Image path not allowed' });
         }
-        targetUrl.search = new URL(req.url, 'http://localhost').search;
-        if (targetUrl.hostname !== PIXIV_IMG_HOSTNAME) {
-            return res.status(403).json({ error: 'Proxy target must be i.pximg.net' });
-        }
-        if (!/^\/(c|img-original|img-master)\//.test(targetUrl.pathname)) {
-            return res.status(403).json({ error: 'Image path not allowed' });
-        }
-        try {
-            const response = await fetch(targetUrl.toString(), {
-                headers: { 'User-Agent': PIXIV_UA, 'Referer': PIXIV_REFERER },
-                redirect: 'follow',
-            });
-            res.status(response.status);
-            res.set('Content-Type', response.headers.get('content-type') || 'application/octet-stream');
-            res.send(Buffer.from(await response.arrayBuffer()));
-        } catch (err) {
-            console.error('[cl-helper] Pixiv image proxy error:', err.message);
-            res.status(502).json({ error: 'Failed to reach Pixiv image CDN' });
-        }
-    });
+        const response = await upstream(url.toString(), { headers:{ 'User-Agent':PIXIV_UA, Referer:PIXIV_REFERER } });
+        if (!response.ok) return providerFailure(res, response);
+        return sendCatalogResponse(res, response, 'image');
+    }));
 }
 
 // =============================================================================
@@ -1662,7 +1826,6 @@ function registerPixivRoutes(router) {
 // Negotiates gzip/deflate/br with Saucepan; Node native zstd is fallback.
 // =============================================================================
 
-const SAUCEPAN_HOSTNAME = 'saucepan.ai';
 const SAUCEPAN_BASE = 'https://saucepan.ai';
 const SAUCEPAN_ORIGIN = 'https://saucepan.ai';
 const SAUCEPAN_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
@@ -1682,7 +1845,7 @@ const SAUCEPAN_MAX_TAGS = 100;
 const SAUCEPAN_MAX_DATE_LEN = 30;
 const SAUCEPAN_MAX_ORDER_LEN = 32;
 
-let saucepanToken = null;
+const saucepanSessions = new Map();
 
 function saucepanHeaders(token) {
     const headers = {
@@ -1697,10 +1860,10 @@ function saucepanHeaders(token) {
     return headers;
 }
 
-async function testSaucepanToken(token) {
+function testSaucepanToken(token, upstream) {
     // Search alone discriminates: Saucepan 403s both anonymous and bad-bearer requests,
     // so a 200 here already proves the token. The endpoint 422s unless every field is sent.
-    return fetch(`${SAUCEPAN_BASE}/api/v1/search`, {
+    return upstream(`${SAUCEPAN_BASE}/api/v1/search`, {
         method: 'POST',
         headers: { ...saucepanHeaders(token), 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1776,120 +1939,76 @@ function getZstdDecompressAsync() {
 }
 
 async function readSaucepanBody(response) {
-    const ce = (response.headers.get('content-encoding') || '').toLowerCase();
-    if (ce.includes('zstd')) {
-        const compressed = Buffer.from(await response.arrayBuffer());
-        const decoded = await getZstdDecompressAsync()(compressed, { maxOutputLength: SAUCEPAN_MAX_BYTES });
+    const encoding = response.headers.get('content-encoding') || '';
+    const bytes = await readCatalogBody(response, SAUCEPAN_MAX_BYTES);
+    // Some Node versions already decode zstd but leave the encoding header.
+    if (/zstd/i.test(encoding) && bytes.length >= 4 && bytes.readUInt32LE(0) === 0xfd2fb528) {
+        const decoded = await getZstdDecompressAsync()(bytes, { maxOutputLength:SAUCEPAN_MAX_BYTES });
         return decoded.toString('utf8');
     }
-    const text = await response.text();
-    if (text.length > SAUCEPAN_MAX_BYTES) {
-        throw new Error(`Saucepan response exceeded ${SAUCEPAN_MAX_BYTES} bytes`);
-    }
-    return text;
+    return bytes.toString('utf8');
 }
 
 function registerSaucepanRoutes(router) {
     // Saucepan auth: password login
-    router.post('/saucepan-login', async (req, res) => {
+    router.post('/saucepan-login', withProviderProfile(providerProxy(async (req, res, profile, upstream) => {
         const { handle, password } = req.body ?? {};
-        if (!handle || typeof handle !== 'string' || !password || typeof password !== 'string') {
-            return res.status(400).json({ error: 'handle and password are required' });
+        if (typeof handle !== 'string' || !handle.trim() || handle.length > 64 ||
+            typeof password !== 'string' || !password || password.length > 128) {
+            return res.status(400).json({ error:'Invalid Saucepan credentials' });
         }
-        if (handle.length > 64 || password.length > 128) {
-            return res.status(400).json({ error: 'handle or password too long' });
-        }
-
+        const pending = { value:saucepanSessions.get(profile)?.value };
+        saucepanSessions.set(profile, pending);
         try {
-            const response = await fetch(`${SAUCEPAN_BASE}/api/v1/auth/sign_in_password`, {
-                method: 'POST',
-                headers: {
-                    ...saucepanHeaders(),
-                    'Content-Type': 'application/json',
-                    Referer: `${SAUCEPAN_ORIGIN}/sign-in`,
-                },
-                body: JSON.stringify({ handle: handle.trim(), password }),
+            const response = await upstream(`${SAUCEPAN_BASE}/api/v1/auth/sign_in_password`, {
+                method:'POST',
+                headers:{ ...saucepanHeaders(), 'Content-Type':'application/json', Referer:`${SAUCEPAN_ORIGIN}/sign-in` },
+                body:JSON.stringify({ handle:handle.trim(), password }),
             });
-
-            let data = {};
-            try {
-                data = JSON.parse(await readSaucepanBody(response));
-            } catch { /* non-JSON error body */ }
-            if (!response.ok) {
-                const msg = data?.error?.message || `HTTP ${response.status}`;
-                return res.status(response.status).json({ ok: false, error: msg });
-            }
-
-            // the login response body carries exactly { token }; a missing key is a platform change
-            const token = data?.token;
-            if (!token) {
-                return res.status(502).json({ ok: false, error: 'Login response carried no token' });
-            }
-
-            saucepanToken = token;
-            console.log('[cl-helper] Saucepan login succeeded');
-            res.json({ ok: true, token });
-        } catch (err) {
-            console.error('[cl-helper] Saucepan login error:', err.message);
-            res.status(502).json({ ok: false, error: err.message });
+            if (!response.ok) return providerFailure(res, response);
+            const { token } = JSON.parse(await readSaucepanBody(response));
+            if (saucepanSessions.get(profile) !== pending) return sessionChanged(res);
+            if (!visibleCredential(token, 2048)) return res.status(502).json({ error:'Invalid Saucepan login response' });
+            saucepanSessions.set(profile, { value:token });
+            return res.json({ ok:true, token });
+        } finally {
+            if (saucepanSessions.get(profile) === pending && !pending.value) saucepanSessions.delete(profile);
         }
-    });
+    })));
 
     // Store a user-provided Saucepan token
-    router.post('/saucepan-set-token', async (req, res) => {
-        const { token } = req.body ?? {};
-        if (!token || typeof token !== 'string' || !token.trim()) {
-            return res.status(400).json({ error: 'token string is required' });
-        }
-        if (token.length > 2048) {
-            return res.status(400).json({ error: 'Token too long' });
-        }
-        saucepanToken = token.trim();
-        console.log('[cl-helper] Saucepan token stored');
-        res.json({ ok: true });
-    });
+    router.post('/saucepan-set-token', withProviderProfile((req, res, profile) => {
+        const value = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
+        if (!visibleCredential(value, 2048)) return res.status(400).json({ error:'Invalid Saucepan token' });
+        saucepanSessions.set(profile, { value });
+        return res.json({ ok:true });
+    }));
 
     // Clear stored Saucepan token
-    router.post('/saucepan-clear-token', (_req, res) => {
-        saucepanToken = null;
-        console.log('[cl-helper] Saucepan token cleared');
-        res.json({ ok: true });
-    });
+    router.post('/saucepan-clear-token', withProviderProfile((_req, res, profile) => {
+        saucepanSessions.delete(profile);
+        return res.json({ ok:true });
+    }));
 
     // Validate stored Saucepan token
-    router.get('/saucepan-validate', async (_req, res) => {
-        if (!saucepanToken) {
-            return res.json({ valid: false, reason: 'no token stored' });
-        }
-        try {
-            const response = await testSaucepanToken(saucepanToken);
-            if (response.ok) {
-                res.json({ valid: true });
-            } else {
-                const text = await readSaucepanBody(response).catch(() => '');
-                console.warn(`[cl-helper] Saucepan validate failed: HTTP ${response.status}`);
-                res.json({ valid: false, reason: `HTTP ${response.status}: ${text.slice(0, 200)}` });
-            }
-        } catch (err) {
-            console.error('[cl-helper] Saucepan validate error:', err.message);
-            res.json({ valid: false, reason: err.message });
-        }
-    });
+    router.get('/saucepan-validate', withProviderProfile(providerProxy(async (_req, res, profile, upstream) => {
+        const current = saucepanSessions.get(profile);
+        if (!current?.value) return res.json({ valid:false, reason:'No token stored' });
+        const response = await testSaucepanToken(current.value, upstream);
+        await response.body?.cancel();
+        if (saucepanSessions.get(profile) !== current) return sessionChanged(res);
+        expireSession(saucepanSessions, profile, current, response.status, true);
+        return response.ok
+            ? res.json({ valid:true })
+            : res.json({ valid:false, reason:`HTTP ${response.status}` });
+    })));
 
-    const handleProxy = async (req, res) => {
-        const targetPath = '/' + req.params[0];
-        const normalizedPath = new URL(targetPath, SAUCEPAN_BASE).pathname;
-        if (!SAUCEPAN_ALLOWED_PATHS.some(re => re.test(normalizedPath))) {
-            console.warn(`[cl-helper] Saucepan proxy blocked: ${normalizedPath}`);
-            return res.status(403).json({ error: 'Proxy path not allowed' });
+    const handleProxy = withProviderProfile(providerProxy(async (req, res, profile, upstream) => {
+        const url = catalogProxyTarget(req, SAUCEPAN_BASE);
+        if (!url || !SAUCEPAN_ALLOWED_PATHS.some(re => re.test(url.pathname))) {
+            return res.status(403).json({ error:'Proxy target not allowed' });
         }
-
-        const targetUrl = new URL(targetPath, SAUCEPAN_BASE);
-        targetUrl.search = new URL(req.url, 'http://localhost').search;
-        if (targetUrl.hostname !== SAUCEPAN_HOSTNAME) {
-            return res.status(403).json({ error: `Proxy target must be ${SAUCEPAN_HOSTNAME}` });
-        }
-
+        const normalizedPath = url.pathname;
         const isCdn = normalizedPath.startsWith('/cdn/');
         const isPost = req.method === 'POST';
         let bodyStr = null;
@@ -1904,57 +2023,24 @@ function registerSaucepanRoutes(router) {
             bodyStr = JSON.stringify(sanitized);
         }
 
-        const headers = {
-            'User-Agent': SAUCEPAN_UA,
-            'Accept': isCdn ? 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8' : '*/*',
-            // Deliberately omits zstd: undici auto-decompresses gzip/deflate/br,
-            // and Saucepan should respect the negotiated encoding. The zstd
-            // fallback in readSaucepanBody covers servers that ignore us.
-            'Accept-Encoding': 'gzip, deflate, br',
-            'Origin': SAUCEPAN_ORIGIN,
-            'Referer': SAUCEPAN_ORIGIN + '/',
-            'x-saucepan-client-version': '1',
-        };
+        const current = isCdn ? null : saucepanSessions.get(profile);
+        const headers = saucepanHeaders(current?.value);
+        if (isCdn) headers.Accept = 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8';
         if (isPost) headers['Content-Type'] = 'application/json';
-        if (saucepanToken && !isCdn) headers['Authorization'] = `Bearer ${saucepanToken}`;
-
-        try {
-            const response = await fetch(targetUrl.toString(), {
-                method: req.method,
-                headers,
-                body: bodyStr ?? undefined,
-                redirect: 'follow',
-            });
-
-            // CDN images: return binary bytes straight back; do not run through
-            // the zstd/text reader used for API responses.
-            if (isCdn) {
-                const contentLength = parseInt(response.headers.get('content-length'), 10);
-                if (contentLength > SAUCEPAN_MAX_BYTES) {
-                    return res.status(413).json({ error: 'Saucepan image too large' });
-                }
-                const buf = Buffer.from(await response.arrayBuffer());
-                if (buf.length > SAUCEPAN_MAX_BYTES) {
-                    return res.status(413).json({ error: 'Saucepan image too large' });
-                }
-                res.status(response.status);
-                res.set('Content-Type', response.headers.get('content-type') || 'image/jpeg');
-                // Saucepan serves images immutable; keeping its cache headers
-                // stops the browser re-requesting every avatar through us.
-                const cacheControl = response.headers.get('cache-control');
-                if (cacheControl) res.set('Cache-Control', cacheControl);
-                return res.send(buf);
-            }
-
-            const text = await readSaucepanBody(response);
-            res.status(response.status);
-            res.set('Content-Type', response.headers.get('content-type') || 'application/json');
-            res.send(text);
-        } catch (err) {
-            console.error('[cl-helper] Saucepan proxy error:', err.message);
-            res.status(502).json({ error: `Failed to reach Saucepan: ${err.message}` });
+        const response = await upstream(url.toString(), { method:req.method, headers, body:bodyStr ?? undefined });
+        if (!isCdn && saucepanSessions.get(profile) !== current) {
+            await response.body?.cancel();
+            return sessionChanged(res);
         }
-    };
+        if (!isCdn) expireSession(saucepanSessions, profile, current, response.status, true);
+        if (!response.ok) return providerFailure(res, response);
+        if (isCdn) return sendCatalogResponse(res, response, 'image', SAUCEPAN_MAX_BYTES);
+        const body = await readSaucepanBody(response);
+        if (saucepanSessions.get(profile) !== current) return sessionChanged(res);
+        res.set('X-Content-Type-Options', 'nosniff');
+        return res.status(response.status).type('application/json').send(body);
+    }));
+
 
     router.get('/saucepan-proxy/*', handleProxy);
     router.post('/saucepan-proxy/*', handleProxy);
@@ -1969,7 +2055,6 @@ function registerSaucepanRoutes(router) {
 // file-list blob; image bytes themselves come from per-file URLs handled by
 // the regular media downloader. Browser-shaped headers fix the 400.
 
-const DROPBOX_HOSTNAME = 'www.dropbox.com';
 const DROPBOX_BASE = 'https://www.dropbox.com';
 const DROPBOX_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 const DROPBOX_MAX_BYTES = 5 * 1024 * 1024;
@@ -1978,49 +2063,44 @@ const DROPBOX_ALLOWED_PATHS = [
     /^\/scl\/fi\/[A-Za-z0-9_-]+\/[^/]+$/,
 ];
 
+async function fetchDropboxPage(url, signal) {
+    const sharePath = url.pathname.replace(/\/$/, '');
+    for (let hop = 0; hop <= 2; hop++) {
+        const response = await fetch(url.toString(), {
+            headers:{
+                'User-Agent':DROPBOX_UA,
+                Accept:'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+                'Accept-Language':'en-US,en;q=0.9',
+                'Sec-Fetch-Dest':'document', 'Sec-Fetch-Mode':'navigate', 'Sec-Fetch-Site':'none',
+            },
+            redirect:'manual', signal,
+        });
+        if (![301, 302, 303, 307, 308].includes(response.status)) return response;
+        const location = response.headers.get('location');
+        await response.body?.cancel();
+        if (!location || hop === 2) throw new Error('Dropbox redirect unavailable');
+        const next = new URL(location, url);
+        if (next.origin !== DROPBOX_BASE || next.username || next.password ||
+            next.pathname.replace(/\/$/, '') !== sharePath || Buffer.byteLength(next.search) > 8192) {
+            throw new Error('Dropbox redirect not allowed');
+        }
+        url = next;
+    }
+}
+
 function registerDropboxRoutes(router) {
-    router.get('/dropbox-proxy/*', async (req, res) => {
-        const targetPath = '/' + req.params[0];
-        const normalizedPath = new URL(targetPath, DROPBOX_BASE).pathname;
-        if (!DROPBOX_ALLOWED_PATHS.some(re => re.test(normalizedPath))) {
-            return res.status(403).json({ error: 'Proxy path not allowed' });
+    router.get('/dropbox-proxy/*', providerProxy(async (req, res, _profile, _upstream, signal) => {
+        const url = catalogProxyTarget(req, DROPBOX_BASE);
+        if (!url || !DROPBOX_ALLOWED_PATHS.some(re => re.test(url.pathname))) {
+            return res.status(403).json({ error:'Proxy target not allowed' });
         }
-
-        const targetUrl = new URL(targetPath, DROPBOX_BASE);
-        targetUrl.search = new URL(req.url, 'http://localhost').search;
-        if (targetUrl.hostname !== DROPBOX_HOSTNAME) {
-            return res.status(403).json({ error: `Proxy target must be ${DROPBOX_HOSTNAME}` });
-        }
-
-        try {
-            const response = await fetch(targetUrl.toString(), {
-                method: 'GET',
-                headers: {
-                    'User-Agent': DROPBOX_UA,
-                    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-                    'Accept-Language': 'en-US,en;q=0.9',
-                    'Sec-Fetch-Dest': 'document',
-                    'Sec-Fetch-Mode': 'navigate',
-                    'Sec-Fetch-Site': 'none',
-                },
-                redirect: 'follow',
-            });
-            const text = await response.text();
-            if (!response.ok) {
-                console.warn(`[cl-helper] Dropbox returned HTTP ${response.status} for ${targetUrl.toString()}`);
-                console.warn(`[cl-helper] Dropbox response body (first 500 chars): ${text.slice(0, 500)}`);
-            }
-            if (text.length > DROPBOX_MAX_BYTES) {
-                return res.status(502).json({ error: `Dropbox response exceeded ${DROPBOX_MAX_BYTES} bytes` });
-            }
-            res.status(response.status);
-            res.set('Content-Type', response.headers.get('content-type') || 'text/html; charset=utf-8');
-            res.send(text);
-        } catch (err) {
-            console.error('[cl-helper] Dropbox proxy error:', err.message);
-            res.status(502).json({ error: `Failed to reach Dropbox: ${err.message}` });
-        }
-    });
+        const response = await fetchDropboxPage(url, signal);
+        if (!response.ok) return providerFailure(res, response);
+        const body = await readCatalogBody(response, DROPBOX_MAX_BYTES);
+        res.set('X-Content-Type-Options', 'nosniff');
+        res.set('Cache-Control', 'no-store');
+        return res.status(response.status).type('text/plain').send(body);
+    }));
 }
 
 // =============================================================================
@@ -2051,6 +2131,7 @@ function cdpHttpBase(endpoint) {
     if (u.protocol !== 'http:' && u.protocol !== 'https:') {
         throw new Error('Browser endpoint must be an http(s) or ws(s) URL');
     }
+    if (u.username || u.password) throw new Error('Browser endpoint must not include credentials');
     u.pathname = '/';
     u.search = '';
     u.hash = '';
@@ -2063,6 +2144,17 @@ function withTimeout(promise, ms, label) {
         promise,
         new Promise((_, rej) => { timer = setTimeout(() => rej(new Error(`${label} timed out after ${ms}ms`)), ms); }),
     ]).finally(() => clearTimeout(timer));
+}
+
+async function readBrowserVersion(base, timeout) {
+    const response = await fetch(`${base}/json/version`, {
+        redirect:'error', signal:AbortSignal.timeout(timeout),
+    });
+    if (!response.ok) {
+        await response.body?.cancel();
+        throw new Error(`Browser endpoint returned HTTP ${response.status}`);
+    }
+    return JSON.parse((await readCatalogBody(response, 64 * 1024)).toString('utf8'));
 }
 
 class CdpClient {
@@ -2083,27 +2175,22 @@ class CdpClient {
 
     static async connect(endpoint) {
         const base = cdpHttpBase(endpoint);
-        let resp;
+        let info;
         try {
-            resp = await withTimeout(fetch(`${base}/json/version`), CDP_CONNECT_TIMEOUT, 'Browser handshake');
-        } catch (e) {
-            throw new Error(`Could not reach the browser endpoint: ${e.message}`);
+            info = await readBrowserVersion(base, CDP_CONNECT_TIMEOUT);
+        } catch {
+            throw new Error('Could not reach the approved browser endpoint');
         }
-        if (!resp.ok) throw new Error(`Browser endpoint answered HTTP ${resp.status} on /json/version`);
-        const info = await resp.json().catch(() => null);
-        if (!info?.webSocketDebuggerUrl) throw new Error('That endpoint did not advertise a DevTools websocket (is it a CDP endpoint?)');
-
-        // Chrome binds CDP to loopback and reports that, so anything reached across the network
-        // advertises a host we cannot dial; re-point the socket at the one the user gave us.
-        let wsUrl = info.webSocketDebuggerUrl;
-        try {
-            const reported = new URL(wsUrl);
-            const given = new URL(base);
-            reported.host = given.host;
-            // Carry the scheme too: a TLS-terminated endpoint dialed as plain ws:// never connects.
-            reported.protocol = given.protocol === 'https:' ? 'wss:' : 'ws:';
-            wsUrl = reported.toString();
-        } catch { /* use as reported */ }
+        if (typeof info?.webSocketDebuggerUrl !== 'string') {
+            throw new Error('That endpoint did not advertise a DevTools websocket (is it a CDP endpoint?)');
+        }
+        const reported = new URL(info.webSocketDebuggerUrl);
+        if (!/^\/devtools\/browser\/[a-zA-Z0-9_-]+$/.test(reported.pathname)) {
+            throw new Error('Invalid DevTools websocket path');
+        }
+        // Chrome advertises its local socket. Use only its path and the trusted endpoint origin.
+        const wsUrl = new URL(reported.pathname, base);
+        wsUrl.protocol = wsUrl.protocol === 'https:' ? 'wss:' : 'ws:';
 
         const ws = new WebSocket(wsUrl);
         try {
@@ -2187,6 +2274,10 @@ class CdpPage {
         const loaded = this.client.waitFor('Page.loadEventFired', this.sessionId, timeout);
         await this.send('Page.navigate', { url });
         await loaded;
+        const origin = await this.evaluate('location.origin');
+        if (origin !== new URL(url).origin) {
+            throw new Error('Browser navigation left the approved origin');
+        }
     }
 
     async evaluate(expression, { timeout = CDP_COMMAND_TIMEOUT } = {}) {
@@ -2271,6 +2362,8 @@ class CdpPage {
             }
 
             if (!requestId && msg.method === 'Network.responseReceived') {
+                // a cross-origin call's CORS preflight answers first, empty, on the same url
+                if (msg.params?.type === 'Preflight') return;
                 if (re.test(msg.params?.response?.url || '')) { requestId = msg.params.requestId; markStarted(true); }
                 return;
             }
@@ -2303,6 +2396,33 @@ class CdpPage {
     }
 }
 
+// Serialized into the dedicated browser context for bounded in-page proxy responses.
+async function readJanitoraiText(response) {
+    const limit = 8 * 1024 * 1024;
+    if (Number(response.headers.get('content-length')) > limit) {
+        await response.body?.cancel();
+        throw new Error('Provider response too large');
+    }
+    if (!response.body) return '';
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let length = 0, text = '';
+    try {
+        for (;;) {
+            const { done, value } = await reader.read();
+            if (done) return text + decoder.decode();
+            length += value.byteLength;
+            if (length > limit) {
+                await reader.cancel();
+                throw new Error('Provider response too large');
+            }
+            text += decoder.decode(value, { stream:true });
+        }
+    } finally {
+        reader.releaseLock();
+    }
+}
+
 /** Build an in-page fetch against janitorai, as an expression string for Runtime.evaluate. */
 function janitoraiCall(method, path, body, token) {
     const headers = { Accept: 'application/json' };
@@ -2315,27 +2435,38 @@ function janitoraiCall(method, path, body, token) {
         ...(body ? { body: JSON.stringify(body) } : {}),
     };
     return `(async () => {
-        const r = await fetch(${JSON.stringify(path)}, ${JSON.stringify(init)});
-        const t = await r.text();
+        if (location.origin !== ${JSON.stringify(JANITORAI_ORIGIN)}) throw new Error('Unexpected page origin');
+        const r = await fetch(${JSON.stringify(path)}, {
+            ...${JSON.stringify(init)}, redirect:'error', credentials:'same-origin', signal:AbortSignal.timeout(15000),
+        });
+        const t = await (${readJanitoraiText.toString()})(r);
         let d = null; try { d = JSON.parse(t); } catch {}
         return { status: r.status, data: d, text: d ? null : t.slice(0, 400) };
     })()`;
 }
 
-const JANITORAI_COOKIE = 'sb-auth-auth-token';
+const JANITORAI_COOKIE_DEFAULT = 'sb-mcmzxtzommpnxkynddbo-auth-token';
+const JANITORAI_COOKIE_LEGACY = 'sb-auth-auth-token';
+// end-anchored so the PKCE -code-verifier cookies on the same stem never match
+const JANITORAI_SESSION_COOKIE_RE = /^sb-[a-z0-9][a-z0-9-]*-auth-token(\.\d+)?$/;
 // Browsers cap a cookie near 4KB, so supabase splits a larger session across `<name>.0`, `.1`,
 // ... and then does NOT write the unsuffixed one. Whether a given account crosses the line
 // depends on its JWT claims, which is why an exact-name read works for some people and reports
 // a perfectly good session as missing for others.
 const JANITORAI_COOKIE_CHUNK_LIMIT = 3180;
+let janitoraiLearnedCookie = '';
 
-/** Join the session cookie back together, chunked or not. '' when absent. */
-function readJanitoraiCookie(cookies) {
-    const whole = cookies.find(c => c.name === JANITORAI_COOKIE)?.value;
+function janitoraiCookieName() {
+    return janitoraiLearnedCookie || JANITORAI_COOKIE_DEFAULT;
+}
+
+function readJanitoraiCookie(cookies, name) {
+    const whole = cookies.find(c => c.name === name)?.value;
     if (whole) return whole;
+    const prefix = name + '.';
     const chunks = cookies
-        .map(c => ({ n: Number(new RegExp(`^${JANITORAI_COOKIE}\\.(\\d+)$`).exec(c.name)?.[1]), value: c.value }))
-        .filter(c => Number.isInteger(c.n))
+        .filter(c => c.name.startsWith(prefix) && /^\d+$/.test(c.name.slice(prefix.length)))
+        .map(c => ({ n: Number(c.name.slice(prefix.length)), value: c.value }))
         .sort((a, b) => a.n - b.n);
     // A gap means a chunk expired or was evicted; a partial join decodes to garbage, so treat
     // the session as absent rather than handing back half a token.
@@ -2343,17 +2474,93 @@ function readJanitoraiCookie(cookies) {
     return chunks.map(c => c.value).join('');
 }
 
-/** Pull the access token out of janitorai's supabase session cookie. '' when absent. */
-function readJanitoraiToken(cookies) {
-    const raw = readJanitoraiCookie(cookies);
-    if (!raw) return { token: '', cookie: '' };
+function decodeJanitoraiSession(raw) {
     try {
         const dec = decodeURIComponent(raw);
         const json = dec.startsWith('base64-') ? Buffer.from(dec.slice(7), 'base64').toString('utf8') : dec;
-        return { token: JSON.parse(json).access_token || '', cookie: raw };
+        const s = JSON.parse(json);
+        return { token: s?.access_token || '', refreshToken: s?.refresh_token || '', userId: s?.user?.id || '' };
     } catch {
-        return { token: '', cookie: raw };
+        return { token: '', refreshToken: '', userId: '' };
     }
+}
+
+function janitoraiSessionCookieBases(cookies) {
+    const bases = new Set();
+    for (const c of cookies) {
+        if (JANITORAI_SESSION_COOKIE_RE.test(c.name)) bases.add(c.name.replace(/\.\d+$/, ''));
+    }
+    return [...bases];
+}
+
+function readJanitoraiToken(cookies) {
+    const ours = [...new Set([janitoraiCookieName(), JANITORAI_COOKIE_DEFAULT])];
+    for (const name of janitoraiSessionCookieBases(cookies)) {
+        if (ours.includes(name) || name === JANITORAI_COOKIE_LEGACY) continue;
+        const raw = readJanitoraiCookie(cookies, name);
+        const s = raw ? decodeJanitoraiSession(raw) : null;
+        if (s?.token) {
+            janitoraiLearnedCookie = name;
+            return { ...s, cookie: raw, name };
+        }
+    }
+    let unreadable = null;
+    for (const name of [...ours, JANITORAI_COOKIE_LEGACY]) {
+        const raw = readJanitoraiCookie(cookies, name);
+        if (!raw) continue;
+        const s = decodeJanitoraiSession(raw);
+        if (s.token) return { ...s, cookie: raw, name };
+        unreadable ??= { ...s, cookie: raw, name };
+    }
+    return unreadable || { token: '', cookie: '', refreshToken: '', userId: '', name: '' };
+}
+
+function janitoraiAuthMessage(body) {
+    try {
+        const j = JSON.parse(body);
+        if (j?.access_token) return '';
+        return String(j?.message || j?.error_description || j?.msg || '').slice(0, 200);
+    } catch {
+        return '';
+    }
+}
+
+function janitoraiLoginFailureMessage(state, addedCookies) {
+    const said = state?.authMessage || state?.message;
+    if (said) return `Login did not produce a session. JanitorAI said: "${said}".`;
+    const onLogin = /^\/login(\/|$)/.test(state?.path || '');
+    if (state?.turnstile === 'pending' && onLogin) {
+        return 'Cloudflare\'s "Verify you are human" check on the JanitorAI sign-in form did not pass, so the sign-in was never sent. '
+            + 'Cloudflare asks for it when the connection looks unusual, most often a VPN or proxy: switch it off and sign in again.';
+    }
+    if (state?.path && !onLogin) {
+        const added = addedCookies?.length ? addedCookies.join(', ') : 'none';
+        return 'The sign-in seems to have gone through (the page left /login), but no session cookie was found. '
+            + 'JanitorAI may have changed how it stores the session; please report this. '
+            + `Cookies the sign-in added: ${added}.`;
+    }
+    return state?.title
+        ? `Login did not produce a session. The page was "${state.title}".`
+        : 'Login did not produce a session.';
+}
+
+function janitoraiJwtClaims(token) {
+    try {
+        return JSON.parse(Buffer.from(String(token).split('.')[1].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8')) || null;
+    } catch {
+        return null;
+    }
+}
+
+// older builds wrote an empty user, which the chat page reads as signed out
+function janitoraiSessionToInject(browser, clientToken, refreshToken) {
+    const token = clientToken || browser.token;
+    if (!token) return null;
+    const sub = janitoraiJwtClaims(token)?.sub;
+    if (browser.token && browser.userId && (!sub || browser.userId === sub)) return null;
+    return clientToken
+        ? { accessToken: clientToken, refreshToken }
+        : { accessToken: browser.token, refreshToken: browser.refreshToken };
 }
 
 const CF_CHALLENGE_RE = /just a moment|checking your browser|attention required|access restricted|verifying you are human/i;
@@ -2449,11 +2656,8 @@ async function waitForCloudflare(page) {
  */
 async function injectJanitoraiSession(page, accessToken, refreshToken) {
     if (!accessToken) return false;
-    let expiresAt = Math.floor(Date.now() / 1000) + 3600;
-    try {
-        const claims = JSON.parse(Buffer.from(String(accessToken).split('.')[1].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'));
-        if (claims?.exp) expiresAt = claims.exp;
-    } catch { /* keep the default */ }
+    const claims = janitoraiJwtClaims(accessToken) || {};
+    const expiresAt = claims.exp || Math.floor(Date.now() / 1000) + 3600;
 
     const session = {
         access_token: accessToken,
@@ -2461,26 +2665,44 @@ async function injectJanitoraiSession(page, accessToken, refreshToken) {
         expires_in: Math.max(60, expiresAt - Math.floor(Date.now() / 1000)),
         expires_at: expiresAt,
         refresh_token: refreshToken || '',
-        user: {},
+        user: {
+            id: claims.sub || '',
+            aud: claims.aud || 'authenticated',
+            role: claims.role || 'authenticated',
+            email: claims.email || '',
+            phone: claims.phone || '',
+            app_metadata: claims.app_metadata || {},
+            user_metadata: claims.user_metadata || {},
+            is_anonymous: !!claims.is_anonymous,
+        },
     };
     const value = 'base64-' + Buffer.from(JSON.stringify(session), 'utf8').toString('base64');
 
-    // Match supabase's own storage shape: one cookie when it fits, otherwise numbered chunks and
-    // no unsuffixed cookie. A single oversized cookie is dropped by the browser, which reads to
-    // the site as signed out.
-    const parts = [];
-    if (value.length <= JANITORAI_COOKIE_CHUNK_LIMIT) {
-        parts.push([JANITORAI_COOKIE, value]);
-    } else {
-        for (let i = 0, n = 0; i < value.length; i += JANITORAI_COOKIE_CHUNK_LIMIT, n++) {
-            parts.push([`${JANITORAI_COOKIE}.${n}`, value.slice(i, i + JANITORAI_COOKIE_CHUNK_LIMIT)]);
-        }
-    }
-
     try {
-        // Stale cookies from the other shape would otherwise win the read and pin a dead session.
-        for (const name of [JANITORAI_COOKIE, ...Array.from({ length: 8 }, (_, i) => `${JANITORAI_COOKIE}.${i}`)]) {
-            try { await page.send('Network.deleteCookies', { name, domain: 'janitorai.com', path: '/' }); } catch {}
+        const jar = await page.cookies([JANITORAI_ORIGIN]);
+        readJanitoraiToken(jar); // learns the site's current cookie name
+        const cookieName = janitoraiCookieName();
+
+        // supabase's shape: one cookie when it fits, else numbered chunks (an oversized cookie is dropped)
+        const parts = [];
+        if (value.length <= JANITORAI_COOKIE_CHUNK_LIMIT) {
+            parts.push([cookieName, value]);
+        } else {
+            for (let i = 0, n = 0; i < value.length; i += JANITORAI_COOKIE_CHUNK_LIMIT, n++) {
+                parts.push([`${cookieName}.${n}`, value.slice(i, i + JANITORAI_COOKIE_CHUNK_LIMIT)]);
+            }
+        }
+
+        const stale = new Map();
+        const addStale = (name, domain, path) => stale.set(`${name}|${domain}|${path}`, { name, domain, path });
+        for (const c of jar) {
+            if (JANITORAI_SESSION_COOKIE_RE.test(c.name)) addStale(c.name, c.domain || 'janitorai.com', c.path || '/');
+        }
+        for (const base of new Set([cookieName, JANITORAI_COOKIE_DEFAULT, JANITORAI_COOKIE_LEGACY])) {
+            for (const name of [base, ...Array.from({ length: 8 }, (_, i) => `${base}.${i}`)]) addStale(name, 'janitorai.com', '/');
+        }
+        for (const c of stale.values()) {
+            try { await page.send('Network.deleteCookies', c); } catch {}
         }
         for (const [name, chunk] of parts) {
             await page.send('Network.setCookie', {
@@ -2683,7 +2905,7 @@ async function probeManagedUserAgent(binary) {
             await new Promise(r => setTimeout(r, 500));
             if (exited) return null;          // it died; anything on that port is not ours
             try {
-                const info = await (await fetch(`http://127.0.0.1:${probePort}/json/version`)).json();
+                const info = await readBrowserVersion(`http://127.0.0.1:${probePort}`, 1000);
                 const ua = String(info['User-Agent'] || '');
                 if (!ua) continue;
                 // Cross-check: the UA must name the same Chrome as the browser that produced it.
@@ -2810,7 +3032,7 @@ async function getManagedEndpoint(req, force = false) {
         const stateFile = join(profile, 'cl-managed-endpoint.json');
         try {
             const prev = JSON.parse(readFileSync(stateFile, 'utf8'));
-            if (prev?.endpoint) await closeBrowserViaCdp(prev.endpoint);
+            if (/^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(prev?.endpoint)) await closeBrowserViaCdp(prev.endpoint);
         } catch { /* no prior record */ }
         // A profile left locked by an unclean shutdown makes Chrome exit 21 in a loop.
         for (const f of ['SingletonLock', 'SingletonSocket', 'SingletonCookie']) {
@@ -2856,7 +3078,7 @@ async function getManagedEndpoint(req, force = false) {
             if (proc.signalCode !== null) throw new Error(`Browser was killed during startup (${proc.signalCode}).`);
             if (proc.exitCode !== null) throw new Error(`Browser exited immediately (code ${proc.exitCode}). Profile may be locked by another instance.`);
             try {
-                info = await (await fetch(`${endpoint}/json/version`)).json();
+                info = await readBrowserVersion(endpoint, 1000);
                 if (info?.Browser) break;
             } catch { /* not up yet */ }
             await new Promise(r => setTimeout(r, 400));
@@ -2889,7 +3111,11 @@ async function getManagedEndpoint(req, force = false) {
 async function resolveBrowserEndpoint(req, force = false) {
     const { endpoint, managed } = req.body ?? {};
     if (managed) return getManagedEndpoint(req, force);
-    return endpoint;
+    const allowed = process.env.CL_JANITORAI_CDP_ENDPOINT;
+    if (!allowed || cdpHttpBase(endpoint) !== cdpHttpBase(allowed)) {
+        throw new Error('JanitorAI endpoint mode requires the SillyTavern administrator to allow the endpoint');
+    }
+    return cdpHttpBase(allowed);
 }
 
 /**
@@ -2924,9 +3150,19 @@ function isSoftwareRenderer(renderer) {
 }
 
 function registerJanitoraiBrowserRoutes(router) {
+    // The managed browser and its cookies are server resources with one designated owner.
+    const guard = handler => (req, res, next) => {
+        const owner = process.env.CL_JANITORAI_PROFILE || 'default-user';
+        if (!req.user?.profile?.admin || req.user.profile.handle !== owner) {
+            return res.status(403).json({ ok:false, error:'JanitorAI browser is reserved for its administrator profile' });
+        }
+        return handler(req, res, next);
+    };
+    const get = (path, handler) => router.get(path, guard(handler));
+    const post = (path, handler) => router.post(path, guard(handler));
     // Managed-browser lifecycle. Start is idempotent and lazy everywhere else; this route exists
     // so the settings panel can start one on demand and report what happened.
-    router.post('/janitorai-managed/start', async (req, res) => {
+    post('/janitorai-managed/start', async (req, res) => {
         try {
             const endpoint = await getManagedEndpoint(req, true);
             res.json({ ok: true, endpoint, browser: _managed?.browser || null, binary: _managed?.binary || null });
@@ -2935,12 +3171,12 @@ function registerJanitoraiBrowserRoutes(router) {
         }
     });
 
-    router.post('/janitorai-managed/stop', async (req, res) => {
+    post('/janitorai-managed/stop', async (req, res) => {
         await stopManagedBrowser();
         res.json({ ok: true });
     });
 
-    router.get('/janitorai-managed/status', (req, res) => {
+    get('/janitorai-managed/status', (req, res) => {
         const running = !!(_managed && _managed.proc.exitCode === null && _managed.proc.signalCode === null);
         res.json({
             running,
@@ -2956,7 +3192,7 @@ function registerJanitoraiBrowserRoutes(router) {
 
     // Capability probe. Reports each check separately: "it failed" is useless when the fix
     // differs per check (wrong URL vs headless UA vs an active Cloudflare challenge).
-    router.post('/janitorai-browser-test', async (req, res) => {
+    post('/janitorai-browser-test', async (req, res) => {
         const checks = [];
         // optional keeps a row OUT of the verdict, painted as a warning: for signals that
         // correlate with trouble without deciding it.
@@ -3044,7 +3280,7 @@ function registerJanitoraiBrowserRoutes(router) {
     // janitorai.com so this is the only way credentials can work at all. The session goes back
     // to the caller; this process keeps nothing, though the browser profile on disk does hold
     // the logged-in cookies (thats what makes restarts painless).
-    router.post('/janitorai-browser-login', async (req, res) => {
+    post('/janitorai-browser-login', async (req, res) => {
         const { email, password } = req.body ?? {};
         if (typeof email !== 'string' || typeof password !== 'string' || !email || !password) {
             return res.status(400).json({ error: 'email and password are required' });
@@ -3061,13 +3297,15 @@ function registerJanitoraiBrowserRoutes(router) {
 
                 // A browser that is already signed in has nothing to log into: janitorai serves
                 // no form, and re-driving one would only risk the session it already holds.
-                const existing = readJanitoraiToken(await page.cookies([JANITORAI_ORIGIN]));
+                const before = await page.cookies([JANITORAI_ORIGIN]);
+                const existing = readJanitoraiToken(before);
                 if (existing.token) return { session: existing.cookie };
 
                 // React tracks value through its own descriptor, so a plain el.value = x is
                 // reverted on the next render; go through the native setter and fire input.
                 const filled = await page.evaluate(`
                     (() => {
+                        if (location.origin !== ${JSON.stringify(JANITORAI_ORIGIN)}) return false;
                         const set = (el, v) => {
                             Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, v);
                             el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -3089,24 +3327,25 @@ function registerJanitoraiBrowserRoutes(router) {
                 }
 
                 await new Promise(r => setTimeout(r, 2500));
+                // the page reports a refusal as a toast gone long before the wait below ends
+                const authCapture = page.captureResponse(/\/auth\/v1\/token/, { timeout: 1000 });
                 await page.evaluate(`
                     (() => {
+                        if (location.origin !== ${JSON.stringify(JANITORAI_ORIGIN)}) return false;
                         const b = [...document.querySelectorAll('button')]
                             .find(x => /sign in|log in|login/i.test(x.textContent || ''));
                         if (b) b.click();
                         return !!b;
                     })()`);
                 await new Promise(r => setTimeout(r, 13000));
+                const auth = await authCapture.wait();
 
                 const after = await page.cookies([JANITORAI_ORIGIN]);
                 const { token, cookie } = readJanitoraiToken(after);
                 if (!token) {
                     // Naming the session cookies we can see separates "the sign-in was refused"
                     // from "a session exists but we could not read it".
-                    // Session cookie and chunks only; a fresh login leaves PKCE verifiers on the
-                    // same prefix.
-                    const chunkName = new RegExp(`^${JANITORAI_COOKIE}\\.\\d+$`);
-                    const seen = after.map(c => c.name).filter(n => n === JANITORAI_COOKIE || chunkName.test(n));
+                    const seen = after.map(c => c.name).filter(n => JANITORAI_SESSION_COOKIE_RE.test(n));
                     if (seen.length) {
                         throw new Error(`Signed in, but the session cookie could not be read (${seen.join(', ')}). Please report this.`);
                     }
@@ -3119,12 +3358,15 @@ function registerJanitoraiBrowserRoutes(router) {
                             const text = [...document.querySelectorAll('[role="alert"], [class*="error" i], [class*="Error"]')]
                                 .map(el => (el.textContent || '').trim())
                                 .filter(t => t && t.length < 160 && !seen.has(t) && seen.add(t));
-                            return { path: location.pathname, title: document.title, message: text[0] || '' };
+                            const human = document.querySelector('input[name="cf-turnstile-response"]');
+                            return {
+                                path: location.pathname, title: document.title, message: text[0] || '',
+                                turnstile: human ? (human.value ? 'passed' : 'pending') : 'none',
+                            };
                         })()`).catch(() => null);
-                    const said = state?.message
-                        ? ` JanitorAI said: "${state.message}".`
-                        : (state?.title ? ` The page was "${state.title}".` : '');
-                    throw new Error(`Login did not produce a session.${said}`);
+                    const had = new Set(before.map(c => c.name));
+                    const added = [...new Set(after.map(c => c.name).filter(n => !had.has(n)))];
+                    throw new Error(janitoraiLoginFailureMessage({ ...state, authMessage: janitoraiAuthMessage(auth?.text) }, added));
                 }
                 return { session: cookie };
             });
@@ -3138,7 +3380,7 @@ function registerJanitoraiBrowserRoutes(router) {
     // Puts a session Character Library already holds into the browser. A pasted token authorises
     // our own API calls on its own, but the chat UI renders no composer for a signed-out browser,
     // so extraction needs the session to exist there as a cookie too.
-    router.post('/janitorai-browser-session', async (req, res) => {
+    post('/janitorai-browser-session', async (req, res) => {
         const { token, refreshToken } = req.body ?? {};
         if (typeof token !== 'string' || !token) {
             return res.status(400).json({ error: 'token is required' });
@@ -3169,7 +3411,7 @@ function registerJanitoraiBrowserRoutes(router) {
     // that still holds the account. Cloudflare's own cookies are kept deliberately: they are not
     // account state, and dropping them buys a fresh challenge for nothing. No navigation either,
     // Network.getCookies filters by url on its own.
-    router.post('/janitorai-browser-logout', async (req, res) => {
+    post('/janitorai-browser-logout', async (req, res) => {
         try {
             const endpoint = await resolveBrowserEndpoint(req);
             const cleared = await withJanitoraiPage(endpoint, async (page) => {
@@ -3198,7 +3440,7 @@ function registerJanitoraiBrowserRoutes(router) {
     // Browse transport. Runs an ordinary same-origin fetch inside the hosted browser, which is
     // the only place a cf_clearance cookie exists, and hands back status + body verbatim. This
     // is what lets the provider work without the companion userscript.
-    router.post('/janitorai-browser-fetch', async (req, res) => {
+    post('/janitorai-browser-fetch', async (req, res) => {
         const { path: reqPath, token } = req.body ?? {};
         if (typeof reqPath !== 'string' || !reqPath.startsWith('/hampter/') || reqPath.length > 2048) {
             return res.status(400).json({ error: 'path must be a /hampter/ path' });
@@ -3234,29 +3476,48 @@ function registerJanitoraiBrowserRoutes(router) {
             return res.status(400).json({ error: 'jsonBody too large' });
         }
 
+        const controller = new AbortController();
+        const disconnect = () => controller.abort();
+        res.once('close', disconnect);
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(60000)]);
+        let started = false;
         try {
-            const warm = await getWarmPage(await resolveBrowserEndpoint(req));
-            const out = await warm.page.evaluate(`(async () => {
+            const out = await withLibraryResource(req.user.profile.handle, async () => {
+                signal.throwIfAborted();
+                started = true;
+                const warm = await getWarmPage(await resolveBrowserEndpoint(req));
+                signal.throwIfAborted();
+                return warm.page.evaluate(`(async () => {
                 const h = { Accept: 'application/json' };
                 ${token ? `h.Authorization = 'Bearer ' + ${JSON.stringify(token)};` : ''}
-                const init = { credentials: 'include', headers: h, method: ${JSON.stringify(method)} };
+                if (location.origin !== ${JSON.stringify(JANITORAI_ORIGIN)}) throw new Error('Unexpected page origin');
+                const init = {
+                    credentials:'same-origin', redirect:'error', signal:AbortSignal.timeout(15000),
+                    headers:h, method:${JSON.stringify(method)},
+                };
                 ${jsonBody !== undefined ? `h['Content-Type'] = 'application/json'; init.body = ${JSON.stringify(JSON.stringify(jsonBody))};` : ''}
                 const r = await fetch(${JSON.stringify(safePath)}, init);
-                return { status: r.status, body: await r.text(), retryAfter: r.headers.get('retry-after') || '' };
+                return { status: r.status, body: await (${readJanitoraiText.toString()})(r), retryAfter: r.headers.get('retry-after') || '' };
             })()`);
+            }, { background:true, signal });
+            if (controller.signal.aborted) return;
             res.json({ ok: true, status: out?.status ?? 0, body: out?.body ?? '', retryAfter: out?.retryAfter || '' });
         } catch (err) {
-            // A dead or navigated-away page must not poison every later request.
-            await closeWarmPage().catch(() => {});
-            console.warn('[cl-helper] JanitorAI browser fetch failed:', err.message);
-            res.status(502).json({ ok: false, error: err.message });
+            if (controller.signal.aborted) return;
+            if (signal.aborted || err?.status === 503) {
+                return res.status(503).json({ ok:false, error:'JanitorAI browser is busy' });
+            }
+            if (started) await closeWarmPage().catch(() => {});
+            res.status(502).json({ ok:false, error:'JanitorAI browser request failed' });
+        } finally {
+            res.off('close', disconnect);
         }
     });
 
     // Recovers one character's definition. Public definitions come straight off the detail
     // response; withheld ones are reconstructed from the prompt JanitorAI itself builds when a
     // chat message is sent, captured off the wire. Account settings are snapshotted and put back.
-    router.post('/janitorai-extract', async (req, res) => {
+    post('/janitorai-extract', async (req, res) => {
         const { characterId, token: clientToken, refreshToken } = req.body ?? {};
         if (typeof characterId !== 'string' || !JANITORAI_UUID_RE.test(characterId)) {
             return res.status(400).json({ error: 'characterId must be a JanitorAI character uuid' });
@@ -3277,14 +3538,13 @@ function registerJanitoraiBrowserRoutes(router) {
                 // keeps a self-refreshing token of its own, so prefer that and treat a session
                 // inside the browser as a fallback: requiring the browser to be independently
                 // signed in would refuse perfectly good credentials the user already gave us.
-                const browserToken = readJanitoraiToken(await page.cookies([JANITORAI_ORIGIN])).token;
-                const token = clientToken || browserToken;
+                const browser = readJanitoraiToken(await page.cookies([JANITORAI_ORIGIN]));
+                const token = clientToken || browser.token;
 
                 // The chat UI renders no composer for a signed-out browser, so the session has
                 // to exist as a cookie too, not just as a Bearer on our fetches.
-                if (clientToken && !browserToken) {
-                    await injectJanitoraiSession(page, clientToken, refreshToken);
-                }
+                const inject = janitoraiSessionToInject(browser, clientToken, refreshToken);
+                if (inject) await injectJanitoraiSession(page, inject.accessToken, inject.refreshToken);
 
                 const detailRes = await page.evaluate(janitoraiCall('GET', `/hampter/characters/${characterId}`, null, token));
                 if (detailRes.status === 404) throw new Error('That character no longer exists on JanitorAI.');
@@ -3309,7 +3569,7 @@ function registerJanitoraiBrowserRoutes(router) {
     // creator forbids proxies, so no prompt is ever handed back. Asks the site's own model to
     // copy its context out instead. The result is MODEL OUTPUT and is labelled as such all the
     // way to the card; it is never fed to an update check.
-    router.post('/janitorai-recover', async (req, res) => {
+    post('/janitorai-recover', async (req, res) => {
         const { characterId, token: clientToken, refreshToken, jobId } = req.body ?? {};
         if (typeof characterId !== 'string' || !JANITORAI_UUID_RE.test(characterId)) {
             return res.status(400).json({ error: 'characterId must be a JanitorAI character uuid' });
@@ -3341,11 +3601,10 @@ function registerJanitoraiBrowserRoutes(router) {
                 await page.goto(`${JANITORAI_ORIGIN}/`, { timeout: CDP_NAV_TIMEOUT });
                 await new Promise(r => setTimeout(r, 3500));
 
-                const browserToken = readJanitoraiToken(await page.cookies([JANITORAI_ORIGIN])).token;
-                const token = clientToken || browserToken;
-                if (clientToken && !browserToken) {
-                    await injectJanitoraiSession(page, clientToken, refreshToken);
-                }
+                const browser = readJanitoraiToken(await page.cookies([JANITORAI_ORIGIN]));
+                const token = clientToken || browser.token;
+                const inject = janitoraiSessionToInject(browser, clientToken, refreshToken);
+                if (inject) await injectJanitoraiSession(page, inject.accessToken, inject.refreshToken);
                 if (!token) throw new Error('This needs a JanitorAI account. Sign in under Settings > Online > JanitorAI.');
 
                 const detailRes = await page.evaluate(janitoraiCall('GET', `/hampter/characters/${characterId}`, null, token));
@@ -3379,7 +3638,7 @@ function registerJanitoraiBrowserRoutes(router) {
     });
 
     // The run does its own JanitorAI-side cleanup as it unwinds, so this only raises the flag.
-    router.post('/janitorai-recover-cancel', (req, res) => {
+    post('/janitorai-recover-cancel', (req, res) => {
         const job = req.body?.jobId;
         if (typeof job !== 'string' || !job || job.length > 64) {
             return res.status(400).json({ error: 'jobId is required' });
@@ -3391,7 +3650,7 @@ function registerJanitoraiBrowserRoutes(router) {
     });
 
     // Coarse phase of an in-flight /janitorai-recover, polled by the browser for a progress hint.
-    router.get('/janitorai-recover-progress', (req, res) => {
+    get('/janitorai-recover-progress', (req, res) => {
         sweepRecoverProgress();
         const job = req.query?.job;
         const entry = (typeof job === 'string') ? _recoverProgress.get(job) : null;
@@ -3752,8 +4011,9 @@ async function extractHiddenDefinition(page, token, detail) {
             await page.evaluate(`
                 (async () => {
                     try {
+                        if (location.origin !== ${JSON.stringify(JANITORAI_ORIGIN)}) return 0;
                         const r = await fetch('/hampter/chats/${chatId}', {
-                            method: 'DELETE', credentials: 'include',
+                            method:'DELETE', credentials:'same-origin', redirect:'error', signal:AbortSignal.timeout(15000),
                             headers: { Authorization: 'Bearer ' + ${JSON.stringify(token)} },
                         });
                         return r.status;
@@ -3764,8 +4024,9 @@ async function extractHiddenDefinition(page, token, detail) {
             await page.evaluate(`
                 (async () => {
                     try {
+                        if (location.origin !== ${JSON.stringify(JANITORAI_ORIGIN)}) return 0;
                         const r = await fetch('/hampter/personas/${personaId}', {
-                            method: 'DELETE', credentials: 'include',
+                            method:'DELETE', credentials:'same-origin', redirect:'error', signal:AbortSignal.timeout(15000),
                             headers: { Authorization: 'Bearer ' + ${JSON.stringify(token)} },
                         });
                         return r.status;
@@ -3777,8 +4038,9 @@ async function extractHiddenDefinition(page, token, detail) {
             await page.evaluate(`
                 (async () => {
                     try {
+                        if (location.origin !== ${JSON.stringify(JANITORAI_ORIGIN)}) return 0;
                         const r = await fetch('/hampter/api-settings/proxy-configs/${proxyId}', {
-                            method: 'DELETE', credentials: 'include',
+                            method:'DELETE', credentials:'same-origin', redirect:'error', signal:AbortSignal.timeout(15000),
                             headers: { Authorization: 'Bearer ' + ${JSON.stringify(token)} },
                         });
                         return r.status;
@@ -3813,10 +4075,20 @@ async function extractHiddenDefinition(page, token, detail) {
  * @param {import('express').Router} router
  */
 // Files installed by /self-update. Add here if the bundle grows; nothing else lands on disk.
-const _SELF_UPDATE_FILES = ['package.json', 'index.js'];
+const _SELF_UPDATE_FILES = ['package.json', 'fingerprint-algorithms.js', 'index.js'];
 const _SELF_UPDATE_MAX_BYTES = 2 * 1024 * 1024;
 const _SELF_UPDATE_VERSION_RE = /^[\w.\-+]{1,32}$/;
+const _SELF_UPDATE_REPOSITORY = 'https://github.com/124kir/SillyTavern-CharacterLibrary';
 let _selfUpdateInFlight = false;
+
+function isForkHelperPackage(pkg) {
+    return pkg?.name === 'cl-helper'
+        && pkg.repository === _SELF_UPDATE_REPOSITORY
+        && typeof pkg.characterLibraryVersion === 'string'
+        && _SELF_UPDATE_VERSION_RE.test(pkg.characterLibraryVersion)
+        && typeof pkg.version === 'string'
+        && _SELF_UPDATE_VERSION_RE.test(pkg.version);
+}
 
 // Find bundled cl-helper dirs under the requesting user's extensions folder; scoping to the active user disambiguates multi-user setups.
 async function findBundledClHelperDirs(userExtDir) {
@@ -3830,8 +4102,10 @@ async function findBundledClHelperDirs(userExtDir) {
         try {
             const pkgContent = await readFile(join(candidate, 'package.json'), 'utf-8');
             const pkg = JSON.parse(pkgContent);
-            if (pkg?.name === 'cl-helper' && typeof pkg?.version === 'string' && _SELF_UPDATE_VERSION_RE.test(pkg.version)) {
-                matches.push({ path: candidate, version: pkg.version });
+            if (!isForkHelperPackage(pkg)) continue;
+            const manifest = JSON.parse(await readFile(join(userExtDir, ext, 'manifest.json'), 'utf-8'));
+            if (manifest.version === pkg.characterLibraryVersion) {
+                matches.push({ path: candidate, extensionVersion: manifest.version });
             }
         } catch {}
     }
@@ -4286,8 +4560,9 @@ async function recoverLockedDefinition(page, token, detail, report = () => {}, c
             await page.evaluate(`
                 (async () => {
                     try {
+                        if (location.origin !== ${JSON.stringify(JANITORAI_ORIGIN)}) return 0;
                         const r = await fetch('/hampter/personas/${personaId}', {
-                            method: 'DELETE', credentials: 'include',
+                            method:'DELETE', credentials:'same-origin', redirect:'error', signal:AbortSignal.timeout(15000),
                             headers: { Authorization: 'Bearer ' + ${JSON.stringify(token)} },
                         });
                         return r.status;
@@ -4302,13 +4577,2287 @@ async function recoverLockedDefinition(page, token, detail, report = () => {}, c
 }
 
 
+
+const IMPORT_JOURNAL = '_cl_import_journal.json';
+const IMPORT_JOURNAL_BACKUP = '_cl_import_journal_recovery.json';
+const IMPORT_JOURNAL_LIMIT = 256_000;
+const IMPORT_JOURNAL_CAPACITY = 200;
+const IMPORT_HISTORY_AGE = 30 * 24 * 60 * 60 * 1000;
+const importPhases = new Set([
+    'waiting', 'fetching', 'checking', 'reviewing', 'preparing', 'writing', 'written', 'linked',
+    'media', 'partial', 'media-completed', 'completed', 'skipped', 'cancelled', 'failed', 'updated',
+]);
+const importFinished = new Set(['completed', 'media-completed', 'skipped', 'cancelled', 'updated', 'linked']);
+const importUuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+
+const importPathProviders = new Set(['chartavern', 'chub']);
+const importIdProviders = new Set(['spicychat', 'jannyai', 'janitorai', 'pygmalion', 'wyvern', 'saucepan']);
+
+function validImportSource(provider, source) {
+    return typeof source === 'string' && (
+        provider === 'local-png' && revisionSyntax.test(source)
+        || provider === 'botbooru' && /^\d{1,20}$/.test(source)
+        || importIdProviders.has(provider) && /^[a-z0-9_-]{1,128}$/i.test(source)
+        || provider === 'datacat' && /^(?:janitor|saucepan):[a-z0-9_-]{1,128}$/i.test(source)
+        || importPathProviders.has(provider) && /^[\p{L}\p{N}_~-][\p{L}\p{N}._%~-]{0,199}\/[\p{L}\p{N}_~-][\p{L}\p{N}._%~-]{0,199}$/u.test(source)
+    );
+}
+
+function validImportJob(job) {
+    if (!record(job) || Object.keys(job).some(key => !['id','source','provider','phase','attempt','avatar','revision','updated'].includes(key))) return false;
+    const { id, source, provider, phase, attempt, avatar, revision, updated } = job;
+    return validImportSource(provider, source) && typeof id === 'string' && importUuid.test(id) && importPhases.has(phase)
+        && (attempt === null || typeof attempt === 'string' && importUuid.test(attempt))
+        && (avatar === null || typeof avatar === 'string' && reviewAvatarSyntax.test(avatar))
+        && (revision === null || typeof revision === 'string' && revisionSyntax.test(revision))
+        && Number.isSafeInteger(updated) && updated > 0;
+}
+
+function readImportJournalCopy(dir, name) {
+    const target = join(dir, name);
+    let info;
+    try { info = lstatSync(target); } catch (error) {
+        if (error.code === 'ENOENT') return null;
+        throw error;
+    }
+    if (!info.isFile() || info.nlink !== 1 || info.size > IMPORT_JOURNAL_LIMIT) throw new Error('Invalid import journal file');
+    const raw = readFileSync(target, 'utf8');
+    try {
+        const { data, hash } = JSON.parse(raw);
+        if (typeof data !== 'string' || sha256(data) !== hash) return { invalid:true };
+        const value = JSON.parse(data);
+        if (!Array.isArray(value.jobs) || value.version !== 1 || !value.jobs.every(validImportJob)) return { invalid:true };
+        return { raw, value, hash };
+    } catch { return { invalid:true }; }
+}
+
+async function importJournalRoute(req, res) {
+    const { root, files } = req.user?.directories || {};
+    if (!root || !files) return res.sendStatus(403);
+    try {
+        const [profile, dir] = await Promise.all([realpath(root), realpath(files)]);
+        if (!lstatSync(root).isDirectory() || !lstatSync(files).isDirectory()
+            || !_pathEq(dir, join(profile, 'user', 'files'))) return res.sendStatus(403);
+        const scope = sha256(profile);
+        const writing = req.method === 'POST';
+        if (writing && req.body?.scope !== scope) return res.sendStatus(409);
+
+        const primary = readImportJournalCopy(dir, IMPORT_JOURNAL);
+        const backup = primary?.value ? null : readImportJournalCopy(dir, IMPORT_JOURNAL_BACKUP);
+        const current = primary?.value ? primary : backup?.value ? backup : null;
+        if (!current && (primary || backup)) return res.status(422).json({ error:'Import journal copies are damaged' });
+        const version = current?.hash ?? null;
+        const jobs = (current?.value.jobs ?? []).filter(job =>
+            !importFinished.has(job.phase) || job.updated >= Date.now() - IMPORT_HISTORY_AGE);
+        res.set('Cache-Control', 'no-store');
+        if (!writing) return res.json({ scope, version, jobs, recovered:!!backup?.value, localPngRecovery:true });
+
+        const next = req.body?.jobs;
+        if (req.body.version !== version) return res.sendStatus(409);
+        if (!Array.isArray(next) || next.length > IMPORT_JOURNAL_CAPACITY || !next.every(validImportJob)
+            || new Set(next.map(job => job.id)).size !== next.length
+            || new Set(next.map(({ provider, source }) => provider + ':' +
+                (importPathProviders.has(provider) ? source.toLowerCase() : source))).size !== next.length) return res.sendStatus(400);
+        const data = JSON.stringify({ version:1, jobs:next });
+        const hash = sha256(data);
+        const raw = JSON.stringify({ data, hash });
+        if (Buffer.byteLength(raw) > IMPORT_JOURNAL_LIMIT) return res.sendStatus(413);
+        // Keep at least one checked copy throughout replacement. An acknowledged
+        // checkpoint has reached both files before the browser can start a write.
+        if (backup?.value) replaceProfileFile(dir, IMPORT_JOURNAL, backup.raw);
+        replaceProfileFile(dir, IMPORT_JOURNAL_BACKUP, raw);
+        replaceProfileFile(dir, IMPORT_JOURNAL, raw);
+        return res.json({ scope, version:hash, jobs:next });
+    } catch {
+        return res.status(503).json({ error:'Import journal unavailable' });
+    }
+}
+
+// The host chooses the final name. After response loss, locate an unambiguous
+// marker in this profile. A failed search never authorizes another upload.
+async function findLocalImport(directories, operation) {
+    const reader = await catalogPngReader();
+    const { dir, profile } = directories;
+    const names = (await readdir(dir)).filter(name => reviewAvatarSyntax.test(name));
+    let avatar = null;
+    for (let offset = 0; offset < names.length; offset += 4) {
+        const matches = await withLibraryResource(profile, () => Promise.all(names.slice(offset, offset + 4).map(async name => {
+            try {
+                const target = join(dir, name);
+                const bytes = await readCatalogPng(target, await lstat(target, { bigint:true }));
+                const card = JSON.parse(reader.read(bytes));
+                return card.data?.extensions?.character_library_import_id === operation ? name : null;
+            } catch { return null; }
+        })), { background:true });
+        for (const match of matches.filter(Boolean)) {
+            if (avatar) return null;
+            avatar = match;
+        }
+    }
+    return avatar;
+}
+
+async function importProofRoute(req, res) {
+    const { scope, operation, provider, source } = req.body || {};
+    let { avatar } = req.body || {};
+    const local = provider === 'local-png';
+    if (!(typeof avatar === 'string' && reviewAvatarSyntax.test(avatar) || local && avatar === null)
+        || typeof operation !== 'string' || !importUuid.test(operation) || !validImportSource(provider, source)) return res.sendStatus(400);
+    const directories = await getCharacterProfile(req);
+    if (!directories || sha256(directories.profile) !== scope) return res.sendStatus(409);
+    try {
+        if (local) {
+            const tagProfile = await getTagProfile(req);
+            if (!tagProfile || tagProfile.scope !== scope) return res.sendStatus(409);
+            const primary = readImportJournalCopy(tagProfile.files, IMPORT_JOURNAL);
+            const current = primary?.value ? primary : readImportJournalCopy(tagProfile.files, IMPORT_JOURNAL_BACKUP);
+            const job = current?.value?.jobs.find(job => job.id === operation && job.provider === provider && job.source === source);
+            if (!job || !['writing','written','completed'].includes(job.phase) || job.avatar && job.avatar !== avatar) {
+                return res.sendStatus(409);
+            }
+        }
+        if (!avatar) avatar = await findLocalImport(directories, operation);
+        if (!avatar) return res.sendStatus(404);
+        const proof = await withLibraryResource(directories.profile, async () => {
+            const codec = await getCardPngCodec();
+            const file = join(directories.dir, avatar);
+            const bytes = await readProfileFile(file, await lstat(file, { bigint:true }), CARD_LIMIT);
+            const { card } = cardPngData(bytes, codec);
+            const extensions = card.data.extensions ?? card.extensions;
+            const sourceData = extensions?.[provider];
+            let actual = String(sourceData?.id ?? '');
+            if (provider === 'datacat') actual = (sourceData?.sourceKind === 'saucepan' ? 'saucepan:' : 'janitor:') + actual;
+            if (provider === 'chub') actual = String(sourceData?.fullPath || sourceData?.full_path || '');
+            if (provider === 'chartavern') actual = String(sourceData?.path ?? '');
+            const marked = extensions?.character_library_import_id === operation;
+            const linked = local ? marked : importPathProviders.has(provider) ? actual.toLowerCase() === source.toLowerCase() : actual === source;
+            return {
+                ...(local ? { avatar } : {}), linked, matches:linked && marked,
+                revision:sha256(bytes),
+            };
+        });
+        res.set('Cache-Control', 'no-store');
+        return res.json(proof);
+    } catch {
+        return res.sendStatus(503);
+    }
+}
+
+
+const TAG_PLAN_LIMIT = 12_000_000;
+const TAG_PLAN_CAP = 10_000;
+const TAG_STEP_SIZE = 12;
+const TAG_LATEST = '_cl_tag_operation_latest.json';
+const safeTagList = tags => Array.isArray(tags) && tags.length <= 512
+    && tags.every(tag => typeof tag === 'string' && tag.length <= 512);
+const sameTags = (left, right) => JSON.stringify(left) === JSON.stringify(right);
+
+async function getTagProfile(req) {
+    const directories = await getCharacterProfile(req);
+    const filesPath = req.user?.directories?.files;
+    if (!directories || !filesPath) return null;
+    const files = await realpath(filesPath);
+    if (!lstatSync(filesPath).isDirectory() || !_pathEq(files, join(directories.profile, 'user', 'files'))) return null;
+    return { ...directories, files, scope:sha256(directories.profile) };
+}
+
+function readTagFile(dir, name, optional = false) {
+    const file = join(dir, name);
+    try {
+        const info = lstatSync(file);
+        if (!info.isFile() || info.nlink !== 1 || info.size > TAG_PLAN_LIMIT) throw new Error('Invalid tag journal file');
+        return readFileSync(file, 'utf8');
+    } catch (error) {
+        if (optional && error.code === 'ENOENT') return null;
+        throw error;
+    }
+}
+
+function tagCard(dir, avatar, codec) {
+    const path = join(dir, avatar);
+    const info = lstatSync(path, { bigint:true });
+    if (!acceptableCardFile(info)) throw new Error('Invalid tag card');
+    const fd = openSync(path, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW || 0));
+    let bytes;
+    try {
+        if (!sameCardStamp(info, fstatSync(fd, { bigint:true }))) throw new Error('Card changed before read');
+        bytes = readFileSync(fd);
+        if (!sameCardStamp(info, fstatSync(fd, { bigint:true }))
+            || !sameCardStamp(info, lstatSync(path, { bigint:true }))) throw new Error('Card changed during read');
+    } finally { closeSync(fd); }
+    const { card, cards, chunks } = cardPngData(bytes, codec);
+    const tags = card.data.tags ?? card.tags ?? [];
+    // Divergent card metadata requires an explicit edit in ST before bulk rewriting.
+    if (!safeTagList(tags) || [...cards.values()].some(({ value }) => [value.data.tags, value.tags]
+        .some(other => other != null && !sameTags(other, tags)))) throw new Error('Ambiguous tag card');
+    return { path, info, tags, revision:sha256(bytes), cards, chunks };
+}
+
+function readTagRun(files, id) {
+    if (!importUuid.test(id)) throw new Error('Invalid tag job ID');
+    const plan = JSON.parse(readTagFile(files, '_cl_tag_plan_' + id + '.json'));
+    const eventsName = '_cl_tag_steps_' + id + '.jsonl';
+    const raw = readTagFile(files, eventsName, true) ?? '';
+    const end = raw.lastIndexOf('\n') + 1;
+    const events = raw.slice(0, end).split('\n').filter(Boolean).map(line => JSON.parse(line));
+    const states = { apply:new Map(), undo:new Map() };
+    let mode = 'apply', references;
+    const applyEvent = event => {
+        if (event.mode === 'undo') mode = 'undo';
+        else if (event.references) references = event.references;
+        else states[event.phase].set(event.index, event);
+    };
+    for (const event of events) applyEvent(event);
+    const pending = [];
+    return {
+        plan, states, get mode() { return mode; }, get references() { return references; },
+        log(event, { defer = false } = {}) {
+            pending.push(JSON.stringify(event) + '\n');
+            applyEvent(event);
+            if (!defer) this.flush();
+        },
+        flush() {
+            if (!pending.length) return;
+            if (end < raw.length && !this.repaired) {
+                replaceProfileFile(files, eventsName, raw.slice(0, end));
+                this.repaired = true;
+            }
+            const flags = fsConstants.O_WRONLY | fsConstants.O_APPEND | fsConstants.O_CREAT | (fsConstants.O_NOFOLLOW || 0);
+            const fd = openSync(join(files, eventsName), flags, 0o600);
+            try {
+                writeFileSync(fd, pending.join(''));
+                fsyncSync(fd);
+            } finally { closeSync(fd); }
+            pending.length = 0;
+        },
+    };
+}
+
+function summarizeTagRun(run) {
+    const { plan, states, mode } = run;
+    const results = [...states[mode].values()];
+    const count = status => results.filter(row => row.state === status).length;
+    const changed = [...states.apply.values()].filter(row => row.state === 'changed').length;
+    const total = mode === 'apply' ? plan.entries.length : changed;
+    const completed = count('changed');
+    const conflicts = count('conflict');
+    const failed = count('failed') + count('writing');
+    return { id:plan.id, label:plan.label, mode, total, changed, completed, conflicts, failed,
+        pending:total - completed - conflicts - failed, skipped:plan.skipped, unavailable:plan.unavailable ?? 0,
+        references:plan.references, referencesPending:!!plan.references?.length && run.references !== mode };
+}
+
+function applyTagStep(run, index, mode, directory, codec) {
+    const item = run.plan.entries[index];
+    const applied = run.states.apply.get(index);
+    const last = run.states[mode].get(index);
+    if (['changed','conflict'].includes(last?.state) || mode === 'undo' && applied?.state !== 'changed') return;
+    const expected = mode === 'undo' ? applied.revision : item.revision;
+    // Flush each write intent before touching its PNG. A previous outcome can
+    // share that durable append because replay can verify its intended revision.
+    const write = fields => run.log({ index, phase:mode, ...fields }, { defer:fields.state !== 'writing' });
+    let state, current;
+    try {
+        current = tagCard(directory, item.avatar, codec);
+    } catch {
+        write({ state:'failed', after:last?.after });
+        return;
+    }
+    if (last?.after === current.revision) {
+        write({ state:'changed', revision:current.revision });
+        return;
+    }
+    const before = mode === 'undo' ? item.after : item.before;
+    const after = mode === 'undo' ? item.before : item.after;
+    if (current.revision !== expected || !sameTags(current.tags, before)) {
+        write({ state:'conflict' });
+        return;
+    }
+    const { cards, chunks } = current;
+    for (const { key, index:chunkIndex, value } of cards.values()) {
+        value.data.tags = after;
+        if (Object.hasOwn(value, 'tags')) value.tags = after;
+        chunks[chunkIndex] = codec.text.encode(key, Buffer.from(JSON.stringify(value), 'utf8').toString('base64'));
+    }
+    const replacement = Buffer.from(codec.encode(chunks));
+    if (replacement.length > CARD_LIMIT) { write({ state:'failed' }); return; }
+    const targetRevision = sha256(replacement);
+    write({ state:'writing', after:targetRevision });
+    try {
+        const check = () => {
+            if (!sameCardStamp(current.info, lstatSync(current.path, { bigint:true }))) {
+                throw Object.assign(new Error('Card changed before write'), { code:'CL_TAG_CONFLICT' });
+            }
+        };
+        replaceProfileFile(directory, item.avatar, replacement, Number(current.info.mode), check);
+        state = tagCard(directory, item.avatar, codec).revision === targetRevision ? 'changed' : 'failed';
+    } catch (error) {
+        state = error.code === 'CL_TAG_CONFLICT' ? 'conflict' : 'failed';
+    }
+    write(state === 'changed' ? { state, revision:targetRevision } : { state, after:targetRevision });
+}
+
+async function libraryTagOperation(req, res) {
+    const { action, scope, avatars, id, label, entries, cursor = 0, mode, expected, skipped = 0, unavailable = 0, references = [], skipDetails = [] } = req.body ?? {};
+    try {
+        const context = await getTagProfile(req);
+        if (!context || scope && scope !== context.scope) return res.sendStatus(409);
+        const { profile, dir, files } = context;
+        res.set('Cache-Control', 'no-store');
+        if (action === 'status') {
+            const latest = readTagFile(files, TAG_LATEST, true);
+            return res.json({ scope:context.scope, run:latest ? summarizeTagRun(readTagRun(files, latest)) : null });
+        }
+        if (scope !== context.scope) return res.sendStatus(409);
+        if (action === 'preview') {
+            if (!Array.isArray(avatars) || avatars.length > 32 || avatars.some(avatar =>
+                typeof avatar !== 'string' || !reviewAvatarSyntax.test(avatar))) return res.sendStatus(400);
+            const codec = await getCardPngCodec();
+            const rows = await withLibraryResource(profile, () => avatars.map(avatar => {
+                try {
+                    const { revision, tags } = tagCard(dir, avatar, codec);
+                    return { avatar, revision, tags };
+                } catch { return { avatar, unavailable:true }; }
+            }), { background:true });
+            return res.json({ rows });
+        }
+        if (typeof id !== 'string' || !importUuid.test(id)) return res.sendStatus(400);
+        if (action === 'create') {
+            if (!Array.isArray(entries) || entries.length > TAG_PLAN_CAP || typeof label !== 'string' || label.length > 300
+                || !Number.isSafeInteger(skipped) || skipped < 0 || !Number.isSafeInteger(unavailable)
+                || unavailable < 0 || unavailable > skipped || !Array.isArray(references) || references.length > 128
+                || references.some(ref => !record(ref) || !safeTagList([ref.from,ref.to]) || !ref.from.trim() || !ref.to.trim())
+                || !Array.isArray(skipDetails) || skipDetails.length > skipped
+                || entries.length + skipDetails.length > TAG_PLAN_CAP
+                || skipDetails.some(item => !record(item) || typeof item.avatar !== 'string' || !reviewAvatarSyntax.test(item.avatar)
+                    || !['unavailable','unchanged'].includes(item.reason))
+                || !entries.every(item => record(item)
+                    && typeof item.avatar === 'string' && reviewAvatarSyntax.test(item.avatar)
+                    && typeof item.revision === 'string' && revisionSyntax.test(item.revision)
+                    && safeTagList(item.before) && safeTagList(item.after) && !sameTags(item.before, item.after))
+                || new Set(entries.map(item => item.avatar)).size !== entries.length) return res.sendStatus(400);
+            if (readTagFile(files, TAG_LATEST, true) !== expected) return res.sendStatus(409);
+            const filename = '_cl_tag_plan_' + id + '.json';
+            if (readTagFile(files, filename, true) !== null) return res.sendStatus(409);
+            const data = JSON.stringify({ id, label, skipped, unavailable, references:references.map(({from,to}) => ({from,to})),
+                skipDetails:skipDetails.map(({avatar,reason}) => ({avatar,reason})), entries:entries.map(({ avatar, revision, before, after }) =>
+                ({ avatar, revision, before, after })) });
+            if (Buffer.byteLength(data) >= TAG_PLAN_LIMIT) return res.sendStatus(413);
+            replaceProfileFile(files, filename, data);
+            replaceProfileFile(files, TAG_LATEST, id);
+            return res.json({ id });
+        }
+        if (action === 'details') {
+            const run = readTagRun(files, id);
+            const rows = run.plan.entries.map(({avatar}, index) => ({
+                avatar, apply:run.states.apply.get(index)?.state ?? 'pending',
+                undo:run.states.undo.get(index)?.state ?? null,
+            }));
+            return res.json({ run:summarizeTagRun(run), rows, skips:run.plan.skipDetails ?? [] });
+        }
+        if (action === 'references') {
+            const run = readTagRun(files, id);
+            const summary = summarizeTagRun(run);
+            if (mode !== run.mode || summary.pending || summary.failed || summary.conflicts
+                || mode === 'apply' && summary.unavailable) return res.sendStatus(409);
+            run.log({ references:mode });
+            return res.json({ run:summarizeTagRun(run) });
+        }
+        if (action !== 'step' || !['apply','undo'].includes(mode) || !Number.isSafeInteger(cursor) || cursor < 0) return res.sendStatus(400);
+        const codec = await getCardPngCodec();
+        return await withLibraryResource(profile, () => {
+            const run = readTagRun(files, id);
+            if (run.mode === 'undo' && mode === 'apply') return res.sendStatus(409);
+            if (run.mode !== mode) run.log({ mode:'undo' });
+            const end = Math.min(cursor + TAG_STEP_SIZE, run.plan.entries.length);
+            for (let index = cursor; index < end; index++) applyTagStep(run, index, mode, dir, codec);
+            run.flush();
+            return res.json({ run:summarizeTagRun(run), cursor:end, more:end < run.plan.entries.length });
+        }, { background:true });
+    } catch {
+        return res.status(503).json({ error:'Tag operation unavailable' });
+    }
+}
+
+const LIBRARY_STORAGE_KEYS = new Map([
+    ['_cl_smart_collections.json', 'collections'],
+    ['_cl_summary_queue.json', 'items'],
+    ['_cl_cleanup.json', 'decisions'],
+    ['_cl_saved_for_later.json', 'bookmarks'],
+    ['_cl_filterpresets.json', 'char'],
+    ['_cl_media_dl_queue.json', 'jobs'],
+]);
+const LIBRARY_STORAGE_LIMIT = 2_000_000;
+const DUPLICATE_REVIEW_LIMIT = 8_000_000;
+const CLEANUP_DECISIONS_LIMIT = 24_000_000;
+
+function writeLibraryStorage(req, res, reviewGuard = null) {
+    const { expected, data, scope } = req.body || {};
+    const name = reviewGuard ? '_cl_duplicate_review.json' : req.body?.name;
+    const isCompare = /^_cl_compare_[0-9a-f]{64}\.json$/.test(name || '');
+    const key = reviewGuard ? 'reviews' : isCompare || /^_cl_summary_[0-9a-f]{64}\.json$/.test(name || '') ? 'records' : LIBRARY_STORAGE_KEYS.get(name);
+    if (!key || !(expected === null || typeof expected === 'string') || typeof data !== 'string') {
+        return res.status(400).json({ ok:false, error:'invalid request' });
+    }
+    const isCleanup = name === '_cl_cleanup.json';
+    if ((isCleanup || isCompare) && (typeof scope !== 'string' || !revisionSyntax.test(scope))) return res.sendStatus(400);
+    const limit = reviewGuard ? DUPLICATE_REVIEW_LIMIT : isCleanup ? CLEANUP_DECISIONS_LIMIT : LIBRARY_STORAGE_LIMIT;
+    if (Buffer.byteLength(data) > limit || (expected !== null && Buffer.byteLength(expected) > limit)) {
+        return res.status(413).json({ ok:false, error:'storage limit exceeded' });
+    }
+    let parsed;
+    try { parsed = JSON.parse(data); } catch { /* handled by the schema check */ }
+    if (parsed?.version !== 1 || (name === '_cl_filterpresets.json' && !Array.isArray(parsed.chat)) || (reviewGuard ? !record(parsed[key]) || !record(parsed.primaries)
+        || !record(parsed.quarantine) || !Array.isArray(parsed.rules) : !Array.isArray(parsed[key]))) {
+        return res.status(400).json({ ok:false, error:'invalid data' });
+    }
+
+    if (isCleanup && !validCleanupDecisions(parsed)) return res.sendStatus(400);
+    if (isCompare && parsed.records.length > 6) return res.sendStatus(400);
+    const { root, files } = req.user?.directories || {};
+    if (!root || !files) return res.status(403).json({ ok:false, error:'profile unavailable' });
+
+    try {
+        if (scope !== undefined && scope !== sha256(realpathSync.native(root))) return res.sendStatus(409);
+        const dir = realpathSync(files);
+        if (!lstatSync(root).isDirectory() || !lstatSync(files).isDirectory()
+            || !_pathEq(dir, join(realpathSync(root), 'user', 'files'))) {
+            return res.status(403).json({ ok:false, error:'invalid profile storage' });
+        }
+        const target = join(dir, name);
+        let info;
+        try { info = lstatSync(target); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+        if (info && (!info.isFile() || info.nlink !== 1)) {
+            return res.status(403).json({ ok:false, error:'invalid storage file' });
+        }
+        if (info?.size > limit) {
+            return res.status(413).json({ ok:false, error:'storage limit exceeded' });
+        }
+        const previous = info ? readFileSync(target, 'utf8') : null;
+        if (previous !== expected) return res.status(409).json({ ok:false, error:'conflict' });
+
+        if (reviewGuard) {
+            const conflicts = reviewGuard(previous, parsed);
+            if (conflicts === null) return res.status(400).json({ ok:false, error:'missing or invalid revision evidence' });
+            if (conflicts.length) return res.status(409).json({ ok:false, error:'card revision conflict', conflicts });
+        }
+        replaceProfileFile(dir, name, data, info?.mode);
+        return res.json({ ok:true });
+    } catch {
+        return res.status(500).json({ ok:false, error:'storage unavailable' });
+    }
+}
+
+// Keep compare and replacement in one turn of the ST event loop.
+function replaceProfileFile(dir, name, data, mode, check) {
+    const temporary = join(dir, '.' + randomUUID() + '.tmp');
+    const fd = openSync(temporary, 'wx', mode == null ? 0o600 : mode & 0o777);
+    let renamed = false;
+    try {
+        try {
+            writeFileSync(fd, data);
+            fsyncSync(fd);
+        } finally {
+            closeSync(fd);
+        }
+        check?.();
+        renameSync(temporary, join(dir, name));
+        renamed = true;
+    } finally {
+        if (!renamed) unlinkSync(temporary);
+    }
+}
+
+// Only fields produced by the existing provider setLinkInfo contracts are accepted.
+const CARD_LINK_KEYS = new Map(Object.entries({
+    spicychat: 'id path pageName tagline linkedAt',
+    chartavern: 'id path pageName linkedAt',
+    botbooru: 'id slug filename rev uploaderId uploaderName origin sauce pageName tagline linkedAt',
+    chub: 'id full_path pageName linkedAt',
+    datacat: 'id sourceKind pageName linkedAt',
+    janitorai: 'id pageName linkedAt',
+    jannyai: 'id slug pageName linkedAt',
+    pygmalion: 'id versionId pageName linkedAt',
+    saucepan: 'id pageName linkedAt',
+    wyvern: 'id pageName linkedAt',
+}));
+const CARD_LIMIT = 32 * 1024 * 1024;
+let pngCodec;
+function getCardPngCodec() {
+    // Use the same PNG codec dependencies as ST. Load when this feature is used.
+    const host = createRequire(join(process.cwd(), 'package.json'));
+    return pngCodec ??= import(pathToFileURL(join(process.cwd(), 'src/png/encode.js')).href)
+        .then(({ default: encode }) => ({
+            encode, extract: host('png-chunks-extract'), text: host('png-chunk-text'),
+        }));
+}
+
+function record(value) {
+    return value != null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function cardPngData(bytes, codec, { allowLegacy = false } = {}) {
+    const chunks = codec.extract(bytes);
+    const cards = new Map();
+    for (const [index, chunk] of chunks.entries()) {
+        if (!['tEXt', 'iTXt', 'zTXt'].includes(chunk.name)) continue;
+        const end = chunk.data.indexOf(0);
+        if (end < 0) continue;
+        const key = Buffer.from(chunk.data.subarray(0, end)).toString('ascii');
+        const kind = key.toLowerCase();
+        if (kind !== 'chara' && kind !== 'ccv3') continue;
+        if (chunk.name !== 'tEXt' || cards.has(kind)) throw new Error('Unsupported card metadata');
+        const value = JSON.parse(Buffer.from(codec.text.decode(chunk.data).text, 'base64').toString('utf8'));
+        const data = record(value?.data) ? value.data
+            : allowLegacy && kind === 'chara' && typeof value?.name === 'string' && value.data === undefined ? value : null;
+        if (!data || ![data.extensions, value.extensions].every(v => v == null || record(v))) {
+            throw new Error('Unsupported card metadata');
+        }
+        cards.set(kind, { key, index, value });
+    }
+    const card = (cards.get('ccv3') || cards.get('chara'))?.value;
+    if (!card) throw new Error('Missing card metadata');
+    return { card, cards, chunks };
+}
+
+
+// The catalog is a disposable projection. Full card reads and all writes stay on ST's API.
+const LIBRARY_INDEX_VERSION = 2;
+const LIBRARY_INDEX_FILE = 'cl-library-index-v2.json';
+const catalogAvatarSyntax = /^[^\\/\x00]+\.png$/i;
+const LIBRARY_CACHE_LIMIT = 96 * 1024 * 1024;
+const libraryIndexes = new Map();
+let readStCharacterPng;
+const catalogPngReader = () => readStCharacterPng ??= import(pathToFileURL(join(process.cwd(), 'src/character-card-parser.js')).href);
+
+async function catalogChatDates(directories, entries) {
+    const { profile } = directories;
+    const chats = join(profile, 'chats');
+    try {
+        if (!directories.chats || !_pathEq(await realpath(directories.chats), chats)) return null;
+        const root = await lstat(chats, { bigint: true });
+        if (!root.isDirectory() || !_pathEq(await realpath(chats), join(profile, 'chats'))) return null;
+        const folders = (await readdir(chats, { withFileTypes: true }))
+            .filter(folder => entries.has(folder.name + '.png'));
+        const dates = Object.create(null);
+        for (let offset = 0; offset < folders.length; offset += 8) {
+            await withLibraryResource(profile, () => Promise.all(folders.slice(offset, offset + 8).map(async folder => {
+                const avatar = folder.name + '.png';
+                const dir = join(chats, folder.name);
+                try {
+                    const before = await lstat(dir, { bigint: true });
+                    if (!folder.isDirectory() || !before.isDirectory() || !_pathEq(await realpath(dir), dir)) throw new Error('Unsupported chat directory');
+                    let date = 0;
+                    const files = await readdir(dir, { withFileTypes: true });
+                    for (const file of files) {
+                        if (!file.name.endsWith('.jsonl')) continue;
+                        const info = await lstat(join(dir, file.name), { bigint: true });
+                        if (!regularFile(info)) throw new Error('Unsupported chat file');
+                        date = Math.max(date, Number(info.mtimeNs) / 1e6);
+                    }
+                    if (fileStamp(before) !== fileStamp(await lstat(dir, { bigint: true }))) throw new Error('Chat directory changed');
+                    if (date) dates[avatar] = date;
+                } catch { dates[avatar] = null; }
+            })), { background: true });
+        }
+        return fileStamp(root) === fileStamp(await lstat(chats, { bigint: true })) ? dates : null;
+    } catch { return null; }
+}
+
+async function libraryActiveChats(req, res) {
+    res.set('Cache-Control', 'private, no-store');
+    const directories = await getCharacterProfile(req);
+    if (!directories) return res.sendStatus(403);
+    const avatars = req.body?.avatars;
+    if (!Array.isArray(avatars) || avatars.length > 100 ||
+        !avatars.every(avatar => typeof avatar === 'string' && reviewAvatarSyntax.test(avatar))) {
+        return res.sendStatus(400);
+    }
+    const reader = await catalogPngReader();
+    const result = Object.create(null);
+    const unique = [...new Set(avatars)];
+    for (let offset = 0; offset < unique.length; offset += 8) {
+        await Promise.all(unique.slice(offset, offset + 8).map(async avatar => {
+            try {
+                const filename = join(directories.dir, avatar);
+                const bytes = await readCatalogPng(filename, await lstat(filename, { bigint: true }));
+                const card = JSON.parse(reader.read(bytes));
+                result[avatar] = typeof card.chat === 'string' ? card.chat : '';
+            } catch { /* Missing or changing cards have no confirmed current chat. */ }
+        }));
+    }
+    return res.json(result);
+}
+
+async function getCharacterProfile(req) {
+    const { root, characters, chats } = req.user?.directories || {};
+    if (!root || !characters) return null;
+    try {
+        const [profile, dir, rootInfo, charInfo] = await Promise.all([
+            realpath(root), realpath(characters), lstat(root), lstat(characters),
+        ]);
+        if (!rootInfo.isDirectory() || !charInfo.isDirectory() ||
+            !_pathEq(dir, join(profile, 'characters'))) return null;
+        return { profile, dir, chats: chats || null };
+    } catch { return null; }
+}
+
+const fileStamp = info => [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(':');
+const regularFile = info => info.isFile() && info.nlink === 1n;
+
+async function readProfileFile(filename, info, limit) {
+    if (!regularFile(info) || info.size > BigInt(limit)) throw new Error('Unsupported file');
+    const handle = await open(filename, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW || 0));
+    try {
+        if (!sameCardStamp(info, await handle.stat({ bigint: true }))) throw new Error('File changed');
+        const bytes = Buffer.allocUnsafe(Number(info.size));
+        for (let offset = 0; offset < bytes.length;) {
+            const { bytesRead } = await handle.read(bytes, offset, bytes.length - offset, offset);
+            if (!bytesRead) throw new Error('File changed');
+            offset += bytesRead;
+        }
+        if (!sameCardStamp(info, await handle.stat({ bigint: true }))) throw new Error('File changed');
+        return bytes;
+    } finally { await handle.close(); }
+}
+
+// Keep the full PNG reader for ordinary cards. On larger files, only copy
+// the chunk headers and card metadata needed by SillyTavern's PNG parser.
+async function readCatalogPng(filename, info) {
+    if (info.size <= BigInt(CARD_LIMIT)) return readProfileFile(filename, info, CARD_LIMIT);
+    if (!regularFile(info)) throw new Error('Unsupported file');
+    const invalid = () => Object.assign(new Error('Invalid PNG structure'), { code: 'CL_PNG_INVALID' });
+    const limit = () => Object.assign(new Error('PNG metadata exceeds catalog budget'), { code: 'CL_PNG_LIMIT' });
+    const handle = await open(filename, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW || 0));
+    try {
+        if (!sameCardStamp(info, await handle.stat({ bigint: true }))) throw new Error('File changed');
+        const read = async (buffer, position) => {
+            for (let offset = 0; offset < buffer.length;) {
+                const { bytesRead } = await handle.read(buffer, offset, buffer.length - offset, position + offset);
+                if (!bytesRead) throw new Error('File changed');
+                offset += bytesRead;
+            }
+            return buffer;
+        };
+        const signature = await read(Buffer.alloc(8), 0);
+        if (!signature.equals(Buffer.from('89504e470d0a1a0a', 'hex'))) throw invalid();
+        const chunks = [signature];
+        const header = Buffer.alloc(8);
+        const keyword = Buffer.alloc(6);
+        let textBytes = 0;
+        let hasImage = false;
+        let position = signature.length;
+        const size = Number(info.size);
+        if (!Number.isSafeInteger(size)) throw limit();
+        for (let count = 0; count < 16_384; count++) {
+            if (position + 12 > size) throw invalid();
+            await read(header, position);
+            const length = header.readUInt32BE(0);
+            const type = header.toString('latin1', 4);
+            const span = length + 12;
+            if (length > 0x7fffffff || position + span > size || !/^[A-Za-z]{4}$/.test(type)) throw invalid();
+            if ((count === 0) !== (type === 'IHDR') || type === 'IHDR' && length !== 13) throw invalid();
+            if (type === 'IEND') {
+                if (length !== 0 || !hasImage) throw invalid();
+                chunks.push(await read(Buffer.alloc(12), position));
+                if (!sameCardStamp(info, await handle.stat({ bigint: true }))) throw new Error('File changed');
+                return Buffer.concat(chunks);
+            }
+            if (type === 'IDAT') hasImage = true;
+            if (type === 'IHDR') chunks.push(await read(Buffer.alloc(span), position));
+            if (type === 'tEXt' && length >= keyword.length) {
+                await read(keyword, position + header.length);
+                if (/^(chara|ccv3)\x00/i.test(keyword.toString('latin1'))) {
+                    textBytes += span;
+                    if (textBytes > 4 * 1024 * 1024) throw limit();
+                    chunks.push(await read(Buffer.alloc(span), position));
+                }
+            }
+            position += span;
+        }
+        throw limit();
+    } finally { await handle.close(); }
+}
+
+const imagePngChunks = new Set(['IHDR', 'PLTE', 'IDAT', 'tRNS', 'sRGB', 'iCCP', 'gAMA', 'cHRM', 'eXIf']);
+
+function libraryImageRevision(bytes) {
+    const hash = createHash('sha256');
+    let hasImage = false;
+    for (let offset = 8; offset + 12 <= bytes.length;) {
+        const length = bytes.readUInt32BE(offset);
+        const end = offset + length + 12;
+        if (end > bytes.length) return undefined;
+        const type = bytes.toString('latin1', offset + 4, offset + 8);
+        if (type === 'IEND') return hasImage ? hash.digest('hex').slice(0, 24) : undefined;
+        if (type === 'IDAT') hasImage = true;
+        if (imagePngChunks.has(type)) hash.update(bytes.subarray(offset, end));
+        offset = end;
+    }
+    return undefined;
+}
+
+function publicCardUrl(value) {
+    if (typeof value !== 'string') return undefined;
+    try {
+        const url = new URL(value);
+        return (url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password
+            ? url.origin + url.pathname : undefined;
+    } catch { return undefined; }
+}
+
+function projectLibraryCard(card, avatar, info) {
+    if (!record(card)) return null;
+    const data = record(card.data) ? card.data : card;
+    const source = record(data.extensions) ? data.extensions : {};
+    const string = value => typeof value === 'string' ? value : undefined;
+    const scalar = value => typeof value === 'string' || typeof value === 'boolean' || Number.isFinite(value) ? value : undefined;
+    const name = string(data.name) || string(card.name);
+    if (!name) return null;
+
+    // Project only fields needed before hydration. Provider settings and arbitrary
+    // extension objects are never stored. Query strings and URL credentials are dropped.
+    const extensions = {};
+    for (const key of ['fav', 'world', 'version_uid', 'gallery_id', 'update_locked', 'total_tokens', 'media_localized']) {
+        const value = scalar(source[key]);
+        if (value !== undefined) extensions[key] = value;
+    }
+    const cl = source.cl;
+    if (record(cl)) {
+        const fallback = { pageName: string(cl.pageName), tagline: string(cl.tagline) };
+        if (fallback.pageName !== undefined || fallback.tagline !== undefined) extensions.cl = fallback;
+    }
+    for (const [provider, keys] of CARD_LINK_KEYS) {
+        const link = source[provider];
+        if (!record(link)) continue;
+        const projection = {};
+        const extra = provider === 'botbooru' ? ['post_id', 'post_url'] : [];
+        for (const key of new Set([...keys.split(' '), 'fullPath', 'tagline', 'url', ...extra])) {
+            const value = key === 'url' || key === 'post_url' ? publicCardUrl(link[key]) : scalar(link[key]);
+            if (value !== undefined) projection[key] = value;
+        }
+        extensions[provider] = projection;
+    }
+
+    const strings = ['description', 'personality', 'scenario', 'first_mes', 'system_prompt'];
+    const length = strings.reduce((sum, key) => {
+        const value = key === 'system_prompt' ? card[key] || data[key] : data[key] ?? card[key];
+        return sum + (value ? String(value).length : 0);
+    }, 0);
+    const dateAdded = Number(info.ctimeNs) / 1e6;
+    const tags = Array.isArray(data.tags) ? data.tags : Array.isArray(card.tags) ? card.tags : [];
+    return {
+        avatar, name, date_added: dateAdded,
+        create_date: scalar(card._meta?.create_date || card.create_date || data.create_date) || new Date(Math.round(dateAdded)).toISOString(),
+        creator: string(card.creator || data.creator), nickname: string(data.nickname),
+        tags: tags.filter(tag => typeof tag === 'string'),
+        creator_notes: string(card.creator_notes || data.creator_notes || card.creatorcomment),
+        character_version: scalar(card.character_version || data.character_version),
+        fav: record(card.data) ? scalar(source.fav) ?? false : scalar(card.fav ?? source.fav),
+        spec: string(card.spec), spec_version: string(card.spec_version),
+        chub_url: publicCardUrl(card.chub_url), source_url: publicCardUrl(card.source_url),
+        _recommendationDescription: (string(data.description ?? card.description) || '').slice(0, 400),
+        _tokenEstimate: Math.round(length / 4), extensions,
+    };
+}
+
+async function libraryEntriesFromDisk(filename, owner) {
+    try {
+        const info = await lstat(filename, { bigint: true });
+        const saved = JSON.parse((await readProfileFile(filename, info, LIBRARY_CACHE_LIMIT)).toString('utf8'));
+        if (saved.version !== LIBRARY_INDEX_VERSION || saved.owner !== owner || typeof saved.entries !== 'string' ||
+            saved.checksum !== createHash('sha256').update(saved.entries).digest('hex') ||
+            !/^[a-f0-9]{64}$/.test(saved.revision)) return null;
+        const entries = JSON.parse(saved.entries);
+        if (!Array.isArray(entries) || !entries.every(item => typeof item?.avatar === 'string' && catalogAvatarSyntax.test(item.avatar)
+            && typeof item.stamp === 'string' && ['current', 'unavailable', 'damaged', 'missing'].includes(item.status)
+            && (item.row === null || item.row?.avatar === item.avatar))) return null;
+        const byName = new Map(entries.map(item => [item.avatar, item]));
+        return byName.size === entries.length ? { entries: byName, revision: saved.revision, stamp: fileStamp(info) } : null;
+    } catch { return null; }
+}
+
+// A failed file read preserves the last verified projection and never authorizes removal.
+function catalogEntry(avatar, status, old, stamp = '', reason) {
+    if (old?.status === status && old.stamp === stamp && old.reason === reason) return old;
+    return { avatar, status, stamp, reason, row: old?.row ?? null, identity: old?.identity };
+}
+
+function libraryEntryChanges(previous, entries, removed) {
+    const changes = [];
+    const currentByIdentity = new Map();
+    for (const entry of entries.values()) {
+        if (removed.length && entry.status === 'current' && entry.identity) currentByIdentity.set(entry.identity, entry);
+        const old = previous.get(entry.avatar);
+        if (old === entry) continue;
+        const { avatar } = entry;
+        if (entry.status !== 'current') {
+            changes.push({ avatar, type: 'unavailable', state: entry.status });
+            continue;
+        }
+        if (!old?.row) {
+            changes.push({ avatar, type: 'added' });
+            continue;
+        }
+        if (old.status !== 'current') changes.push({ avatar, type: 'restored' });
+        if (old.stamp === entry.stamp && old.status === 'current') continue;
+
+        const { extensions: previousExtensions, mediaRevision: previousImage, ...previousCard } = old.row;
+        const { extensions, mediaRevision, ...card } = entry.row;
+        if (previousImage && mediaRevision && previousImage !== mediaRevision) changes.push({ avatar, type: 'image' });
+        if (Array.from(CARD_LINK_KEYS.keys()).some(provider =>
+            JSON.stringify(previousExtensions?.[provider]) !== JSON.stringify(extensions?.[provider]))) {
+            changes.push({ avatar, type: 'provider-links' });
+        }
+        if (JSON.stringify(previousCard) !== JSON.stringify(card) ||
+            JSON.stringify(previousExtensions) !== JSON.stringify(extensions)) {
+            changes.push({ avatar, type: 'metadata' });
+        }
+        // The PNG was verified after its file revision changed. Consumers of image derivatives
+        // invalidate conservatively because an unchanged projection can still have new pixels.
+        changes.push({ avatar, type: 'updated' });
+    }
+    for (const avatar of removed) {
+        const old = previous.get(avatar);
+        const candidate = currentByIdentity.get(old?.identity);
+        const oldUid = old?.row?.extensions?.version_uid;
+        if (oldUid && candidate?.row?.extensions?.version_uid === oldUid) {
+            changes.push({ avatar: candidate.avatar, previousAvatar: avatar, type: 'renamed' });
+        } else {
+            changes.push({ avatar, type: 'removed' });
+        }
+    }
+    return changes;
+}
+
+async function* librarySnapshotChunks(entries, owner, revision, version = LIBRARY_INDEX_VERSION) {
+    const prefix = `{"version":${version},"owner":"${owner}","revision":"${revision}","entries":"`;
+    const hash = createHash('sha256');
+    let bytes = Buffer.byteLength(prefix);
+    const encode = chunk => {
+        hash.update(chunk);
+        const escaped = JSON.stringify(chunk).slice(1, -1);
+        bytes += Buffer.byteLength(escaped);
+        if (bytes > LIBRARY_CACHE_LIMIT - 80) throw new Error('Snapshot exceeds budget');
+        return escaped;
+    };
+
+    yield prefix;
+    let chunk = '[';
+    let index = 0;
+    for (const entry of entries.values()) {
+        chunk += (index ? ',' : '') + JSON.stringify(entry);
+        if (++index % 128 === 0) {
+            yield encode(chunk);
+            chunk = '';
+        }
+    }
+    yield encode(chunk + ']');
+    yield `","checksum":"${hash.digest('hex')}"}`;
+}
+
+function presentLibraryEntry(entry) {
+    return entry.status === 'current' ? entry.row
+        : entry.row && { ...entry.row, catalogState: entry.status, stale: true };
+}
+
+async function writeAtomicProfileCache(profile, filename, snapshot, { exclusive = false } = {}) {
+    const prefix = exclusive ? '.cl-media-' + sha256(filename) + '-' : '.';
+    const temp = join(profile, prefix + randomUUID() + '.tmp');
+    const handle = await open(temp, 'wx', 0o600);
+    try {
+        try {
+            await handle.writeFile(snapshot);
+            await handle.sync();
+        } finally { await handle.close(); }
+        if (!_pathEq(await realpath(profile), profile)) throw new Error('Profile changed');
+        // A gallery file becomes visible only after the full payload has reached the temporary file.
+        if (exclusive) await link(temp, filename);
+        else await rename(temp, filename);
+    } finally { await unlink(temp).catch(() => {}); }
+}
+
+async function saveLibrarySnapshot(profile, entries, owner, revision, background) {
+    const filename = join(profile, LIBRARY_INDEX_FILE);
+    return withLibraryResource(profile, async () => {
+        if (!_pathEq(await realpath(profile), profile)) throw new Error('Profile changed');
+        const info = await lstat(filename, { bigint:true }).catch(error => {
+            if (error.code !== 'ENOENT') throw error;
+            return null;
+        });
+        if (info && !regularFile(info)) throw new Error('Unsafe cache path');
+        await writeAtomicProfileCache(profile, filename, librarySnapshotChunks(entries, owner, revision));
+        return fileStamp(await lstat(filename, { bigint:true }));
+    }, { background });
+}
+
+function queueLibrarySnapshot(profile, owner, state) {
+    if (state.cacheTimer || state.cacheWrite) return;
+    // This derived snapshot can combine several catalog revisions. PNG writes
+    // and acknowledged operation journals stay on their original durable paths.
+    state.cacheTimer = setTimeout(async () => {
+        state.cacheTimer = null;
+        const { entries, revision } = state;
+        const saving = saveLibrarySnapshot(profile, entries, owner, revision, true);
+        state.cacheWrite = saving;
+        try {
+            const stamp = await saving;
+            if (state.revision === revision) state.stamp = stamp;
+        } catch { /* A later catalog request may retry the disposable snapshot. */ }
+        finally {
+            state.cacheWrite = null;
+            if (state.revision !== revision && !state.stamp) queueLibrarySnapshot(profile, owner, state);
+        }
+    }, 750);
+    state.cacheTimer.unref?.();
+}
+
+async function reconcileLibraryIndex(directories, state, background = false) {
+    const { profile, dir } = directories;
+    const filename = join(profile, LIBRARY_INDEX_FILE);
+    const owner = createHash('sha256').update(profile).digest('hex');
+    const saved = state.entries ? state : await withLibraryResource(profile,
+        () => libraryEntriesFromDisk(filename, owner), { background });
+    const previous = saved?.entries ?? new Map();
+    const entries = new Map();
+    const before = await lstat(dir, { bigint: true });
+    const files = (await readdir(dir)).filter(avatar => catalogAvatarSyntax.test(avatar)).sort();
+    const reader = await catalogPngReader();
+    let parsed = 0;
+
+    for (let start = 0; start < files.length;) {
+        const isBackground = background && !state.scanInteractive;
+        const width = isBackground ? 8 : 16;
+        const batch = await withLibraryResource(profile, () => Promise.all(files.slice(start, start + width).map(async avatar => {
+            const target = join(dir, avatar);
+            const old = previous.get(avatar);
+            try {
+                const info = await lstat(target, { bigint: true });
+                const reason = !info.isFile() ? 'notRegular'
+                    : info.nlink !== 1n ? 'linkCount' : null;
+                if (reason) return catalogEntry(avatar, 'unavailable', old, '', reason);
+                const stamp = fileStamp(info);
+                if (old?.stamp === stamp) return old;
+                const bytes = await readCatalogPng(target, info);
+                parsed++;
+                try {
+                    const row = projectLibraryCard(JSON.parse(reader.read(bytes)), avatar, info);
+                    if (row) {
+                        const identity = info.ino ? `${info.dev}:${info.ino}` : undefined;
+                        row.mediaRevision = libraryImageRevision(bytes);
+                        return { avatar, status: 'current', stamp, row, identity };
+                    }
+                } catch { /* A verified but unreadable PNG is damaged, not deleted. */ }
+                return catalogEntry(avatar, 'damaged', old, stamp);
+            } catch (error) {
+                const code = error?.code;
+                if (code === 'CL_PNG_INVALID') return catalogEntry(avatar, 'damaged', old);
+                const reason = code === 'CL_PNG_LIMIT' ? 'oversize'
+                    : code === 'EACCES' || code === 'EPERM' ? 'accessDenied'
+                    : code === 'EBUSY' ? 'busy'
+                    : code === 'ENOENT' || error?.message === 'File changed' ? 'changed' : 'other';
+                return catalogEntry(avatar, 'unavailable', old, '', reason);
+            }
+        })), { background:isBackground });
+        for (const entry of batch) entries.set(entry.avatar, entry);
+        start += width;
+    }
+
+    const removed = [];
+    for (const old of previous.values()) {
+        if (entries.has(old.avatar)) continue;
+        // An absence first affects presentation only after the next stable inventory.
+        // Confirm the name is still missing, rather than inaccessible or recreated.
+        if (old.status === 'missing') {
+            try {
+                const actual = await realpath(join(dir, old.avatar));
+                const actualAvatar = actual.slice(dir.length + 1);
+                if (process.platform === 'win32' && actualAvatar !== old.avatar &&
+                    actualAvatar.toLowerCase() === old.avatar.toLowerCase() &&
+                    entries.has(actualAvatar) && _pathEq(actual, join(dir, actualAvatar))) {
+                    if (old.row) removed.push(old.avatar);
+                    continue;
+                }
+            }
+            catch (error) {
+                if (error.code === 'ENOENT') {
+                    if (old.row) removed.push(old.avatar);
+                    continue;
+                }
+                entries.set(old.avatar, catalogEntry(old.avatar, 'unavailable', old));
+                continue;
+            }
+        }
+        entries.set(old.avatar, catalogEntry(old.avatar, 'missing', old));
+    }
+    if (fileStamp(before) !== fileStamp(await lstat(dir, { bigint: true })) ||
+        !_pathEq(await realpath(dir), dir)) throw new Error('Character directory changed');
+
+    const changed = !saved || entries.size !== previous.size ||
+        Array.from(entries.values()).some(entry => entry !== previous.get(entry.avatar));
+    const revision = changed ? createHash('sha256').update(randomUUID()).digest('hex') : saved.revision;
+    const delta = changed ? { from: saved?.revision,
+        upserts: Array.from(entries.values()).filter(entry => entry.row && entry !== previous.get(entry.avatar)).map(presentLibraryEntry),
+        removed, changes: libraryEntryChanges(previous, entries, removed) } : state.delta;
+    const rows = changed ? null : state.rows;
+    const unavailable = { unavailable: 0, damaged: 0, missing: 0, stale: 0 };
+    const unavailableReasons = { notRegular: 0, linkCount: 0, oversize: 0, accessDenied: 0, busy: 0, changed: 0, other: 0 };
+    for (const entry of entries.values()) {
+        if (entry.status === 'current') continue;
+        if (entry.status === 'unavailable') {
+            const reason = Object.hasOwn(unavailableReasons, entry.reason) ? entry.reason : 'other';
+            unavailableReasons[reason]++;
+        }
+        unavailable[entry.status]++;
+        if (entry.row) unavailable.stale++;
+    }
+    const rejected = unavailable.unavailable + unavailable.damaged + unavailable.missing;
+    let stamp = saved?.stamp;
+
+    const deferSnapshot = state.entries && (state.cacheTimer || state.cacheWrite || background && (changed || !stamp));
+    if (deferSnapshot) {
+        if (changed) stamp = undefined;
+    } else {
+        try {
+            const info = await lstat(filename, { bigint:true }).catch(error => {
+                if (error.code !== 'ENOENT') throw error;
+                return null;
+            });
+            if (changed || !info || !regularFile(info) || stamp !== fileStamp(info)) {
+                stamp = await saveLibrarySnapshot(profile, entries, owner, revision, background);
+            }
+        } catch { stamp = undefined; }
+    }
+    return { entries, revision, delta, rows, stamp, parsed, rejected, unavailableReasons, ...unavailable };
+}
+
+
+const FINGERPRINT_VERSION = 2;
+const FINGERPRINT_FILE = 'cl-library-fingerprints.json';
+const FINGERPRINT_PAGE_SIZE = 128;
+const sha256 = value => createHash('sha256').update(value).digest('hex');
+
+async function loadFingerprintCache(profile, owner) {
+    try {
+        const file = join(profile, FINGERPRINT_FILE);
+        const info = await lstat(file, { bigint: true });
+        const cache = JSON.parse((await readProfileFile(file, info, LIBRARY_CACHE_LIMIT)).toString('utf8'));
+        if (cache.version !== FINGERPRINT_VERSION || cache.owner !== owner ||
+            typeof cache.entries !== 'string' || sha256(cache.entries) !== cache.checksum) return null;
+        const entries = JSON.parse(cache.entries);
+        if (!Array.isArray(entries) || !entries.every(item => catalogAvatarSyntax.test(item?.avatar ?? '') &&
+            typeof item.stamp === 'string' && revisionSyntax.test(item.fileHash ?? '') &&
+            revisionSyntax.test(item.cardHash ?? '') && record(item.review))) return null;
+        const result = new Map(entries.map(item => [item.avatar, item]));
+        return result.size === entries.length ? { entries: result, stamp: fileStamp(info), persistent: true } : null;
+    } catch { return null; }
+}
+
+async function makeFingerprint(dir, entry, reader) {
+    const { avatar, stamp, row } = entry;
+    const filename = join(dir, avatar);
+    const info = await lstat(filename, { bigint: true });
+    if (fileStamp(info) !== stamp) throw new Error('File changed');
+    const bytes = await readProfileFile(filename, info, CARD_LIMIT);
+    const card = JSON.parse(reader.read(bytes));
+    const fileHash = sha256(bytes);
+    const cardHash = sha256(canonicalJson(card));
+    const digest = value => Promise.resolve(sha256(value));
+    const quality = await summarizeDuplicates(card, [], digest, fileHash);
+    if (quality) quality.tokens = quality.tokens.map(token => sha256(token).slice(0, 32));
+    const review = await summarizeReviewCard(row, {
+        card, fileHash, cardHash, estimateTokens: estimateCardTokens, digest,
+        modified: Number(info.mtimeNs) / 1e6,
+    });
+    if (review.shingleKeys) review.shingleKeys = Array.from(review.shingleKeys);
+    const raw = card.data?.extensions;
+    const legacy = card.extensions;
+    const providerProjectionExact = record(card.data) && (raw == null || record(raw)) &&
+        [...CARD_LINK_KEYS.keys()].every(provider => canonicalJson(raw?.[provider]) === canonicalJson(row.extensions?.[provider]) && legacy?.[provider] == null);
+    const qualityChecks = inspectCard(card, { image: 'present' }).map(({ evidence, ...finding }) => ({
+        ...finding, evidenceHash: sha256(canonicalQualityEvidence([finding.code, finding.target, evidence])),
+    }));
+    const insights = summarizeCard({ ...card, date_added: row.date_added, create_date: row.create_date }, null, true, bytes.length);
+    const cleanup = {
+        local:insights.available ? cleanupLocalSignals(card) : null,
+        summaryHash:sha256(JSON.stringify(projectSummaryCard(card))),
+        protected:cleanupProtected(card),
+    };
+    return { avatar, stamp, fileHash, cardHash, quality, review, qualityChecks, insights, providerProjectionExact, cleanup };
+}
+
+async function reconcileFingerprints(directories, entries, previous, signal) {
+    const { profile, dir } = directories;
+    const owner = sha256(profile);
+    const filename = join(profile, FINGERPRINT_FILE);
+    const reader = await catalogPngReader();
+    const cache = previous ?? await withLibraryResource(profile,
+        () => loadFingerprintCache(profile, owner), { background: true, signal });
+    const saved = cache?.entries ?? new Map();
+    const fingerprints = new Map();
+    const rows = [];
+    let computed = 0;
+    let reused = 0;
+    let unconfirmed = 0;
+
+    // The catalog owns inventory, revision changes and confirmation of removal.
+    // Read only changed, current PNGs and yield to foreground work after each small batch.
+    const all = [...entries.values()];
+    for (let offset = 0; offset < all.length; offset += 64) {
+        signal.throwIfAborted();
+        const pending = [];
+        for (const entry of all.slice(offset, offset + 64)) {
+            const cached = saved.get(entry.avatar);
+            if (entry.status !== 'current') {
+                rows.push({ avatar: entry.avatar, state: 'stale' });
+                if (cached) fingerprints.set(entry.avatar, cached);
+                continue;
+            }
+            if (cached?.stamp === entry.stamp && Object.hasOwn(cached, 'cleanup')) {
+                fingerprints.set(entry.avatar, cached);
+                rows.push(cached);
+                reused++;
+                continue;
+            }
+            const position = rows.push(null) - 1;
+            pending.push({ entry, cached, position });
+        }
+        for (let start = 0; start < pending.length; start += 4) {
+            await withLibraryResource(profile, () => Promise.all(pending.slice(start, start + 4).map(async ({ entry, cached, position }) => {
+                signal.throwIfAborted();
+                try {
+                    const result = await makeFingerprint(dir, entry, reader);
+                    rows[position] = result;
+                    fingerprints.set(entry.avatar, result);
+                    computed++;
+                } catch {
+                    rows[position] = { avatar: entry.avatar, state: 'unconfirmed' };
+                    if (cached) fingerprints.set(entry.avatar, cached);
+                    unconfirmed++;
+                }
+            })), { background: true, signal });
+        }
+        if (offset + 64 < all.length) await new Promise(resolve => setImmediate(resolve));
+    }
+    signal.throwIfAborted();
+
+    let persistent = Boolean(previous?.persistent);
+    try {
+        const info = await lstat(filename, { bigint: true }).catch(error => {
+            if (error.code !== 'ENOENT') throw error;
+            return null;
+        });
+        if (info && !regularFile(info)) throw new Error('Unsafe cache path');
+        if (computed || saved.size !== fingerprints.size || !info || cache?.stamp !== fileStamp(info)) {
+            const chunks = librarySnapshotChunks(fingerprints, owner, owner, FINGERPRINT_VERSION);
+            await withLibraryResource(profile, () => writeAtomicProfileCache(profile, filename, chunks), { background: true, signal });
+        }
+        persistent = true;
+    } catch { persistent = false; }
+    signal.throwIfAborted();
+    const info = persistent && await lstat(filename, { bigint: true }).catch(() => null);
+    return { entries: fingerprints, rows, computed, reused, unconfirmed, current: computed + reused, persistent, stamp: info && fileStamp(info) };
+}
+
+async function fingerprintJob(directories, state, revision) {
+    const active = state.fingerprintScan;
+    if (active && (active.revision !== revision || active.controller.signal.aborted)) {
+        active.controller.abort();
+        await active.result.catch(() => {});
+    }
+    if (state.revision !== revision || state.recovering) return null;
+    if (!state.fingerprintScan) {
+        const job = { revision, controller: new AbortController(), waiters: 0 };
+        state.fingerprintScan = job;
+        job.result = reconcileFingerprints(directories, state.entries, state.fingerprints, job.controller.signal)
+            .then(result => {
+                if (state.revision === revision) state.fingerprints = { ...result, revision, generation: randomUUID() };
+            }).finally(() => { state.fingerprintScan = null; });
+    }
+    return state.fingerprintScan;
+}
+
+function refreshWarmFingerprints(directories, state) {
+    if (!state.fingerprints || state.fingerprints.revision === state.revision) return;
+    clearTimeout(state.fingerprintTimer);
+    state.fingerprintTimer = setTimeout(async () => {
+        const revision = state.revision;
+        if (libraryIndexes.get(directories.profile) !== state || state.fingerprints.revision === revision) return;
+        const job = await fingerprintJob(directories, state, revision);
+        if (!job) return;
+        job.waiters++;
+        try { await job.result; } catch { /* The next scan can retry. */ }
+        finally { job.waiters--; }
+    }, 1000);
+    state.fingerprintTimer.unref?.();
+}
+
+function validCleanupDecisions(doc) {
+    return doc?.version === 1 && Array.isArray(doc.decisions) && doc.decisions.length <= 100_000 &&
+        doc.decisions.every(entry => Array.isArray(entry) && entry.length === 3 && typeof entry[0] === 'string' &&
+            reviewAvatarSyntax.test(entry[0]) && typeof entry[1] === 'string' && revisionSyntax.test(entry[1]) &&
+            ['keep','later','candidate'].includes(entry[2])) &&
+        new Set(doc.decisions.map(entry => process.platform === 'win32' ? entry[0].toLowerCase() : entry[0])).size === doc.decisions.length;
+}
+
+function cleanupDirectory(dir, create = false) {
+    if (create) {
+        try { mkdirSync(dir, { mode:0o700 }); }
+        catch (error) { if (error.code !== 'EEXIST') throw error; }
+    }
+    const info = lstatSync(dir);
+    if (!info.isDirectory() || !_pathEq(realpathSync(dir), dir)) throw new Error('Unsupported cleanup directory');
+    return info;
+}
+
+async function cleanupFingerprintPage(rows, files) {
+    const result = [];
+    for (let offset = 0; offset < rows.length; offset += 8) {
+        result.push(...await Promise.all(rows.slice(offset, offset + 8).map(async row => {
+            if (row.state) return { avatar:row.avatar, state:row.state };
+            const { avatar, fileHash, cardHash, qualityChecks, cleanup } = row;
+            if (!cleanup) return { avatar, state:'unconfirmed' };
+            let summary = { state:'missing' };
+            if (cleanup.local) {
+                try {
+                    const path = join(files, '_cl_summary_' + sha256(avatar) + '.json');
+                    const info = await lstat(path, { bigint:true }).catch(error => {
+                        if (error.code !== 'ENOENT') throw error;
+                        return null;
+                    });
+                    if (info) {
+                        const doc = JSON.parse((await readProfileFile(path, info, LIBRARY_STORAGE_LIMIT)).toString('utf8'));
+                        summary = doc?.version === 1 && Array.isArray(doc.records) && doc.records.length <= 1 &&
+                            (!doc.records.length || doc.records[0]?.id === avatar)
+                            ? cleanupPassport(doc.records[0], cleanup.summaryHash) : { state:'unavailable' };
+                    }
+                } catch { summary = { state:'unavailable' }; }
+            }
+            return { avatar, state:'current', revision:fileHash, cardHash, protected:cleanup.protected,
+                local:cleanup.local, checks:qualityChecks.map(finding => finding.code), summary };
+        })));
+    }
+    return result;
+}
+
+const cleanupBatchId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const cleanupBatchLimit = 100;
+const cleanupAvatarKey = avatar => process.platform === 'win32' ? avatar.toLowerCase() : avatar;
+
+function readCleanupDecisions(profile) {
+    const files = join(profile, 'user', 'files');
+    cleanupDirectory(files);
+    const target = join(files, '_cl_cleanup.json');
+    let info;
+    try { info = lstatSync(target, { bigint:true }); }
+    catch (error) { if (error.code === 'ENOENT') return new Map(); throw error; }
+    if (!regularFile(info) || info.size > BigInt(CLEANUP_DECISIONS_LIMIT)) throw new Error('Invalid cleanup data');
+    const doc = JSON.parse(readFileSync(target, 'utf8'));
+    if (!validCleanupDecisions(doc)) throw new Error('Invalid cleanup data');
+    return new Map(doc.decisions.map(([avatar, revision, decision]) => [cleanupAvatarKey(avatar), { revision, decision }]));
+}
+
+async function libraryCleanupTrash(req, res) {
+    res.set('Cache-Control', 'private, no-store');
+    const directories = await getCharacterProfile(req);
+    if (!directories || req.body?.scope !== sha256(directories.profile)) return res.sendStatus(403);
+    const { profile, dir } = directories;
+    const { action, batch, cards, offset = 0 } = req.body;
+    if (!['list','archive','restore'].includes(action)) return res.sendStatus(400);
+    const trash = join(profile, 'cl-cleanup-trash');
+    try {
+        try { cleanupDirectory(trash, action === 'archive'); }
+        catch (error) {
+            if (error.code !== 'ENOENT' || action !== 'list') throw error;
+            return res.json({ batches:[], next:null });
+        }
+        if (action === 'list') {
+            if (!Number.isSafeInteger(offset) || offset < 0) return res.sendStatus(400);
+            const ids = readdirSync(trash, { withFileTypes:true })
+                .filter(entry => entry.isDirectory() && cleanupBatchId.test(entry.name))
+                .map(entry => ({ id:entry.name, date:cleanupDirectory(join(trash, entry.name)).birthtimeMs }))
+                .sort((a, b) => b.date - a.date || a.id.localeCompare(b.id));
+            const batches = ids.slice(offset, offset + 30).map(entry => ({ ...entry,
+                cards:readdirSync(join(trash, entry.id), { withFileTypes:true })
+                    .filter(file => file.isFile() && reviewAvatarSyntax.test(file.name)).map(file => file.name).sort(),
+            }));
+            return res.json({ batches, next:offset + 30 < ids.length ? offset + 30 : null });
+        }
+
+        if (!Array.isArray(cards) || !cards.length || cards.length > cleanupBatchLimit ||
+            cards.some(card => !record(card) || typeof card.avatar !== 'string' || !reviewAvatarSyntax.test(card.avatar) ||
+                action === 'archive' && (typeof card.revision !== 'string' || !revisionSyntax.test(card.revision))) ||
+            new Set(cards.map(card => cleanupAvatarKey(card.avatar))).size !== cards.length) return res.sendStatus(400);
+
+        if (action === 'restore') {
+            if (typeof batch !== 'string' || !cleanupBatchId.test(batch)) return res.sendStatus(400);
+            const sourceDir = join(trash, batch);
+            cleanupDirectory(sourceDir);
+            cleanupDirectory(dir);
+            const outcomes = cards.map(({ avatar }) => {
+                const source = join(sourceDir, avatar), target = join(dir, avatar);
+                try {
+                    const info = lstatSync(source, { bigint:true });
+                    if (!info.isFile() || info.nlink > 2n) return { avatar, state:'unavailable' };
+                    // Link is exclusive. A matching inode can be left by an interrupted restore.
+                    if (info.nlink === 1n) linkSync(source, target);
+                    else {
+                        const existing = lstatSync(target, { bigint:true });
+                        if (!existing.isFile() || existing.ino !== info.ino || existing.dev !== info.dev) return { avatar, state:'conflict' };
+                    }
+                    unlinkSync(source);
+                    return { avatar, state:'restored' };
+                } catch (error) { return { avatar, state:error.code === 'EEXIST' ? 'conflict' : 'unavailable' }; }
+            });
+            if (outcomes.some(item => item.state === 'restored')) removeEmptyCleanupBatch(sourceDir);
+            return res.json({ batch, outcomes });
+        }
+
+        const decisions = readCleanupDecisions(profile);
+        const codec = await getCardPngCodec();
+        const cardDirectory = cleanupDirectory(dir);
+        const verified = [];
+        for (const card of cards) {
+            if (decisions.get(cleanupAvatarKey(card.avatar))?.decision !== 'candidate') {
+                verified.push({ state:'protected' });
+                continue;
+            }
+            try {
+                const target = join(dir, card.avatar);
+                const info = await lstat(target, { bigint:true });
+                const bytes = await readProfileFile(target, info, CARD_LIMIT);
+                if (sha256(bytes) !== card.revision) { verified.push({ state:'changed' }); continue; }
+                const { card:parsed, cards:metadata } = cardPngData(bytes, codec);
+                verified.push(cleanupProtected(parsed) || [...metadata.values()].some(entry => cleanupProtected(entry.value))
+                    ? { state:'protected' } : { info });
+            } catch { verified.push({ state:'unavailable' }); }
+        }
+
+        const current = cleanupDirectory(dir);
+        if (cardDirectory.dev !== current.dev || cardDirectory.ino !== current.ino) return res.sendStatus(409);
+        const latest = readCleanupDecisions(profile);
+        const id = randomUUID();
+        const destination = join(trash, id);
+        let created = false;
+        const outcomes = cards.map(({ avatar, revision }, index) => {
+            const { info, state } = verified[index];
+            if (!info) return { avatar, state };
+            const choice = latest.get(cleanupAvatarKey(avatar));
+            if (choice?.decision !== 'candidate') return { avatar, state:'protected' };
+            if (choice.revision !== revision) return { avatar, state:'changed' };
+            try {
+                const target = join(dir, avatar);
+                if (!sameCardStamp(info, lstatSync(target, { bigint:true }))) return { avatar, state:'changed' };
+                if (!created) {
+                    cleanupDirectory(trash);
+                    mkdirSync(destination, { mode:0o700 });
+                    created = true;
+                }
+                // Same-volume rename preserves the entire PNG. No host delete API or chat paths are used.
+                renameSync(target, join(destination, avatar));
+                return { avatar, state:'archived' };
+            } catch { return { avatar, state:'unavailable' }; }
+        });
+        if (created) removeEmptyCleanupBatch(destination);
+        return res.json({ batch:created ? id : null, outcomes });
+    } catch { return res.sendStatus(409); }
+}
+
+function removeEmptyCleanupBatch(dir) {
+    try { rmdirSync(dir); } catch { /* Non-empty or concurrent recovery. */ }
+}
+
+const smartSearchModel = 'embeddinggemma:latest';
+const smartSearchDimensions = 768;
+const smartSearchPage = 256;
+const smartSearchPortSetting = Number(process.env.CL_SMART_SEARCH_OLLAMA_PORT);
+const smartSearchPort = Number.isInteger(smartSearchPortSetting) && smartSearchPortSetting >= 1024 && smartSearchPortSetting <= 65535
+    ? smartSearchPortSetting : 11434;
+
+async function localEmbeddingModel() {
+    const response = await fetch('http://127.0.0.1:' + smartSearchPort + '/api/tags', {
+        redirect:'error', signal:AbortSignal.timeout(6000),
+    });
+    if (!response.ok) throw new Error('Local models unavailable');
+    const body = await readCatalogBody(response, 512_000);
+    const model = JSON.parse(body.toString()).models?.find(item => item.name === smartSearchModel);
+    if (!model || model.remote_host || model.remote_model || !['gemma3','embeddinggemma'].includes(model.details?.family) ||
+        !Number.isSafeInteger(model.size) || model.size < 100_000_000 || !revisionSyntax.test(model.digest ?? '')) return null;
+    return { name:smartSearchModel, digest:model.digest, dimensions:smartSearchDimensions };
+}
+
+async function smartSearchEmbedding(req, res, action) {
+    try {
+        const model = await localEmbeddingModel();
+        if (!model) return res.status(503).json({ reason:'model' });
+        if (action === 'model') return res.json(model);
+        const { digest, input } = req.body;
+        if (digest !== model.digest) return res.status(409).json({ reason:'model' });
+        if (!Array.isArray(input) || !input.length || input.length > 16 ||
+            input.some(text => typeof text !== 'string' || Buffer.byteLength(text) > 10_000 || !text.trim())) return res.sendStatus(400);
+        const job = new AbortController();
+        const abort = () => job.abort();
+        res.once?.('close', abort);
+        try {
+            const response = await fetch('http://127.0.0.1:' + smartSearchPort + '/api/embed', {
+                method:'POST', headers:{ 'Content-Type':'application/json' }, redirect:'error',
+                signal:AbortSignal.any([job.signal, AbortSignal.timeout(120_000)]),
+                body:JSON.stringify({ model:model.name, input, truncate:true }),
+            });
+            if (!response.ok) return res.status(503).json({ reason:'embedding' });
+            const bytes = await readCatalogBody(response, 1_000_000);
+            const { embeddings, model:responded } = JSON.parse(bytes.toString());
+            if (responded !== model.name || !Array.isArray(embeddings) || embeddings.length !== input.length ||
+                embeddings.some(vector => !Array.isArray(vector) || vector.length !== model.dimensions ||
+                    vector.some(value => typeof value !== 'number' || !Number.isFinite(value)))) {
+                return res.status(422).json({ reason:'vector' });
+            }
+            if ((await localEmbeddingModel())?.digest !== model.digest) return res.status(409).json({ reason:'model' });
+            return res.json({ digest:model.digest, dimensions:model.dimensions, vectors:embeddings });
+        } finally { res.removeListener?.('close', abort); }
+    } catch { return res.status(503).json({ reason:'ollama' }); }
+}
+
+async function smartSearchSummaryInfo(files, avatar) {
+    const filename = join(files, '_cl_summary_' + sha256(avatar) + '.json');
+    try {
+        const info = await lstat(filename, {bigint:true});
+        if (!regularFile(info) || info.size > BigInt(LIBRARY_STORAGE_LIMIT)) return { stamp:'unavailable' };
+        return { filename, info, stamp:sha256(fileStamp(info)) };
+    } catch (error) {
+        return { stamp:error.code === 'ENOENT' ? 'missing' : 'unavailable' };
+    }
+}
+
+async function smartSearchRoute(req, res) {
+    res.set('Cache-Control', 'private, no-store');
+    const directories = await getCharacterProfile(req);
+    if (!directories || req.body?.scope !== sha256(directories.profile)) return res.sendStatus(403);
+    const { action, revision, offset = 0, avatars } = req.body;
+    if (action === 'model' || action === 'embed') {
+        return withLibraryResource(directories.profile, () => smartSearchEmbedding(req, res, action), { background:action === 'embed' });
+    }
+    const { profile, dir } = directories;
+    const state = libraryIndexes.get(profile);
+    if (!state?.entries || state.recovering || state.revision !== revision) return res.sendStatus(409);
+    const files = join(profile, 'user', 'files');
+    try { cleanupDirectory(files); } catch { return res.sendStatus(403); }
+
+    let rows;
+    if (action === 'manifest') {
+        if (!Number.isSafeInteger(offset) || offset < 0 || offset % smartSearchPage) return res.sendStatus(400);
+        if (state.searchInventory?.revision !== revision) state.searchInventory = { revision, avatars:[...state.entries.keys()] };
+        const ids = state.searchInventory.avatars;
+        rows = [];
+        for (let cursor = offset; cursor < Math.min(offset + smartSearchPage,ids.length); cursor += 16) {
+            rows.push(...await withLibraryResource(profile, () => Promise.all(ids.slice(cursor, cursor + 16).map(async avatar => {
+                const entry = state.entries.get(avatar);
+                if (entry?.status !== 'current') return { avatar, state:entry?.status ?? 'missing' };
+                const summary = await smartSearchSummaryInfo(files,avatar);
+                return { avatar, state:'current', revision:sha256(entry.stamp), summary:summary.stamp };
+            })), { background:true }));
+        }
+        if (state.recovering || state.revision !== revision) return res.sendStatus(409);
+        return res.json({ revision, total:ids.length, rows });
+    }
+    if (action !== 'read' || !Array.isArray(avatars) || !avatars.length || avatars.length > 16 ||
+        avatars.some(avatar => typeof avatar !== 'string' || !catalogAvatarSyntax.test(avatar) || !state.entries.has(avatar))) {
+        return res.sendStatus(400);
+    }
+    let reader;
+    try { reader = await catalogPngReader(); } catch { return res.sendStatus(503); }
+    rows = [];
+    for (let cursor = 0; cursor < avatars.length; cursor += 4) {
+        rows.push(...await withLibraryResource(profile, () => Promise.all(avatars.slice(cursor,cursor+4).map(async avatar => {
+            const entry = state.entries.get(avatar);
+            try {
+                const filename = join(dir,avatar);
+                const info = await lstat(filename,{bigint:true});
+                if (entry?.status !== 'current' || fileStamp(info) !== entry.stamp) return { avatar, state:'changed' };
+                const card = JSON.parse(reader.read(await readCatalogPng(filename,info)));
+                const summary = await smartSearchSummaryInfo(files,avatar);
+                let current = null, summaryState = summary.stamp === 'missing' ? 'missing' : 'unavailable';
+                if (summary.info) {
+                    try {
+                        const doc = JSON.parse((await readProfileFile(summary.filename,summary.info,LIBRARY_STORAGE_LIMIT)).toString('utf8'));
+                        const saved = doc?.version === 1 && doc.records?.length === 1 ? doc.records[0] : null;
+                        if (!saved) summaryState = 'missing';
+                        else if (saved.id === avatar && saved.formatVersion === 1 && saved.promptVersion === 1 &&
+                            typeof saved.passport?.summary === 'string' && saved.passport.summary.trim()) {
+                            if (saved.hash === sha256(JSON.stringify(projectSummaryCard(card)))) {
+                                current = saved.passport;
+                                summaryState = 'current';
+                            } else summaryState = 'stale';
+                        }
+                    } catch { /* The card remains searchable without a damaged summary. */ }
+                }
+                const projection = projectSearchCard(card,current);
+                if (!projection) return { avatar, state:'unsupported' };
+                const textHash = sha256(JSON.stringify(projection));
+                return { avatar, state:'current', revision:sha256(entry.stamp), summary:summary.stamp, summaryState, projection, textHash };
+            } catch { return { avatar, state:'unavailable' }; }
+        })), { background:true }));
+    }
+    if (state.recovering || state.revision !== revision) return res.sendStatus(409);
+    return res.json({ revision, rows });
+}
+
+async function libraryFingerprintRoute(req, res) {
+    res.set('Cache-Control', 'private, no-store');
+    const directories = await getCharacterProfile(req);
+    if (!directories) return res.sendStatus(403);
+    const { revision, generation, offset = 0, view, avatar } = req.body ?? {};
+    if (typeof revision !== 'string' || !revisionSyntax.test(revision) ||
+        !Number.isSafeInteger(offset) || offset < 0 || offset % FINGERPRINT_PAGE_SIZE ||
+        ![undefined, 'review', 'quality', 'match-fields', 'cleanup'].includes(view)) return res.sendStatus(400);
+    const { profile } = directories;
+    const state = libraryIndexes.get(profile);
+    if (!state?.entries || state.revision !== revision || state.recovering) return res.sendStatus(409);
+
+    if (view === 'match-fields') {
+        if (typeof avatar !== 'string' || !reviewAvatarSyntax.test(avatar)) return res.sendStatus(400);
+        const entry = state.entries.get(avatar);
+        const cached = state.fingerprints?.entries.get(avatar);
+        if (state.fingerprints?.revision !== revision || entry?.status !== 'current' || cached?.stamp !== entry.stamp) return res.sendStatus(409);
+        return res.json({ scope: sha256(profile), revision, fields: cached.review.fields ?? {} });
+    }
+
+    // Every page after offset zero reads the same result, including partial rows.
+    let snapshot = state.fingerprints;
+    const changed = snapshot?.revision !== revision;
+    let worked = false;
+    if (offset && (changed || snapshot.generation !== generation)) return res.sendStatus(409);
+    const changedOnDisk = !offset && !changed && snapshot.persistent && !await lstat(join(profile, FINGERPRINT_FILE), { bigint: true })
+        .then(info => regularFile(info) && fileStamp(info) === snapshot.stamp).catch(() => false);
+    if (!offset && (changed || snapshot.unconfirmed || !snapshot.persistent || changedOnDisk)) {
+        const job = await fingerprintJob(directories, state, revision);
+        if (!job) return res.sendStatus(409);
+        job.waiters++;
+        const disconnected = () => {
+            if (--job.waiters === 0) job.controller.abort();
+        };
+        res.once?.('close', disconnected);
+        try {
+            await job.result;
+            worked = true;
+        } catch {
+            return res.sendStatus(503);
+        } finally {
+            res.removeListener?.('close', disconnected);
+        }
+        snapshot = state.fingerprints;
+    }
+    if (state.recovering || state.revision !== revision || snapshot?.revision !== revision) return res.sendStatus(409);
+    const pageRows = snapshot.rows.slice(offset, offset + FINGERPRINT_PAGE_SIZE);
+    if (view === 'cleanup') {
+        try {
+            const files = join(profile, 'user', 'files');
+            cleanupDirectory(files);
+            const selected = await withLibraryResource(profile, () => cleanupFingerprintPage(pageRows, files), { background:true });
+            if (state.recovering || state.revision !== revision || state.fingerprints !== snapshot) return res.sendStatus(409);
+            return res.json({ scope:sha256(profile), revision, generation:snapshot.generation, version:FINGERPRINT_VERSION,
+                rows:selected, total:snapshot.rows.length });
+        } catch { return res.sendStatus(503); }
+    }
+    const rows = pageRows.map(({ stamp, cleanup, ...row }) => {
+        if (row.state) return row;
+        if (view === 'review') return { avatar: row.avatar, state: 'current', review: row.review, providerProjectionExact: row.providerProjectionExact };
+        if (view === 'quality') {
+            const { avatar, quality, cardHash, qualityChecks, insights, providerProjectionExact } = row;
+            return { avatar, state: 'current', quality, cardHash, qualityChecks, insights, providerProjectionExact };
+        }
+        return { ...row, state: 'current' };
+    });
+    return res.json({
+        scope: sha256(profile), revision, generation: snapshot.generation, version: FINGERPRINT_VERSION,
+        rows, total: snapshot.rows.length, computed: worked ? snapshot.computed : 0,
+        reused: worked ? snapshot.reused : snapshot.current,
+        persistent: snapshot.persistent,
+    });
+}
+
+
+async function libraryImportCandidates(req, res) {
+    res.set('Cache-Control', 'private, no-store');
+    const directories = await getCharacterProfile(req);
+    if (!directories) return res.sendStatus(403);
+    const { revision, fields } = req.body ?? {};
+    if (typeof revision !== 'string' || !revisionSyntax.test(revision) || !record(fields)) return res.sendStatus(400);
+    const queries = Object.entries(fields);
+    if (!queries.length || queries.length > 10 || !queries.every(([field, hash]) =>
+        /^[a-z_]{1,32}$/.test(field) && typeof hash === 'string' && revisionSyntax.test(hash))) return res.sendStatus(400);
+    const state = libraryIndexes.get(directories.profile);
+    const snapshot = state?.fingerprints;
+    if (state?.recovering || state?.revision !== revision || snapshot?.revision !== revision) return res.sendStatus(409);
+
+    if (!snapshot.fieldPostings) {
+        const postings = new Map();
+        for (const row of snapshot.rows) {
+            if (row.state) continue;
+            for (const [field, hash] of Object.entries(row.review.fields ?? {})) {
+                const key = field + ':' + hash;
+                if (!postings.has(key)) postings.set(key, []);
+                postings.get(key).push(row);
+            }
+        }
+        snapshot.fieldPostings = postings;
+    }
+    const candidates = new Map();
+    for (const [field, hash] of queries) {
+        const rows = snapshot.fieldPostings.get(field + ':' + hash) ?? [];
+        // Common text templates are too broad to be useful on their own.
+        if (rows.length > 128) continue;
+        for (const { avatar, fileHash } of rows) {
+            if (!candidates.has(avatar)) candidates.set(avatar, { avatar, revision: fileHash, fields: [] });
+            candidates.get(avatar).fields.push(field);
+        }
+    }
+    const matches = [...candidates.values()].sort((a, b) => b.fields.length - a.fields.length ||
+        (a.avatar < b.avatar ? -1 : a.avatar > b.avatar ? 1 : 0));
+    return res.json({ scope: sha256(directories.profile), revision, matches: matches.slice(0, 32) });
+}
+
+async function libraryIndexStatus(req, res) {
+    res.set('Cache-Control', 'private, no-store');
+    const directories = await getCharacterProfile(req);
+    if (!directories) return res.sendStatus(403);
+    const state = libraryIndexes.get(directories.profile);
+    if (!state?.entries) return res.sendStatus(204);
+    const { unavailable, damaged, missing, unavailableReasons } = state;
+    return res.json({ unavailable, damaged, missing, unavailableReasons });
+}
+
+async function libraryIndexRoute(req, res) {
+    res.set('Cache-Control', 'private, no-store');
+    const directories = await getCharacterProfile(req);
+    if (!directories) return res.status(403).json({ error: 'Profile unavailable' });
+    const { profile } = directories;
+    const scope = createHash('sha256').update(profile).digest('hex');
+    const since = req.query?.since;
+    const view = req.query?.view;
+    if (view !== undefined && view !== 'cards' && view !== 'chats') return res.sendStatus(400);
+    if (since !== undefined && (typeof since !== 'string' || !/^[a-f0-9]{64}$/.test(since))) {
+        return res.status(400).json({ error: 'Invalid catalog revision' });
+    }
+    let state = libraryIndexes.get(profile);
+    if (view === 'chats') {
+        if (!state?.entries || since !== state.revision) return res.sendStatus(409);
+        if (state.chatScan?.revision !== since) {
+            const scan = { revision: since };
+            state.chatScan = scan;
+            scan.result = catalogChatDates(directories, state.entries).finally(() => {
+                if (state.chatScan === scan) state.chatScan = null;
+            });
+        }
+        const chatDates = await state.chatScan.result;
+        if (state.revision !== since) return res.sendStatus(409);
+        return res.json({ scope, revision: since, chatDates });
+    }
+    const isBusy = item => item.scan || item.chatScan || item.fingerprintScan || item.cacheTimer || item.cacheWrite;
+    if (!state) {
+        if (libraryIndexes.size >= 8 && [...libraryIndexes.values()].every(isBusy)) {
+            res.set('Retry-After', '1');
+            return res.sendStatus(503);
+        }
+        state = {};
+        libraryIndexes.set(profile, state);
+    }
+    // Bound the number of resident snapshots. A busy profile owns its scan until it finishes.
+    libraryIndexes.delete(profile);
+    libraryIndexes.set(profile, state);
+    for (const [key, value] of libraryIndexes) {
+        if (libraryIndexes.size <= 4) break;
+        if (value !== state && !isBusy(value)) libraryIndexes.delete(key);
+    }
+    const background = req.query?.background === '1';
+    if (!background) state.scanInteractive = true;
+    const endInteractive = background ? null : withLibraryResource.holdInteractive();
+    try {
+        state.scan ??= reconcileLibraryIndex(directories, state, background)
+            .then(snapshot => {
+                Object.assign(state, snapshot, { recovering: false });
+                if (!state.stamp) queueLibrarySnapshot(profile, scope, state);
+                refreshWarmFingerprints(directories, state);
+            }).catch(error => {
+                state.recovering = true;
+                throw error;
+            }).finally(() => { state.scan = null; state.scanInteractive = false; });
+        await state.scan;
+        // Old clients still receive activity in the combined response.
+        const { entries, revision, rows, delta, parsed, rejected, stamp, stale, damaged, unavailable, missing } = state;
+        const chatMeta = view === 'cards' ? { deferredChatDates: true }
+            : { chatDates: await catalogChatDates(directories, entries) };
+        const meta = { version: LIBRARY_INDEX_VERSION, scope, revision, parsed, rejected,
+            persistent: Boolean(stamp), stale, damaged, unavailable, missing, ...chatMeta };
+        if (since === revision) return res.json({ ...meta, unchanged: true });
+        if (since && since === delta?.from) {
+            return res.json({ ...meta, upserts: delta.upserts, removed: delta.removed, changes: delta.changes });
+        }
+        const currentRows = rows ?? Array.from(entries.values(), presentLibraryEntry).filter(Boolean);
+        if (state.revision === revision) state.rows = currentRows;
+        return res.json({ ...meta, rows: currentRows });
+    } catch (error) {
+        if (error.status === 503 && !state.entries) {
+            res.set('Retry-After', '1');
+            return res.sendStatus(503);
+        }
+        if (state.entries) {
+            const meta = { version: LIBRARY_INDEX_VERSION, scope, revision: state.revision, recovering: true,
+                persistent: Boolean(state.stamp), chatDates: null };
+            if (since === state.revision) return res.json({ ...meta, unchanged: true });
+            state.rows ??= Array.from(state.entries.values(), presentLibraryEntry).filter(Boolean);
+            return res.json({ ...meta, rows: state.rows });
+        }
+        const saved = await libraryEntriesFromDisk(join(profile, LIBRARY_INDEX_FILE), scope);
+        if (saved) {
+            const rows = [...saved.entries.values()].filter(entry => entry.row)
+                .map(entry => ({ ...entry.row, catalogState: 'unavailable', stale: true }));
+            return res.json({ version: LIBRARY_INDEX_VERSION, scope, revision: saved.revision, rows,
+                recovering: true, persistent: true, chatDates: null });
+        }
+        return res.status(503).json({ error: 'Catalog projection unavailable' });
+    } finally { endInteractive?.(); }
+}
+
+async function characterLinkRoute(req, res) {
+    const { avatar, expected, provider, metadata } = req.body || {};
+    const writing = expected !== undefined || provider !== undefined || metadata !== undefined;
+    const keys = CARD_LINK_KEYS.get(provider);
+    if (typeof avatar !== 'string' || avatar.length > 255 || !/^[^\x00-\x1f<>:"/\\|?*]+\.png$/i.test(avatar)
+        || (writing && (typeof expected !== 'string' || !/^[a-f0-9]{64}$/.test(expected)
+            || !keys || !record(metadata)
+            || !String(provider === 'chartavern' ? metadata.path ?? '' : provider === 'chub'
+                ? metadata.full_path ?? '' : metadata.id ?? '').trim()
+            || Object.entries(metadata).some(([key, value]) => !keys.split(' ').includes(key)
+                || !(value === null || typeof value === 'string' && value.length <= 1024 || Number.isSafeInteger(value)))))) {
+        return res.status(400).json({ error:'Invalid character link request.' });
+    }
+    const { root, characters } = req.user?.directories || {};
+    if (!root || !characters) return res.status(403).json({ error:'Profile unavailable.' });
+
+    // Load tooling before entering the synchronous read/compare/replace section.
+    try {
+        const codec = await getCardPngCodec();
+        const dir = realpathSync(characters);
+        if (!lstatSync(root).isDirectory() || !lstatSync(characters).isDirectory()
+            || !_pathEq(dir, join(realpathSync(root), 'characters'))) {
+            return res.status(403).json({ error:'Invalid profile storage.' });
+        }
+        const target = join(dir, avatar);
+        const info = lstatSync(target);
+        if (!info.isFile() || info.nlink !== 1) return res.status(403).json({ error:'Invalid character file.' });
+        if (info.size > CARD_LIMIT) return res.status(413).json({ error:'Character file exceeds the safe size limit.' });
+        const bytes = readFileSync(target);
+        const revision = createHash('sha256').update(bytes).digest('hex');
+        if (writing && revision !== expected) {
+            return res.status(409).json({ error:'The character changed. Reopen the comparison and review the saved card.' });
+        }
+
+        const { card, cards, chunks } = cardPngData(bytes, codec);
+        res.set('Cache-Control', 'no-store');
+        if (!writing) return res.json({ revision, card:{ avatar, data:card.data, extensions:card.extensions } });
+
+        for (const { value } of cards.values()) {
+            for (const extensions of [value.data.extensions, value.extensions]) {
+                if (extensions && [...CARD_LINK_KEYS.keys()].some(key => {
+                    const entry = extensions[key];
+                    return entry != null && (!record(entry) || Object.keys(entry).length > 0);
+                })) return res.status(409).json({ error:'Existing source metadata conflicts with this link.' });
+            }
+        }
+        for (const { key, index, value } of cards.values()) {
+            value.data.extensions ??= {};
+            value.data.extensions[provider] = metadata;
+            chunks[index] = codec.text.encode(key, Buffer.from(JSON.stringify(value), 'utf8').toString('base64'));
+        }
+        const replacement = Buffer.from(codec.encode(chunks));
+        if (replacement.length > CARD_LIMIT) return res.status(413).json({ error:'Character file exceeds the safe size limit.' });
+        replaceProfileFile(dir, avatar, replacement, info.mode);
+        return res.json({ ok:true });
+    } catch (error) {
+        if (error.code === 'ENOENT') return res.status(404).json({ error:'Character or profile storage unavailable.' });
+        return res.status(422).json({ error:'The character file could not be safely read or written.' });
+    }
+}
+
+const studioTextFields = new Set([
+    'name', 'description', 'personality', 'scenario', 'first_mes', 'mes_example',
+    'system_prompt', 'post_history_instructions', 'creator_notes',
+]);
+const studioListFields = new Set(['tags', 'alternate_greetings']);
+const invalidStudioMacro = /(?<!\{)\{(?:char|user)\}\}|\{\{(?:char|user)\}(?!\})/i;
+
+function studioChangesValid(edits) {
+    if (!record(edits)) return false;
+    const validText = value => typeof value === 'string' && value.length <= 100_000 && !invalidStudioMacro.test(value);
+    return Object.entries(edits).every(([field, value]) => {
+        if (studioTextFields.has(field)) {
+            return validText(value) && (field !== 'name' || (value.trim() && value.length <= 160));
+        }
+        return studioListFields.has(field) && Array.isArray(value) && value.length <= 128
+            && value.every(text => validText(text) && (field !== 'tags' || text.length <= 512))
+            && value.reduce((length, text) => length + text.length, 0) <= 100_000;
+    });
+}
+
+function updateStudioCard(value, edits, copying) {
+    const data = record(value.data) ? value.data : value;
+    for (const [field, content] of Object.entries(edits)) {
+        data[field] = content;
+        if (Object.hasOwn(value, field)) value[field] = content;
+    }
+    if (!copying) return;
+    for (const extensions of [data.extensions, value.extensions]) {
+        if (!record(extensions)) continue;
+        for (const key of ['version_uid', 'gallery_id', 'character_library_import_id']) delete extensions[key];
+    }
+    for (const card of new Set([value, data])) {
+        delete card.chat;
+        delete card.create_date;
+    }
+}
+
+async function characterStudioRoute(req, res) {
+    const { action, avatar, expected, scope, edits, copyId } = req.body ?? {};
+    if (!['context', 'read', 'update', 'copy', 'png'].includes(action)) return res.sendStatus(400);
+    const writing = action === 'update' || action === 'copy' || action === 'png';
+    if ((action !== 'context' && (typeof avatar !== 'string' || !reviewAvatarSyntax.test(avatar)))
+        || (writing && (typeof expected !== 'string' || !revisionSyntax.test(expected) || !studioChangesValid(edits)))
+        || (action === 'copy' && (typeof copyId !== 'string' || !importUuid.test(copyId)))) return res.sendStatus(400);
+    const profile = await getCharacterProfile(req);
+    if (!profile || !req.user?.profile?.handle) return res.sendStatus(403);
+    const currentScope = sha256(profile.profile);
+    res.set('Cache-Control', 'no-store');
+    if (action === 'context') return res.json({ scope: currentScope });
+    if (scope !== currentScope) return res.sendStatus(409);
+
+    try {
+        const codec = await getCardPngCodec();
+        return await withLibraryResource(profile.profile, async () => {
+            const target = join(profile.dir, avatar);
+            const info = await lstat(target, { bigint: true });
+            if (!acceptableCardFile(info)) return res.sendStatus(422);
+            const original = await readProfileFile(target, info, CARD_LIMIT);
+            const revision = sha256(original);
+            if (writing && revision !== expected) return res.sendStatus(409);
+            const { card, cards, chunks } = cardPngData(original, codec, { allowLegacy: true });
+            if (action === 'read') return res.json({ revision, card });
+            if (action === 'update' && !Object.keys(edits).length) return res.json({ revision, card });
+
+            for (const { key, index, value } of cards.values()) {
+                updateStudioCard(value, edits, action === 'copy');
+                chunks[index] = codec.text.encode(key, Buffer.from(JSON.stringify(value), 'utf8').toString('base64'));
+            }
+            const result = Buffer.from(codec.encode(chunks));
+            if (result.length > CARD_LIMIT) return res.sendStatus(413);
+            if (action === 'png') return res.type('png').send(result);
+
+            const check = () => {
+                if (!sameCardStamp(info, lstatSync(target, { bigint: true }))) {
+                    throw Object.assign(new Error('Card changed'), { code: 'CL_STUDIO_CONFLICT' });
+                }
+            };
+            const nextRevision = sha256(result);
+            if (action === 'copy') {
+                const copy = 'studio-' + copyId + '.png';
+                const destination = join(profile.dir, copy);
+                const temporary = join(profile.dir, '.' + randomUUID() + '.tmp');
+                try {
+                    const fd = openSync(temporary, 'wx', 0o600);
+                    try {
+                        writeFileSync(fd, result);
+                        fsyncSync(fd);
+                    } finally { closeSync(fd); }
+                    check();
+                    try { linkSync(temporary, destination); }
+                    catch (error) {
+                        if (error.code !== 'EEXIST') throw error;
+                        const existing = await readProfileFile(destination, await lstat(destination, { bigint: true }), CARD_LIMIT);
+                        if (sha256(existing) !== nextRevision) return res.sendStatus(409);
+                    }
+                } finally {
+                    try { unlinkSync(temporary); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+                }
+                return res.json({ avatar: copy, revision: nextRevision });
+            }
+            replaceProfileFile(profile.dir, avatar, result, Number(info.mode), check);
+            return res.json({ revision: nextRevision, card });
+        });
+    } catch (error) {
+        if (error.code === 'CL_STUDIO_CONFLICT') return res.sendStatus(409);
+        if (error.code === 'ENOENT') return res.sendStatus(404);
+        return res.sendStatus(422);
+    }
+}
+
+const PORTRAIT_API = 'https://openrouter.ai/api/v1/images';
+const PORTRAIT_MODEL = /^[a-z0-9][a-z0-9._-]{0,80}\/[a-z0-9][a-z0-9._-]{0,120}$/i;
+const PORTRAIT_RASTER = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+const PORTRAIT_INPUT_LIMIT = 12_000_000;
+const portraitQuotes = new Map();
+const portraitRunning = new Set();
+let portraitSecrets;
+
+async function portraitJson(response, limit) {
+    if (!response.ok) throw thumbError([401, 403, 429].includes(response.status) ? response.status : 502, 'Image API error');
+    const reader = response.body.getReader();
+    const parts = [];
+    let size = 0;
+    try {
+        for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            size += value.byteLength;
+            if (size > limit) throw thumbError(413, 'Image response too large');
+            parts.push(value);
+        }
+        return JSON.parse(Buffer.concat(parts).toString('utf8'));
+    } finally { await reader.cancel().catch(() => {}); }
+}
+
+function portraitEndpoint(value) {
+    if (!/^[\w.-]{1,100}$/.test(value?.provider_tag ?? '') || !record(value.supported_parameters)) return null;
+    const params = value.supported_parameters;
+    const enums = {};
+    for (const name of ['aspect_ratio', 'resolution', 'quality', 'background', 'output_format']) {
+        if (!Array.isArray(params[name]?.values)) continue;
+        enums[name] = [...new Set(params[name].values.filter(x => typeof x === 'string' && /^[\w:.-]{1,32}$/.test(x)
+            && (name !== 'output_format' || ['png', 'jpeg', 'webp'].includes(x))))].slice(0, 40);
+    }
+    const prices = Array.isArray(value.pricing) ? value.pricing.filter(line => typeof line?.cost_usd === 'number'
+        && Number.isFinite(line.cost_usd) && line.cost_usd >= 0
+        && /^[a-z_]{1,40}$/.test(line.billable) && /^[a-z_]{1,40}$/.test(line.unit))
+        .slice(0, 40).map(({ billable, unit, cost_usd, variant }) => ({
+            billable, unit, cost_usd, ...(typeof variant === 'string' && { variant: variant.slice(0, 80) }),
+        })) : [];
+    const references = params.input_references ?? value.input_modalities?.find(input => input.type === 'image')?.supported_inputs?.references;
+    const maxReferences = Number.isSafeInteger(references?.max) ? Math.min(16, Math.max(0, references.max)) : 0;
+    const minReferences = Number.isSafeInteger(references?.min) ? Math.min(maxReferences, Math.max(0, references.min)) : 0;
+    const maxCount = Number.isSafeInteger(params.n?.max) ? Math.max(1, Math.min(10, params.n.max)) : 1;
+    return { id: value.provider_tag, name: String(value.provider_name || value.provider_tag).slice(0, 100),
+        enums, minReferences, maxReferences, maxCount, edit: value.input_image_role === 'edit', prices };
+}
+
+function portraitPayload(input, endpoint) {
+    const { model, prompt, references = [], options = {}, count = 1 } = input;
+    if (typeof prompt !== 'string' || prompt.trim().length === 0 || prompt.length > 10_000 ||
+        !Array.isArray(references) || references.length < endpoint.minReferences || references.length > endpoint.maxReferences ||
+        references.some(value => typeof value !== 'string' || value.length > 7_000_000 || !PORTRAIT_RASTER.test(value)) ||
+        references.reduce((size, value) => size + value.length, 0) > PORTRAIT_INPUT_LIMIT ||
+        !Number.isSafeInteger(count) || count < 1 || count > endpoint.maxCount ||
+        !record(options) || Object.entries(options).some(([name, value]) => !Object.hasOwn(endpoint.enums, name) || !endpoint.enums[name].includes(value))) {
+        throw thumbError(400, 'Invalid image options');
+    }
+    return {
+        model, prompt: prompt.trim(), ...options, ...(count > 1 && { n: count }),
+        ...(references.length && { input_references: references.map(url => ({ type: 'image_url', image_url: { url } })) }),
+        provider: { only: [endpoint.id], allow_fallbacks: false },
+        response_format: 'b64_json',
+    };
+}
+
+function portraitEstimate(prices, payload) {
+    if (!prices.some(line => line.billable === 'output_image')) return null;
+    let total = 0;
+    for (const line of prices) {
+        const input = line.billable === 'input_image';
+        if (input && !payload.input_references?.length) continue;
+        if (line.unit !== 'image' || line.variant || !(input || line.billable === 'output_image')) return null;
+        total += line.cost_usd * (input ? payload.input_references.length : payload.n ?? 1);
+    }
+    return total;
+}
+
+async function portraitOpenRouter(req, res) {
+    const { action, scope, model, provider, quote } = req.body ?? {};
+    if (!['models', 'endpoints', 'quote', 'generate'].includes(action)) return res.sendStatus(400);
+    if (['endpoints', 'quote'].includes(action) && (typeof model !== 'string' || !PORTRAIT_MODEL.test(model))) return res.sendStatus(400);
+    const profile = await getCharacterProfile(req);
+    if (!req.user?.profile?.handle || !profile || scope !== sha256(profile.profile)) return res.sendStatus(403);
+    res.set('Cache-Control', 'no-store');
+    const cancelled = new AbortController();
+    const disconnected = () => cancelled.abort();
+    res.once('close', disconnected);
+    if (res.destroyed) cancelled.abort();
+    let running = false;
+    try {
+        const signal = AbortSignal.any([cancelled.signal, AbortSignal.timeout(action === 'generate' ? 180_000 : 18_000)]);
+        if (action === 'models') {
+            const json = await portraitJson(await fetch(PORTRAIT_API + '/models', { redirect: 'error', signal }), 4_000_000);
+            const models = (json.data ?? []).filter(model => typeof model?.id === 'string' && PORTRAIT_MODEL.test(model.id))
+                .slice(0, 1000).map(model => ({ id: model.id, name: String(model.name ?? model.id).slice(0, 180) }));
+            return res.json({ models });
+        }
+        if (action !== 'generate') {
+            const url = PORTRAIT_API + '/models/' + model.split('/').map(encodeURIComponent).join('/') + '/endpoints';
+            const json = await portraitJson(await fetch(url, { redirect: 'error', signal }), 4_000_000);
+            const endpoints = (json.endpoints ?? []).map(portraitEndpoint).filter(Boolean);
+            if (action === 'endpoints') return res.json({ endpoints });
+            const endpoint = endpoints.find(item => item.id === provider);
+            if (!endpoint) return res.sendStatus(400);
+            const payload = portraitPayload(req.body, endpoint);
+            const id = randomUUID();
+            const now = Date.now();
+            for (const [key, value] of portraitQuotes) if (value.expires <= now) portraitQuotes.delete(key);
+            // Keep at most one quote per profile and bound the whole queue.
+            for (const [key, value] of portraitQuotes) if (value.scope === scope) portraitQuotes.delete(key);
+            if (portraitQuotes.size >= 24) return res.sendStatus(429);
+            portraitQuotes.set(id, { scope, payload, expires: now + 90_000 });
+            return res.json({ quote: id, estimated: portraitEstimate(endpoint.prices, payload), prices: endpoint.prices });
+        }
+        const ticket = typeof quote === 'string' && portraitQuotes.get(quote);
+        if (!ticket || ticket.scope !== scope || ticket.expires <= Date.now()) return res.sendStatus(409);
+        if (portraitRunning.has(scope)) return res.sendStatus(429);
+        portraitQuotes.delete(quote);
+        portraitRunning.add(scope);
+        running = true;
+        portraitSecrets ??= import(pathToFileURL(join(process.cwd(), 'src/endpoints/secrets.js')).href);
+        const { readSecret, SECRET_KEYS } = await portraitSecrets;
+        const key = readSecret(req.user.directories, SECRET_KEYS.OPENROUTER);
+        if (!key) return res.sendStatus(401);
+        const reply = await portraitJson(await fetch(PORTRAIT_API, {
+            method: 'POST', redirect: 'error', signal, body: JSON.stringify(ticket.payload),
+            headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+        }), 62_000_000);
+        const images = (reply.data ?? []).slice(0, ticket.payload.n ?? 1).flatMap(entry => {
+            const media = entry.media_type ?? 'image/png';
+            const data = typeof entry.b64_json === 'string' && entry.b64_json.length <= 20_000_000
+                ? 'data:' + media + ';base64,' + entry.b64_json : '';
+            return PORTRAIT_RASTER.test(data) ? [data] : [];
+        });
+        if (!images.length) return res.sendStatus(422);
+        const cost = Number.isFinite(reply.usage?.cost) && reply.usage.cost >= 0 ? reply.usage.cost : null;
+        return res.json({ images, cost });
+    } catch (error) {
+        if (!res.destroyed) return res.sendStatus(error.status ?? (error.name === 'TimeoutError' ? 504 : 502));
+    } finally {
+        if (running) portraitRunning.delete(scope);
+        res.removeListener('close', disconnected);
+    }
+}
+
+async function portraitAvatar(req, res) {
+    const { scope, avatar, expected, image, restore } = req.body ?? {};
+    if (typeof avatar !== 'string' || !reviewAvatarSyntax.test(avatar) || typeof expected !== 'string' || !revisionSyntax.test(expected)
+        || (restore !== undefined ? typeof restore !== 'string' || !revisionSyntax.test(restore)
+            : typeof image !== 'string' || image.length > PORTRAIT_INPUT_LIMIT || !/^[A-Za-z0-9+/]+={0,2}$/.test(image))) return res.sendStatus(400);
+    const profile = await getTagProfile(req);
+    if (!profile || profile.scope !== scope) return res.sendStatus(403);
+    res.set('Cache-Control', 'no-store');
+    const backupPath = revision => join(profile.files, '_cl_portrait_' + sha256(avatar).slice(0, 24) + '_' + revision + '.png');
+    try {
+        const codec = await getCardPngCodec();
+        return await withLibraryResource(profile.profile, async () => {
+            const target = join(profile.dir, avatar);
+            const info = await lstat(target, { bigint: true });
+            const original = await readProfileFile(target, info, CARD_LIMIT);
+            if (sha256(original) !== expected) return res.sendStatus(409);
+            const { card, chunks } = cardPngData(original, codec, { allowLegacy: true });
+            const source = restore ? await readProfileFile(backupPath(restore), await lstat(backupPath(restore), { bigint: true }), CARD_LIMIT)
+                : Buffer.from(image, 'base64');
+            const dimensions = thumbDimensions(source);
+            if (!dimensions?.every(n => n > 0 && n <= (restore ? 16384 : 4096))) return res.sendStatus(422);
+            const pixels = codec.extract(source);
+            const retained = new Set(['tEXt', 'iTXt', 'zTXt', 'eXIf']);
+            if (pixels[0]?.name !== 'IHDR' || pixels.at(-1)?.name !== 'IEND' || !pixels.some(chunk => chunk.name === 'IDAT')) return res.sendStatus(422);
+            const output = Buffer.from(codec.encode([
+                ...pixels.slice(0, -1).filter(chunk => !retained.has(chunk.name)),
+                ...chunks.filter(chunk => retained.has(chunk.name)),
+                pixels.at(-1),
+            ]));
+            if (output.length > CARD_LIMIT) return res.sendStatus(413);
+            const destination = backupPath(expected);
+            try { await writeAtomicProfileCache(profile.files, destination, original, { exclusive: true }); }
+            catch (error) {
+                if (error.code !== 'EEXIST' || !original.equals(await readProfileFile(destination, await lstat(destination, { bigint: true }), CARD_LIMIT))) throw error;
+            }
+            const check = () => {
+                if (!sameCardStamp(info, lstatSync(target, { bigint: true }))) throw thumbError(409, 'Card changed');
+            };
+            replaceProfileFile(profile.dir, avatar, output, Number(info.mode), check);
+            return res.json({ revision: sha256(output), backup: expected, card });
+        });
+    } catch (error) {
+        return res.sendStatus(error.status ?? (error.code === 'ENOENT' ? 404 : 422));
+    }
+}
+
+const revisionSyntax = /^[a-f0-9]{64}$/;
+const reviewAvatarSyntax = /^(?!\s)(?!con\.|prn\.|aux\.|nul\.|com[1-9]\.|lpt[1-9]\.)[^\x00-\x1f\x7f<>:"/\\|?*]{1,251}\.png$/i;
+const sameCardStamp = (a, b) => a?.ino === b?.ino && a?.dev === b?.dev && a?.size === b?.size
+    && a?.nlink === b?.nlink && a?.mtimeNs === b?.mtimeNs && a?.ctimeNs === b?.ctimeNs;
+const acceptableCardFile = info => info.isFile() && info.nlink === 1n && info.size <= BigInt(CARD_LIMIT);
+
+async function verifyReviewCard(path, revision) {
+    let handle;
+    try {
+        const info = await lstat(path, { bigint:true });
+        if (!acceptableCardFile(info) || revision === null) return false;
+        handle = await open(path, 'r');
+        if (!sameCardStamp(info, await handle.stat({ bigint:true }))) return false;
+        const sha = createHash('sha256');
+        const buffer = Buffer.allocUnsafe(65536);
+        for (let remaining = Number(info.size); remaining > 0;) {
+            const { bytesRead } = await handle.read(buffer, 0, Math.min(buffer.length, remaining), null);
+            if (!bytesRead) return false;
+            sha.update(buffer.subarray(0, bytesRead));
+            remaining -= bytesRead;
+        }
+        if (sha.digest('hex') !== revision || !sameCardStamp(info, await handle.stat({ bigint:true }))) return false;
+        return info;
+    } catch (error) {
+        return error.code === 'ENOENT' && revision === null ? null : false;
+    } finally {
+        await handle?.close();
+    }
+}
+
+function reviewReferences(key, value) {
+    if (!Array.isArray(value) || value.length !== 2 || typeof value[0] !== 'string'
+        || !['confirm', 'reject', 'keep'].includes(value[1])) return [];
+    if (key.startsWith('[')) {
+        try {
+            const identity = JSON.parse(key);
+            return Array.isArray(identity) && identity.length === 2 && typeof identity[0] === 'string'
+                && revisionSyntax.test(value[0]) ? [identity[1]] : [];
+        } catch { return []; }
+    }
+    try {
+        const proof = JSON.parse(value[0]);
+        return Array.isArray(proof) && proof.every(pair => Array.isArray(pair) && pair.length === 2
+            && typeof pair[1] === 'string' && revisionSyntax.test(pair[1])) ? proof.map(pair => pair[0]) : [];
+    } catch { return []; }
+}
+
+function reviewChangesAreStamped(previous, next, stamps) {
+    const before = previous === null ? {} : JSON.parse(previous);
+    for (const map of ['reviews', 'primaries', 'quarantine']) {
+        const prior = before[map] || {};
+        for (const key of new Set([...Object.keys(prior), ...Object.keys(next[map])])) {
+            const left = Object.hasOwn(prior, key) ? prior[key] : undefined;
+            const right = Object.hasOwn(next[map], key) ? next[map][key] : undefined;
+            if (JSON.stringify(left) === JSON.stringify(right)) continue;
+            const value = right ?? left;
+            const names = map === 'reviews' ? reviewReferences(key, value)
+                : map === 'quarantine' ? typeof value === 'string' && revisionSyntax.test(value) ? [key] : []
+                    : Array.isArray(value) && value.length === 2 && typeof value[1] === 'string'
+                        && revisionSyntax.test(value[1]) ? [value[0]] : [];
+            if (!names.length || names.some(avatar => !stamps.has(avatar))) return false;
+        }
+    }
+    return true;
+}
+
+async function writeDuplicateReview(req, res) {
+    const { cards, expected, data } = req.body || {};
+    if (!Array.isArray(cards) || cards.length > 5000 || !(expected === null || typeof expected === 'string')
+        || typeof data !== 'string') return res.status(400).json({ ok:false, error:'invalid review request' });
+    if (Buffer.byteLength(data) > DUPLICATE_REVIEW_LIMIT || (expected !== null && Buffer.byteLength(expected) > DUPLICATE_REVIEW_LIMIT)) {
+        return res.status(413).json({ ok:false, error:'storage limit exceeded' });
+    }
+    const unique = new Set();
+    for (const pair of cards) {
+        if (!Array.isArray(pair) || pair.length !== 2 || typeof pair[0] !== 'string' || !reviewAvatarSyntax.test(pair[0])
+            || !(pair[1] === null || typeof pair[1] === 'string' && revisionSyntax.test(pair[1]))) {
+            return res.status(400).json({ ok:false, error:'invalid card revision' });
+        }
+        const name = process.platform === 'win32' ? pair[0].toLowerCase() : pair[0];
+        if (unique.has(name)) return res.status(400).json({ ok:false, error:'duplicate card revision' });
+        unique.add(name);
+    }
+    const { root, characters } = req.user?.directories || {};
+    if (!root || !characters) return res.status(403).json({ ok:false, error:'profile unavailable' });
+    try {
+        const directory = () => {
+            const dir = realpathSync(characters);
+            if (!lstatSync(root).isDirectory() || !lstatSync(characters).isDirectory()
+                || !_pathEq(dir, join(realpathSync(root), 'characters'))) throw new Error('invalid profile directory');
+            return dir;
+        };
+        const dir = directory();
+        const dirStamp = lstatSync(dir, { bigint:true });
+        let cursor = 0;
+        const stamps = new Array(cards.length);
+        await Promise.all(Array.from({ length:Math.min(cards.length, 8) }, async () => {
+            for (let i = cursor++; i < cards.length; i = cursor++) {
+                const [avatar, revision] = cards[i];
+                stamps[i] = await verifyReviewCard(join(dir, avatar), revision);
+            }
+        }));
+        const checkedAvatars = new Set(cards.map(([avatar]) => avatar));
+        return writeLibraryStorage(req, res, (previous, next) => {
+            if (!reviewChangesAreStamped(previous, next, checkedAvatars)) return null;
+            const currentDir = lstatSync(directory(), { bigint:true });
+            if (currentDir.ino !== dirStamp.ino || currentDir.dev !== dirStamp.dev) return cards.map(([avatar]) => avatar);
+            return cards.filter(([avatar], i) => {
+                if (stamps[i] === false) return true;
+                try {
+                    const current = lstatSync(join(dir, avatar), { bigint:true });
+                    return !acceptableCardFile(current) || !sameCardStamp(current, stamps[i]);
+                } catch (error) {
+                    return error.code !== 'ENOENT' || stamps[i] !== null;
+                }
+            }).map(([avatar]) => avatar);
+        });
+    } catch {
+        return res.status(500).json({ ok:false, error:'review storage unavailable' });
+    }
+}
+
+let getLocalTokenizer;
+async function countCharacterTokens(req, res) {
+    const root = req.user?.directories?.root;
+    if (!req.user?.profile?.handle || !root) return res.sendStatus(403);
+    const owner = resolve(root);
+    const { texts } = req.body || {};
+    if (!Array.isArray(texts) || texts.length > 32 || texts.some(text => typeof text !== 'string')) {
+        return res.status(400).json({ error:'Invalid token count request.' });
+    }
+    if (texts.reduce((bytes, text) => bytes + Buffer.byteLength(text), 0) > 128_000) {
+        return res.status(413).json({ error:'Text exceeds the local token count limit.' });
+    }
+    try {
+        getLocalTokenizer ??= import(pathToFileURL(join(process.cwd(), 'src/endpoints/tokenizers.js')).href)
+            .then(module => module.getTiktokenTokenizer);
+        const counts = await withLibraryResource(owner, async () => {
+            const tokenizer = (await getLocalTokenizer)('gpt2');
+            return texts.map(text => tokenizer.encode_ordinary(text).length);
+        });
+        res.set('Cache-Control', 'no-store');
+        return res.json({ counts });
+    } catch {
+        return res.status(503).json({ error:'Local GPT-2 tokenizer unavailable.' });
+    }
+}
+
 export async function init(router) {
+    router.post('/media-fetch', withProviderProfile(mediaFetchRoute));
+    router.post('/library-media-save', saveLibraryMedia);
+    router.get('/library-index', libraryIndexRoute);
+    router.get('/library-index-status', libraryIndexStatus);
+    router.post('/library-fingerprints', libraryFingerprintRoute);
+    router.post('/smart-search', smartSearchRoute);
+    router.post('/library-import-candidates', libraryImportCandidates);
+    router.post('/library-active-chats', libraryActiveChats);
+    router.get('/library-import-journal', importJournalRoute);
+    router.post('/library-import-journal', importJournalRoute);
+    router.post('/library-import-proof', importProofRoute);
+    router.post('/library-tag-operation', libraryTagOperation);
+    router.post('/library-storage-cas', (req, res) => writeLibraryStorage(req, res));
+    router.post('/duplicate-review-cas', writeDuplicateReview);
+    router.post('/library-cleanup-trash', libraryCleanupTrash);
+    router.post('/character-link', characterLinkRoute);
+    router.post('/character-token-counts', countCharacterTokens);
+    router.post('/character-studio', characterStudioRoute);
+    router.post('/portrait-openrouter', portraitOpenRouter);
+    router.post('/portrait-avatar', portraitAvatar);
     router.get('/health', (req, res) => {
         const auth = req.headers.authorization;
         res.json({
             ok: true,
             version: _runningVersion,
             thumbnails: _thumbsReady,
+            helperFiles: _SELF_UPDATE_FILES,
             linked: _isLinkedInstall,
             installPath: __dirname,
             admin: !!req.user?.profile?.admin,
@@ -4335,7 +6884,7 @@ export async function init(router) {
             }
             const matches = await findBundledClHelperDirs(userExtDir);
             if (matches.length === 0) {
-                return res.status(404).json({ ok: false, error: `no cl-helper bundle found under ${userExtDir}; fall back to manual copy` });
+                return res.status(404).json({ ok: false, error: `no compatible Character Library fork bundle found under ${userExtDir}; fall back to manual copy` });
             }
             if (matches.length > 1) {
                 return res.status(400).json({ ok: false, error: `multiple cl-helper bundles found (${matches.map(m => m.path).join(' | ')}); resolve before retrying` });
@@ -4360,11 +6909,8 @@ export async function init(router) {
             let parsedPkg;
             try { parsedPkg = JSON.parse(sourceFiles['package.json']); }
             catch { return res.status(400).json({ ok: false, error: 'source package.json is not valid JSON' }); }
-            if (parsedPkg?.name !== 'cl-helper') {
-                return res.status(400).json({ ok: false, error: `source package.json name must be 'cl-helper'` });
-            }
-            if (typeof parsedPkg?.version !== 'string' || !_SELF_UPDATE_VERSION_RE.test(parsedPkg.version)) {
-                return res.status(400).json({ ok: false, error: 'source package.json version missing or malformed' });
+            if (!isForkHelperPackage(parsedPkg) || parsedPkg.characterLibraryVersion !== source.extensionVersion) {
+                return res.status(400).json({ ok: false, error: 'incompatible Character Library fork bundle; use the paired release package' });
             }
             // Refuse pre-planted symlinks: write to a random .tmp via wx (no symlink-follow on create), then atomic-rename; old contents go to .bak.
             const tmpSuffix = `.cl-tmp-${randomUUID()}`;
@@ -4410,6 +6956,7 @@ export async function init(router) {
     registerThumbnailRoutes(router);
     registerPygmalionRoutes(router);
     registerBotbooruRoutes(router);
+    registerSpicyPublicRoutes(router);
     registerCharacterTavernRoutes(router);
     registerDataCatRoutes(router);
     registerImgchestRoutes(router);

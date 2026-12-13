@@ -2,6 +2,10 @@
 
 This branch preserves fixes for `SillyTavern-CharacterLibrary` after the CharacterTavern site API changed.
 
+## 7.9.1 Botbooru follow-up
+
+The anonymous native tab uses the existing Botbooru relay on cl-helper 1.12.5 and newer for search, detail and tags. The November audit verified the bounded relay against the live SFW catalog, including a native sort change, preview, Discovery pagination and one import. [Current provider matrix](CATALOG_COMPATIBILITY_MATRIX.md)
+
 ## Included
 
 - **CharacterTavern search:** use the SvelteKit `/search/cards/__data.json` page-data response instead of the removed `/api/search/cards` route; decode the indexed JSON structure.

@@ -1,3 +1,5 @@
+import { t as clLocaleText } from './i18n.js';
+import { t as clText } from './i18n.js';
 // Custom CSS module: snippet manager + raw blob editor.
 
 import CoreAPI from './core-api.js';
@@ -92,7 +94,7 @@ async function saveSnippetsFile() {
         await fileUpload(SNIPPETS_FILE, snippetsData);
     } catch (e) {
         console.error('[CustomCSS] Save failed:', e.message);
-        CoreAPI.showToast?.('Failed to save snippets', 'error');
+        CoreAPI.showToast?.(clLocaleText("ui.failed-to-save-snippets-7255b8ee"), 'error');
     } finally {
         saving = false;
         if (saveQueued) {
@@ -250,71 +252,71 @@ function buildModalHTML() {
     <div class="cl-modal custom-css-modal" id="customCssModal">
         <div class="cl-modal-content">
             <div class="cl-modal-header">
-                <h3><i class="fa-solid fa-paintbrush"></i> Custom CSS</h3>
-                <button class="cl-modal-close" id="ccssCloseBtn" title="Close"><i class="fa-solid fa-xmark"></i></button>
+                <h3 data-cl-i18n-text="ui.custom-css"><i class="fa-solid fa-paintbrush"></i> Custom CSS</h3>
+                <button data-cl-i18n-title="ui.close" class="cl-modal-close" id="ccssCloseBtn" title="Close"><i class="fa-solid fa-xmark"></i></button>
             </div>
             <div class="cl-modal-body ccss-body">
                 <div class="ccss-toolbar">
                     <div class="ccss-mode-toggle" role="tablist">
-                        <button class="ccss-mode-btn" data-mode="snippets" role="tab"><i class="fa-solid fa-layer-group"></i> Snippets</button>
-                        <button class="ccss-mode-btn" data-mode="raw" role="tab"><i class="fa-solid fa-code"></i> Raw</button>
+                        <button data-cl-i18n-text="ui.snippets" class="ccss-mode-btn" data-mode="snippets" role="tab"><i class="fa-solid fa-layer-group"></i> Snippets</button>
+                        <button data-cl-i18n-text="ui.raw-b838975e" class="ccss-mode-btn" data-mode="raw" role="tab"><i class="fa-solid fa-code"></i> Raw</button>
                     </div>
                     <div class="ccss-toolbar-spacer"></div>
-                    <span id="ccssDirtyIndicator" class="ccss-dirty-indicator" hidden><i class="fa-solid fa-circle"></i> Unapplied changes</span>
+                    <span data-cl-i18n-text="ui.unapplied-changes-74230871" id="ccssDirtyIndicator" class="ccss-dirty-indicator" hidden><i class="fa-solid fa-circle"></i> Unapplied changes</span>
                 </div>
 
                 <details class="custom-css-guidelines">
-                    <summary>Guidelines &amp; tips</summary>
+                    <summary data-cl-i18n-text="ui.guidelines-tips-0db66f40">Guidelines &amp; tips</summary>
                     <div class="custom-css-guidelines-body">
-                        <p>The active CSS on the page is whatever you last <strong>Applied</strong>, regardless of which mode produced it. Switching modes does not change what's on the page until you click Apply.</p>
+                        <p data-cl-i18n-text="ui.the-active-css-on-the-page-6ade3a29 ui.regardless-of-which-mode-produced-it-a8f8f096">The active CSS on the page is whatever you last <strong data-cl-i18n-text="ui.applied-131ed1b9">Applied</strong>, regardless of which mode produced it. Switching modes does not change what's on the page until you click Apply.</p>
 
-                        <p><strong>Recommended approach: token overrides on <code>:root</code>.</strong> Re-themes the whole app without targeting specific classes:</p>
+                        <p data-cl-i18n-text="ui.re-themes-the-whole-app-without-4adfb82a"><strong data-cl-i18n-text="ui.recommended-approach-token-overrides-on-072c53f1">Recommended approach: token overrides on <code>:root</code>.</strong> Re-themes the whole app without targeting specific classes:</p>
 <pre>:root {
     --accent: #ff6b9d;
     --accent-rgb: 255, 107, 157;
     --bg-primary: #1a1a2e;
     --space-md: 12px;
 }</pre>
-                        <p class="custom-css-tip-note">Setting <code>--accent</code> (with its <code>--accent-rgb</code>) rethemes the whole app, module dialogs included. <code>--accent-hover</code> is a separate hardcoded token; override it too if you want the hover state to match.</p>
+                        <p data-cl-i18n-text="ui.setting-fd07016e ui.with-its-b1bd3dfb ui.rethemes-the-whole-app-module-dialogs-4fc46bdf ui.is-a-separate-hardcoded-token-override-b5680858" class="custom-css-tip-note">Setting <code>--accent</code> (with its <code>--accent-rgb</code>) rethemes the whole app, module dialogs included. <code>--accent-hover</code> is a separate hardcoded token; override it too if you want the hover state to match.</p>
 
-                        <p><strong>Surface backgrounds.</strong> Five different tokens, each for a different layer:</p>
+                        <p data-cl-i18n-text="ui.five-different-tokens-each-for-a-02bb0398"><strong data-cl-i18n-text="ui.surface-backgrounds-f0ebe935">Surface backgrounds.</strong> Five different tokens, each for a different layer:</p>
                         <ul class="custom-css-token-list">
-                            <li><code>--bg-primary</code> / <code>--bg-secondary</code>: page chrome (body, sidebars, settings panels).</li>
-                            <li><code>--glass-bg</code>: translucent (alpha 0.6) for overlays where the page should bleed through: topbar, dropdowns, glass buttons.</li>
-                            <li><code>--cl-glass-bg</code>: near-opaque (alpha 0.95) for module dialog bodies (custom CSS editor, card updates, batch tagging, playlists, AI assistant). Reads as a solid surface.</li>
-                            <li><code>--modal-bg</code>: full-screen detail modal background (character detail, creator, chat preview).</li>
-                            <li><code>--card-bg</code>: character grid card background.</li>
+                            <li data-cl-i18n-text="ui.page-chrome-body-sidebars-settings-panels-3321d829"><code>--bg-primary</code> / <code>--bg-secondary</code>: page chrome (body, sidebars, settings panels).</li>
+                            <li data-cl-i18n-text="ui.translucent-alpha-0-6-for-overlays-7ea9625a"><code>--glass-bg</code>: translucent (alpha 0.6) for overlays where the page should bleed through: topbar, dropdowns, glass buttons.</li>
+                            <li data-cl-i18n-text="ui.near-opaque-alpha-0-95-for-83e51bd1"><code>--cl-glass-bg</code>: near-opaque (alpha 0.95) for module dialog bodies (custom CSS editor, card updates, batch tagging, playlists, AI assistant). Reads as a solid surface.</li>
+                            <li data-cl-i18n-text="ui.full-screen-detail-modal-background-character-d462f22f"><code>--modal-bg</code>: full-screen detail modal background (character detail, creator, chat preview).</li>
+                            <li data-cl-i18n-text="ui.character-grid-card-background-fc1cc321"><code>--card-bg</code>: character grid card background.</li>
                         </ul>
 
-                        <p><strong>Modal scrim.</strong> The dimming layer <em>behind</em> a modal (the dark sheet that covers the rest of the page while the modal is open). Separate from the modal&rsquo;s own background; three tiers picked by gesture:</p>
+                        <p data-cl-i18n-text="ui.the-dimming-layer-52119f20 ui.a-modal-the-dark-sheet-that-294992a6"><strong data-cl-i18n-text="ui.modal-scrim-0e43418f">Modal scrim.</strong> The dimming layer <em data-cl-i18n-text="ui.behind-107c5f6f">behind</em> a modal (the dark sheet that covers the rest of the page while the modal is open). Separate from the modal&rsquo;s own background; three tiers picked by gesture:</p>
                         <ul class="custom-css-token-list">
-                            <li><code>--cl-modal-scrim-light</code> (alpha 0.6): nested overlays (confirm dialogs, version-history dialogs, the mobile tag-editor backdrop).</li>
-                            <li><code>--cl-modal-scrim</code> (alpha 0.7): standard module dialogs (settings, batch tagging, playlists).</li>
-                            <li><code>--cl-modal-scrim-heavy</code> (alpha 0.8): full-screen modals (character detail, creator) and destructive confirms.</li>
+                            <li data-cl-i18n-text="ui.alpha-0-6-nested-overlays-confirm-5407260f"><code>--cl-modal-scrim-light</code> (alpha 0.6): nested overlays (confirm dialogs, version-history dialogs, the mobile tag-editor backdrop).</li>
+                            <li data-cl-i18n-text="ui.alpha-0-7-standard-module-dialogs-f989c60b"><code>--cl-modal-scrim</code> (alpha 0.7): standard module dialogs (settings, batch tagging, playlists).</li>
+                            <li data-cl-i18n-text="ui.alpha-0-8-full-screen-modals-1ce2c36b"><code>--cl-modal-scrim-heavy</code> (alpha 0.8): full-screen modals (character detail, creator) and destructive confirms.</li>
                         </ul>
-                        <p class="custom-css-tip-note">These are full <code>rgba()</code> values, not just an alpha knob, so you can tint the scrim too (e.g. <code>rgba(20, 0, 40, 0.7)</code> for a purple-tinted dimming on a synthwave theme).</p>
+                        <p data-cl-i18n-text="ui.these-are-full-cf080e42 ui.values-not-just-an-alpha-knob-4bf8eeab ui.for-a-purple-tinted-dimming-on-bf7bc8e6" class="custom-css-tip-note">These are full <code>rgba()</code> values, not just an alpha knob, so you can tint the scrim too (e.g. <code>rgba(20, 0, 40, 0.7)</code> for a purple-tinted dimming on a synthwave theme).</p>
 
-                        <p><strong>Other useful token families:</strong></p>
+                        <p><strong data-cl-i18n-text="ui.other-useful-token-families-d55b2bae">Other useful token families:</strong></p>
                         <ul class="custom-css-token-list">
-                            <li><code>--text-primary</code> / <code>--text-secondary</code> / <code>--text-faint</code> / <code>--text-muted</code>: text colour tiers (lightest to faintest).</li>
-                            <li><code>--cl-success</code> / <code>--cl-error</code> / <code>--cl-warning</code> / <code>--cl-info</code>: muted status colours; each has a <code>-bright</code> variant for hero alerts and a <code>-pale</code> variant for text on translucent backgrounds.</li>
-                            <li><code>--cl-favorite-gold</code> (with <code>-rgb</code>): gold accent for favorite indicators and the favorite-button hover treatment.</li>
-                            <li><code>--space-2xs</code> through <code>--space-2xl</code>: spacing scale (use for padding, gap, margin).</li>
-                            <li><code>--radius-2xs</code> through <code>--radius-4xl</code>, plus <code>--radius-circle</code> and <code>--radius-pill</code>: border-radius scale.</li>
-                            <li><code>--font-4xs</code> through <code>--font-3xl</code>: typography scale.</li>
+                            <li data-cl-i18n-text="ui.text-colour-tiers-lightest-to-faintest-3cc6d60b"><code>--text-primary</code> / <code>--text-secondary</code> / <code>--text-faint</code> / <code>--text-muted</code>: text colour tiers (lightest to faintest).</li>
+                            <li data-cl-i18n-text="ui.muted-status-colours-each-has-a-ccbbd2ce ui.variant-for-hero-alerts-and-a-94281c69 ui.variant-for-text-on-translucent-backgrounds-363b9dcb"><code>--cl-success</code> / <code>--cl-error</code> / <code>--cl-warning</code> / <code>--cl-info</code>: muted status colours; each has a <code>-bright</code> variant for hero alerts and a <code>-pale</code> variant for text on translucent backgrounds.</li>
+                            <li data-cl-i18n-text="ui.with-2e321724 ui.gold-accent-for-favorite-indicators-and-d8d92665"><code>--cl-favorite-gold</code> (with <code>-rgb</code>): gold accent for favorite indicators and the favorite-button hover treatment.</li>
+                            <li data-cl-i18n-text="ui.through-8621072f ui.spacing-scale-use-for-padding-gap-3120e070"><code>--space-2xs</code> through <code>--space-2xl</code>: spacing scale (use for padding, gap, margin).</li>
+                            <li data-cl-i18n-text="ui.and-3bf97719 ui.through-8621072f ui.plus-49d57c00 ui.border-radius-scale-fb29ef17"><code>--radius-2xs</code> through <code>--radius-4xl</code>, plus <code>--radius-circle</code> and <code>--radius-pill</code>: border-radius scale.</li>
+                            <li data-cl-i18n-text="ui.through-8621072f ui.typography-scale-ca18f197"><code>--font-4xs</code> through <code>--font-3xl</code>: typography scale.</li>
                         </ul>
 
-                        <p class="custom-css-tip-note"><strong>Accent override warning.</strong> If you set any <code>--accent*</code> token in your applied CSS, a yellow warning appears next to the Accent Color picker in Settings &rarr; Appearance. Your CSS always wins over the picker (later in the cascade), so the picker silently does nothing until you remove the override. Clear the override to re-enable the picker.</p>
+                        <p data-cl-i18n-text="ui.if-you-set-any-b5e6e138 ui.token-in-your-applied-css-a-7b5351ac" class="custom-css-tip-note"><strong data-cl-i18n-text="ui.accent-override-warning-905c147d">Accent override warning.</strong> If you set any <code>--accent*</code> token in your applied CSS, a yellow warning appears next to the Accent Color picker in Settings &rarr; Appearance. Your CSS always wins over the picker (later in the cascade), so the picker silently does nothing until you remove the override. Clear the override to re-enable the picker.</p>
 
-                        <p><strong>What to avoid:</strong></p>
+                        <p><strong data-cl-i18n-text="ui.what-to-avoid-5608e939">What to avoid:</strong></p>
                         <ul>
-                            <li><strong>Class selectors are not a stable API.</strong> Targeting specific classes (e.g. <code>.char-card</code>) may break between versions. Prefer <code>:root</code> token overrides.</li>
-                            <li><strong>No JavaScript.</strong> CSS only. <code>&lt;script&gt;</code> and <code>&lt;style&gt;</code> tags are stripped.</li>
-                            <li><strong>External resources.</strong> <code>url(...)</code> and <code>@import</code> hit the network from your browser. Only paste CSS from sources you trust.</li>
-                            <li><strong>Size limit:</strong> 64&nbsp;KB on the applied CSS.</li>
+                            <li data-cl-i18n-text="ui.targeting-specific-classes-e-g-e645e8a3 ui.may-break-between-versions-prefer-92d60c35 ui.token-overrides-9cf3fa1f"><strong data-cl-i18n-text="ui.class-selectors-are-not-a-stable-640854e9">Class selectors are not a stable API.</strong> Targeting specific classes (e.g. <code>.char-card</code>) may break between versions. Prefer <code>:root</code> token overrides.</li>
+                            <li data-cl-i18n-text="ui.and-3bf97719 ui.css-only-96b9c15f ui.tags-are-stripped-0b33174e"><strong data-cl-i18n-text="ui.no-javascript-c661cf6d">No JavaScript.</strong> CSS only. <code>&lt;script&gt;</code> and <code>&lt;style&gt;</code> tags are stripped.</li>
+                            <li data-cl-i18n-text="ui.and-3bf97719 ui.hit-the-network-from-your-browser-16ae0bfc"><strong data-cl-i18n-text="ui.external-resources-1fd61a5d">External resources.</strong> <code>url(...)</code> and <code>@import</code> hit the network from your browser. Only paste CSS from sources you trust.</li>
+                            <li data-cl-i18n-text="ui.64-kb-on-the-applied-css-1b040418"><strong data-cl-i18n-text="ui.size-limit-cd7be431">Size limit:</strong> 64&nbsp;KB on the applied CSS.</li>
                         </ul>
 
-                        <p><strong>If something breaks:</strong> click Clear in the offending mode, run <code>clResetCSS()</code> in the browser console (F12), or use Clear Custom CSS in SillyTavern&rsquo;s Extensions &rarr; Character Library panel. Your snippets are preserved.</p>
+                        <p data-cl-i18n-text="ui.click-clear-in-the-offending-mode-d229c60d ui.in-the-browser-console-f12-or-91082f2a"><strong data-cl-i18n-text="ui.if-something-breaks-01d56eea">If something breaks:</strong> click Clear in the offending mode, run <code>clResetCSS()</code> in the browser console (F12), or use Clear Custom CSS in SillyTavern&rsquo;s Extensions &rarr; Character Library panel. Your snippets are preserved.</p>
                     </div>
                 </details>
 
@@ -327,32 +329,32 @@ function buildModalHTML() {
                         <div class="ccss-sidebar" id="ccssSidebar">
                             <div class="mobile-sheet-handle"></div>
                             <div class="ccss-sidebar-header">
-                                <span class="ccss-drawer-title">Snippets</span>
-                                <button class="cl-btn cl-btn-primary ccss-sidebar-new" id="ccssNewBtn"><i class="fa-solid fa-plus"></i> New</button>
+                                <span data-cl-i18n-text="ui.snippets" class="ccss-drawer-title">Snippets</span>
+                                <button data-cl-i18n-text="ui.new-05466283" class="cl-btn cl-btn-primary ccss-sidebar-new" id="ccssNewBtn"><i class="fa-solid fa-plus"></i> New</button>
                             </div>
                             <div class="ccss-snippet-list" id="ccssSnippetList"></div>
-                            <div class="ccss-sidebar-empty" id="ccssSidebarEmpty">No snippets yet. Click <strong>New</strong> to create one.</div>
+                            <div data-cl-i18n-text="ui.no-snippets-yet-click-980e7ab1 ui.to-create-one-f019d2d5" class="ccss-sidebar-empty" id="ccssSidebarEmpty">No snippets yet. Click <strong data-cl-i18n-text="ui.new-05466283">New</strong> to create one.</div>
                         </div>
                         <div class="ccss-editor">
                             <!-- Mobile-only drawer trigger; shows the active snippet name -->
                             <button class="ccss-drawer-trigger" id="ccssDrawerTrigger" type="button">
                                 <i class="fa-solid fa-layer-group"></i>
-                                <span class="ccss-drawer-trigger-label" id="ccssDrawerTriggerLabel">Snippets</span>
+                                <span data-cl-i18n-text="ui.snippets" class="ccss-drawer-trigger-label" id="ccssDrawerTriggerLabel">Snippets</span>
                                 <i class="fa-solid fa-chevron-down ccss-drawer-trigger-caret"></i>
                             </button>
                             <div class="ccss-editor-form" id="ccssEditorForm" hidden>
                                 <div class="ccss-editor-meta">
-                                    <input type="text" id="ccssSnippetName" class="glass-input" placeholder="Snippet name" maxlength="80">
-                                    <label class="ccss-editor-enabled">
+                                    <input data-cl-i18n-placeholder="ui.snippet-name-33b6666e" type="text" id="ccssSnippetName" class="glass-input" placeholder="Snippet name" maxlength="80">
+                                    <label data-cl-i18n-text="ui.enabled-8c8081ed" class="ccss-editor-enabled">
                                         <input type="checkbox" id="ccssSnippetEnabled"> Enabled
                                     </label>
-                                    <button class="cl-btn cl-btn-sm cl-btn-danger ccss-editor-delete" id="ccssDeleteBtn" title="Delete this snippet"><i class="fa-solid fa-trash"></i></button>
-                                    <button class="cl-btn cl-btn-sm" id="ccssRevertBtn"><i class="fa-solid fa-rotate-left"></i> Revert</button>
-                                    <button class="cl-btn cl-btn-sm cl-btn-primary" id="ccssSaveSnippetBtn"><i class="fa-solid fa-floppy-disk"></i> Save Snippet</button>
+                                    <button data-cl-i18n-title="ui.delete-this-snippet-b4fea560" class="cl-btn cl-btn-sm cl-btn-danger ccss-editor-delete" id="ccssDeleteBtn" title="Delete this snippet"><i class="fa-solid fa-trash"></i></button>
+                                    <button data-cl-i18n-text="ui.revert-acb3cb65" class="cl-btn cl-btn-sm" id="ccssRevertBtn"><i class="fa-solid fa-rotate-left"></i> Revert</button>
+                                    <button data-cl-i18n-text="ui.save-snippet-08d5a58f" class="cl-btn cl-btn-sm cl-btn-primary" id="ccssSaveSnippetBtn"><i class="fa-solid fa-floppy-disk"></i> Save Snippet</button>
                                 </div>
                                 <textarea id="ccssSnippetCss" class="custom-css-textarea" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" placeholder="/* Snippet CSS */"></textarea>
                                 <div class="custom-css-meta">
-                                    <span id="ccssSnippetSizeLabel" class="custom-css-size">0 KB</span>
+                                    <span data-cl-i18n-text="ui.0-kb-c0a548cf" id="ccssSnippetSizeLabel" class="custom-css-size">0 KB</span>
                                     <span id="ccssSnippetStatusLabel" class="custom-css-status"></span>
                                 </div>
                             </div>
@@ -367,19 +369,19 @@ function buildModalHTML() {
     --accent: #ff6b9d;
 }"></textarea>
                     <div class="custom-css-meta">
-                        <span id="ccssRawSizeLabel" class="custom-css-size">0 KB</span>
+                        <span data-cl-i18n-text="ui.0-kb-c0a548cf" id="ccssRawSizeLabel" class="custom-css-size">0 KB</span>
                         <span id="ccssRawStatusLabel" class="custom-css-status"></span>
                     </div>
                 </div>
             </div>
             <div class="cl-modal-footer ccss-footer">
-                <span class="ccss-footer-hint" id="ccssFooterHint">Apply combines all enabled snippets and publishes them as the active CSS.</span>
+                <span data-cl-i18n-text="ui.apply-combines-all-enabled-snippets-and-4861592e" class="ccss-footer-hint" id="ccssFooterHint">Apply combines all enabled snippets and publishes them as the active CSS.</span>
                 <div class="ccss-footer-actions">
-                    <button class="cl-btn cl-btn-danger cl-hidden" id="ccssRawDisableBtn"><i class="fa-solid fa-eraser"></i> Clear</button>
-                    <button class="cl-btn" id="ccssCloseFooterBtn">Close</button>
-                    <button class="cl-btn cl-hidden" id="ccssRawSaveAsSnippetBtn"><i class="fa-solid fa-floppy-disk"></i> Save as Snippet</button>
-                    <button class="cl-btn cl-btn-primary" id="ccssApplySnippetsBtn"><i class="fa-solid fa-check"></i> Apply Snippets</button>
-                    <button class="cl-btn cl-btn-primary cl-hidden" id="ccssRawApplyBtn"><i class="fa-solid fa-check"></i> Apply Raw</button>
+                    <button data-cl-i18n-text="ui.clear" class="cl-btn cl-btn-danger cl-hidden" id="ccssRawDisableBtn"><i class="fa-solid fa-eraser"></i> Clear</button>
+                    <button data-cl-i18n-text="ui.close" class="cl-btn" id="ccssCloseFooterBtn">Close</button>
+                    <button data-cl-i18n-text="ui.save-as-snippet-bbd0d1d1" class="cl-btn cl-hidden" id="ccssRawSaveAsSnippetBtn"><i class="fa-solid fa-floppy-disk"></i> Save as Snippet</button>
+                    <button data-cl-i18n-text="ui.apply-snippets-fb5d9126" class="cl-btn cl-btn-primary" id="ccssApplySnippetsBtn"><i class="fa-solid fa-check"></i> Apply Snippets</button>
+                    <button data-cl-i18n-text="ui.apply-raw-ebb0aaab" class="cl-btn cl-btn-primary cl-hidden" id="ccssRawApplyBtn"><i class="fa-solid fa-check"></i> Apply Raw</button>
                 </div>
             </div>
         </div>
@@ -430,8 +432,8 @@ function setActiveMode(mode) {
     const hint = document.getElementById('ccssFooterHint');
     if (hint) {
         hint.textContent = isSnippets
-            ? 'Apply combines all enabled snippets and publishes them as the active CSS.'
-            : 'Apply publishes the raw CSS as the active stylesheet.';
+            ? clLocaleText("ui.apply-combines-all-enabled-snippets-and-4861592e")
+            : clLocaleText("ui.apply-publishes-the-raw-css-as-900840af");
     }
 }
 
@@ -452,12 +454,12 @@ function renderSidebar() {
     empty.hidden = true;
     list.innerHTML = snippets.map(s => `
         <div class="ccss-snippet-item${s.id === activeSnippetId ? ' active' : ''}" data-id="${s.id}" draggable="true">
-            <span class="ccss-snippet-drag-handle" title="Drag to reorder"><i class="fa-solid fa-grip-vertical"></i></span>
-            <label class="ccss-snippet-toggle" title="Enable/disable this snippet">
+            <span data-cl-i18n-title="ui.drag-to-reorder-42b9bda2" class="ccss-snippet-drag-handle" title="Drag to reorder"><i class="fa-solid fa-grip-vertical"></i></span>
+            <label data-cl-i18n-title="ui.enable-disable-this-snippet-8129636c" class="ccss-snippet-toggle" title="Enable/disable this snippet">
                 <input type="checkbox" class="ccss-snippet-enable" data-id="${s.id}" ${s.enabled ? 'checked' : ''}>
             </label>
-            <button class="ccss-snippet-name" data-id="${s.id}">${escapeHtml(s.name || 'Untitled')}</button>
-            <button class="ccss-snippet-wand" data-id="${s.id}" title="Open AI assistant"><i class="fa-solid fa-wand-magic-sparkles"></i></button>
+            <button class="ccss-snippet-name" data-id="${s.id}">${escapeHtml(s.name || clLocaleText("ui.untitled-598b22e5"))}</button>
+            <button data-cl-i18n-title="ui.open-ai-assistant-edaf48db" class="ccss-snippet-wand" data-id="${s.id}" title="Open AI assistant"><i class="fa-solid fa-wand-magic-sparkles"></i></button>
         </div>
     `).join('');
 }
@@ -514,7 +516,7 @@ function loadSnippetIntoEditor(id) {
 function updateDrawerTriggerLabel(name) {
     const label = document.getElementById('ccssDrawerTriggerLabel');
     if (!label) return;
-    label.textContent = name && name.trim() ? name : 'Snippets';
+    label.textContent = name && name.trim() ? name : clText("ui.snippets");
 }
 
 // ========================================
@@ -600,7 +602,7 @@ async function saveActiveSnippet() {
     const statusLabel = document.getElementById('ccssSnippetStatusLabel');
     const max = CoreAPI.getCustomCSSMaxBytes();
     if (byteSize(cssTextarea.value) > max) {
-        CoreAPI.showToast?.(`Snippet exceeds ${formatKB(max)} limit`, 'error');
+        CoreAPI.showToast?.(clLocaleText("ui.snippet-exceeds-limit-56e3c4cc", { p0: (formatKB(max)) }), 'error');
         return;
     }
     await updateSnippet(activeSnippetId, {
@@ -610,14 +612,14 @@ async function saveActiveSnippet() {
     });
     editorDirty = false;
     setSnippetsDirty(true);
-    statusLabel.textContent = 'Saved (click Apply to publish)';
+    statusLabel.textContent = clLocaleText("ui.saved-click-apply-to-publish-9a7bf151");
     renderSidebar();
-    CoreAPI.showToast?.('Snippet saved', 'success', 1500);
+    CoreAPI.showToast?.(clLocaleText("ui.snippet-saved-424e06cd"), 'success', 1500);
 }
 
 function confirmDiscardIfDirty() {
     if (!editorDirty) return true;
-    if (!window.confirm('Discard unsaved changes to this snippet?')) return false;
+    if (!window.confirm(clLocaleText("ui.discard-unsaved-changes-to-this-snippet-d3d4b078"))) return false;
     // Actually discard: reload textarea from disk so stale edits don't linger.
     if (activeSnippetId) loadSnippetIntoEditor(activeSnippetId);
     editorDirty = false;
@@ -682,7 +684,7 @@ function injectModal() {
             const id = wandBtn.dataset.id;
             // Accepting an AI Update would silently overwrite unsaved edits on this snippet.
             if (editorDirty && activeSnippetId === id) {
-                if (!window.confirm('You have unsaved edits to this snippet. The AI assistant may overwrite them if you accept an Update. Continue anyway?')) return;
+                if (!window.confirm(clLocaleText("ui.you-have-unsaved-edits-to-this-9deb6759"))) return;
             }
             // Close the mobile snippets drawer if open so the assistant modal isn't buried under it
             closeDrawer({ immediate: true });
@@ -690,7 +692,7 @@ function injectModal() {
             if (cssAssistant?.openModal) {
                 cssAssistant.openModal({ snippetId: id });
             } else {
-                CoreAPI.showToast?.('AI assistant not loaded yet, try again in a moment', 'warning');
+                CoreAPI.showToast?.(clLocaleText("ui.ai-assistant-not-loaded-yet-try-e80c5ad2"), 'warning');
             }
             return;
         }
@@ -826,7 +828,7 @@ function injectModal() {
     const onDirty = () => {
         editorDirty = true;
         const status = document.getElementById('ccssSnippetStatusLabel');
-        if (status) status.textContent = 'Unsaved';
+        if (status) status.textContent = clLocaleText("ui.unsaved-47da331f");
     };
     nameInput.addEventListener('input', onDirty);
     enabledInput.addEventListener('change', onDirty);
@@ -844,7 +846,7 @@ function injectModal() {
         if (!activeSnippetId) return;
         const snippet = findSnippet(activeSnippetId);
         if (!snippet) return;
-        if (!window.confirm(`Delete "${snippet.name || 'Untitled'}"? This cannot be undone.`)) return;
+        if (!window.confirm(clLocaleText("ui.delete-this-cannot-be-undone-f68be19b", { p0: (snippet.name || 'Untitled') }))) return;
         const id = activeSnippetId;
         const wasEnabled = snippet.enabled;
         activeSnippetId = null;
@@ -852,7 +854,7 @@ function injectModal() {
         await deleteSnippetById(id);
         if (wasEnabled) setSnippetsDirty(true);
         loadSnippetIntoEditor(null);
-        CoreAPI.showToast?.('Snippet deleted', 'info', 1500);
+        CoreAPI.showToast?.(clLocaleText("ui.snippet-deleted-e1bf00dc"), 'info', 1500);
     });
 
     document.getElementById('ccssApplySnippetsBtn')?.addEventListener('click', () => {
@@ -860,13 +862,13 @@ function injectModal() {
         const bundle = buildEnabledBundle();
         const max = CoreAPI.getCustomCSSMaxBytes();
         if (byteSize(bundle) > max) {
-            CoreAPI.showToast?.(`Combined snippets exceed ${formatKB(max)} limit`, 'error');
+            CoreAPI.showToast?.(clLocaleText("ui.combined-snippets-exceed-limit-c3ade0fe", { p0: (formatKB(max)) }), 'error');
             return;
         }
         CoreAPI.setSetting('customCSS', bundle);
         CoreAPI.applyCustomCSS();
         setSnippetsDirty(false);
-        CoreAPI.showToast?.('Snippets applied', 'success', 1500);
+        CoreAPI.showToast?.(clLocaleText("ui.snippets-applied-4e786d6f"), 'success', 1500);
     });
 
     const rawTextarea = document.getElementById('ccssRawTextarea');
@@ -878,20 +880,20 @@ function injectModal() {
     document.getElementById('ccssRawApplyBtn')?.addEventListener('click', async () => {
         const max = CoreAPI.getCustomCSSMaxBytes();
         if (byteSize(rawTextarea.value) > max) {
-            CoreAPI.showToast?.(`Raw CSS exceeds ${formatKB(max)} limit`, 'error');
+            CoreAPI.showToast?.(clLocaleText("ui.raw-css-exceeds-limit-f0a82ebb", { p0: (formatKB(max)) }), 'error');
             return;
         }
         const enabledCount = getOrderedSnippets().filter(s => s.enabled).length;
         if (enabledCount > 0) {
             const noun = enabledCount === 1 ? 'snippet' : 'snippets';
-            if (!window.confirm(`Applying Raw will pause ${enabledCount} enabled ${noun}. Continue?`)) return;
+            if (!window.confirm(clLocaleText("ui.applying-raw-will-pause-enabled-continue-5dbbd50f", { p0: (enabledCount), p1: (noun) }))) return;
         }
         CoreAPI.setSetting('customCSS', rawTextarea.value);
         CoreAPI.applyCustomCSS();
         const paused = await disableAllEnabledSnippets();
         renderSidebar();
         setSnippetsDirty(computeSnippetsDirty());
-        document.getElementById('ccssRawStatusLabel').textContent = 'Applied';
+        document.getElementById('ccssRawStatusLabel').textContent = clLocaleText("ui.applied-131ed1b9");
         const msg = paused > 0
             ? `Raw CSS applied. ${paused} ${paused === 1 ? 'snippet' : 'snippets'} paused.`
             : 'Raw CSS applied';
@@ -899,29 +901,29 @@ function injectModal() {
     });
     document.getElementById('ccssRawSaveAsSnippetBtn')?.addEventListener('click', async () => {
         if (!rawTextarea.value.trim()) {
-            CoreAPI.showToast?.('Raw CSS is empty', 'warning', 1500);
+            CoreAPI.showToast?.(clLocaleText("ui.raw-css-is-empty-187a856d"), 'warning', 1500);
             return;
         }
         const max = CoreAPI.getCustomCSSMaxBytes();
         if (byteSize(rawTextarea.value) > max) {
-            CoreAPI.showToast?.(`Raw CSS exceeds ${formatKB(max)} limit`, 'error');
+            CoreAPI.showToast?.(clLocaleText("ui.raw-css-exceeds-limit-f0a82ebb", { p0: (formatKB(max)) }), 'error');
             return;
         }
-        const input = window.prompt('Save as snippet (enter a name):', 'Raw Snippet');
+        const input = window.prompt(clLocaleText("ui.save-as-snippet-enter-a-name-0be0405c"), 'Raw Snippet');
         if (input === null) return;
         const name = input.trim() || 'Raw Snippet';
         await createSnippet({ name, css: rawTextarea.value, enabled: false });
         renderSidebar();
-        CoreAPI.showToast?.(`Snippet "${name}" saved (disabled)`, 'success', 2000);
+        CoreAPI.showToast?.(clLocaleText("ui.snippet-saved-disabled-de9ae6d5", { p0: (name) }), 'success', 2000);
     });
     document.getElementById('ccssRawDisableBtn')?.addEventListener('click', () => {
-        if (!window.confirm('Clear the raw CSS blob?')) return;
+        if (!window.confirm(clLocaleText("ui.clear-the-raw-css-blob-edd6e117"))) return;
         rawTextarea.value = '';
         updateRawSizeLabel();
         CoreAPI.setSetting('customCSS', '');
         CoreAPI.applyCustomCSS();
-        document.getElementById('ccssRawStatusLabel').textContent = 'Cleared';
-        CoreAPI.showToast?.('Raw CSS cleared', 'info', 1500);
+        document.getElementById('ccssRawStatusLabel').textContent = clLocaleText("ui.cleared-1290e463");
+        CoreAPI.showToast?.(clLocaleText("ui.raw-css-cleared-cc91c542"), 'info', 1500);
     });
 
     window.registerOverlay?.({

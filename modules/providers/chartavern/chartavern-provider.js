@@ -1,3 +1,4 @@
+import { t as clLocaleLabel } from '../../i18n.js';
 // CharacterTavern Provider - implementation for character-tavern.com character source
 //
 // Uses the CT REST API for search and character details. Cards are served as
@@ -122,14 +123,14 @@ class ChartavernProvider extends ProviderBase {
     get iconUrl() { return `${CT_SITE_BASE}/favicon.ico`; }
     // Base SFW browse works without cl-helper (ctFetch falls to ST /proxy/ when no session), so
     // NO global minClHelperVersion. Only NSFW (cookie session via /ct-proxy) is cl-helper-gated.
-    get clHelperFeatures() { return { nsfw: { minVersion: '1.0.0', label: 'NSFW browsing' } }; }
+    get clHelperFeatures() { return { nsfw: { minVersion: '1.0.0', get label() { return clLocaleLabel("ui.nsfw-browsing-d76eef84"); } } }; }
     get browseView() { return chartavernBrowseView; }
 
     get linkStatFields() {
         return {
-            stat1: { icon: 'fa-solid fa-download', label: 'Downloads' },
-            stat2: { icon: 'fa-solid fa-heart', label: 'Likes' },
-            stat3: { icon: 'fa-solid fa-coins', label: 'Tokens' },
+            stat1: { icon: 'fa-solid fa-download', get label() { return clLocaleLabel("ui.downloads"); } },
+            stat2: { icon: 'fa-solid fa-heart', get label() { return clLocaleLabel("ui.likes"); } },
+            stat3: { icon: 'fa-solid fa-coins', get label() { return clLocaleLabel("ui.tokens-726934ea"); } },
         };
     }
 
@@ -249,8 +250,8 @@ class ChartavernProvider extends ProviderBase {
         };
     }
 
-    openPreview(previewChar) {
-        window.openCtCharPreview?.(previewChar);
+    openPreview(previewChar, options) {
+        return window.openCtCharPreview?.(previewChar, options);
     }
 
     // ── Local Import Enrichment ──────────────────────────────
@@ -450,7 +451,7 @@ class ChartavernProvider extends ProviderBase {
         return [
             {
                 path: 'extensions.chartavern.tagline',
-                label: 'CT Tagline',
+                get label() { return clLocaleLabel("ui.ct-tagline-45619a2e"); },
                 icon: 'fa-solid fa-quote-left',
                 optional: true,
                 group: 'tagline',
@@ -500,7 +501,7 @@ class ChartavernProvider extends ProviderBase {
         return [
             {
                 key: 'ctCookie',
-                label: 'Session Cookies',
+                get label() { return clLocaleLabel("ui.session-cookies"); },
                 type: 'textarea',
                 defaultValue: null,
                 hint: 'Paste your CharacterTavern cookie string from browser DevTools (requires cl-helper plugin)',
@@ -556,11 +557,15 @@ class ChartavernProvider extends ProviderBase {
             // Fetch full details for richer V2 card
             let cardData = null;
             let embeddedCard = null;
+            let publicFields;
             try {
-                const detail = await fetchCharacterDetail(author, slug, api?.apiRequest);
+                const detail = await fetchCharacterDetail(author, slug, api?.apiRequest, { signal: options.signal });
                 if (detail?.card) cardData = detail.card;
+                publicFields = detail?.publicFields;
                 if (detail?._embeddedCard?.data) embeddedCard = detail._embeddedCard;
             } catch (e) {
+                options.signal?.throwIfAborted();
+                if (options.discovery) throw e;
                 console.warn('[ChartavernProvider] Detail fetch failed, falling back to hit data:', e.message);
             }
 
@@ -611,7 +616,7 @@ class ChartavernProvider extends ProviderBase {
             const pngUrl = getCardPngUrl(path);
             let imageBuffer = null;
             try {
-                const resp = await fetchWithProxy(pngUrl);
+                const resp = await fetchWithProxy(pngUrl, { signal: options.signal });
                 imageBuffer = await resp.arrayBuffer();
             } catch (e) {
                 console.warn('[ChartavernProvider] PNG download failed:', e.message);
@@ -646,18 +651,20 @@ class ChartavernProvider extends ProviderBase {
                 } catch (_) { /* PNG extraction is best-effort */ }
             }
 
+            options.signal?.throwIfAborted();
             return await importFromPng({
+                provider: this, signal: options.signal,
                 characterCard, imageBuffer,
                 fileName: `ct_${slugify(characterName)}.png`,
                 characterName, hasGallery: false,
                 providerCharId: cardData?.id || hitData?.id || null,
                 fullPath: path,
                 avatarUrl: getAvatarUrl(path),
-                api
+                api, publicFields, beforeWrite: options.beforeWrite, onWriteStart: options.onWriteStart, onCardWritten: options.onCardWritten, operationId: options.operationId, writeTimeout: options.writeTimeout,
             });
         } catch (error) {
             console.error(`[ChartavernProvider] importCharacter failed for ${path}:`, error);
-            return { success: false, error: error.message };
+            return { success: false, error: error.message, status: error.status, retryAfter: error.retryAfter };
         }
     }
 

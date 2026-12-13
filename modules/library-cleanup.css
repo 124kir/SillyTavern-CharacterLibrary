@@ -1,0 +1,60 @@
+.lc-dialog {
+    color: var(--text-primary, #eee);
+    background: var(--bg-primary, #222);
+    border: 1px solid var(--glass-border, #555);
+    border-radius: .85rem;
+    padding: clamp(.85rem, 2vw, 1.5rem);
+    box-sizing: border-box;
+    width: min(1050px, 94vw);
+    max-width: 94vw;
+    max-height: 92dvh;
+    overflow: auto;
+}
+.lc-dialog::backdrop { background: rgb(0 0 0 / .62); }
+.lc-dialog h2, .lc-dialog h3 { margin: 0; overflow-wrap: anywhere; }
+.lc-dialog p { margin: .4rem 0; line-height: 1.45; }
+.lc-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; margin: .5rem 0; }
+.lc-dialog header { justify-content: space-between; }
+.lc-dialog label { display: inline-flex; gap: .35rem; align-items: center; flex-wrap: wrap; max-width: 100%; min-width: 0; }
+.lc-dialog .action-btn { white-space: normal; max-width: 100%; }
+.lc-dialog .lc-row-info { min-width: 0; overflow-wrap: anywhere; }
+.lc-dialog input:not([type=checkbox]), .lc-dialog select {
+    color: inherit;
+    background: var(--bg-secondary, #303030);
+    border: 1px solid var(--glass-border, #777);
+    border-radius: .35rem;
+    max-width: 100%;
+    min-width: 0;
+    padding: .3rem;
+}
+.lc-dialog input[type=number] { width: 4.7rem; }
+.lc-dialog button[aria-pressed=true] { border-color: var(--accent, #8af); }
+.lc-dialog button:focus-visible, .lc-dialog input:focus-visible, .lc-dialog select:focus-visible {
+    outline: 2px solid var(--accent, #8af);
+    outline-offset: 2px;
+}
+.lc-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: .7rem;
+    align-items: start;
+    border-bottom: 1px solid var(--glass-border, #555);
+    padding: .7rem 0;
+}
+.lc-row input { margin-top: .3rem; }
+.lc-row .lc-bar { margin: 0; justify-content: flex-end; }
+.lc-meta { opacity: .8; }
+.lc-pages { justify-content: center; }
+.lc-columns { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 1.2rem; }
+.lc-columns > section + section { border-inline-start: 1px solid var(--glass-border, #555); padding-inline-start: 1rem; }
+.lc-dialog details, .lc-dialog li { margin: .5rem 0; overflow-wrap: anywhere; }
+.lc-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.lc-confirmation { width: min(640px, 94vw); }
+.lc-dialog progress { max-width: 8rem; }
+.lc-dialog [hidden] { display: none; }
+@media (max-width: 620px) {
+    .lc-row { grid-template-columns: auto minmax(0,1fr); }
+    .lc-row .lc-bar { grid-column: 2; justify-content: flex-start; }
+    .lc-columns { display: block; }
+    .lc-columns > section + section { border-inline-start: 0; padding-inline-start: 0; border-top: 1px solid var(--glass-border, #555); padding-top: 1rem; }
+}

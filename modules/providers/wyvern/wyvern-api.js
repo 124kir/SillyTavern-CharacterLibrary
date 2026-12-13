@@ -1,3 +1,4 @@
+import { t as clLocaleLabel } from '../../i18n.js';
 // Shared Wyvern API utilities - used by wyvern-provider.js and wyvern-browse.js
 //
 // Contains constants, auth headers, metadata fetch, the V2 card builder,
@@ -20,12 +21,12 @@ const FIREBASE_REFRESH_URL = `https://securetoken.googleapis.com/v1/token?key=${
 
 // Sort options accepted by /exploreSearch/characters
 const WYVERN_SORT_OPTIONS = {
-    popular: 'Popular',
-    'nsfw-popular': 'Popular NSFW',
-    recommended: 'Recommended',
-    created_at: 'New',
-    votes: 'Most Likes',
-    messages: 'Most Messages',
+    get popular() { return clLocaleLabel("ui.popular-2a7deddb"); },
+    get 'nsfw-popular'() { return clLocaleLabel("ui.popular-nsfw-425ca04b"); },
+    get recommended() { return clLocaleLabel("ui.recommended-a41e6761"); },
+    get created_at() { return clLocaleLabel("ui.new-05466283"); },
+    get votes() { return clLocaleLabel("ui.most-likes-41457a7c"); },
+    get messages() { return clLocaleLabel("ui.most-messages-59d6fce9"); },
 };
 
 // ========================================

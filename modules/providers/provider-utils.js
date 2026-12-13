@@ -1,9 +1,12 @@
+import { t as clLocaleText, markupText as clLocaleMarkup } from '../i18n.js';
 // Provider Utilities - shared helpers used across all providers
 //
 // Contains network helpers, text utilities, image processing,
 // and the import pipeline shared by all provider implementations.
 
 import CoreAPI from '../core-api.js';
+import { prepareProviderImport } from './import-journal.js';
+import { sourceKey } from './library-source-index.js';
 
 // ========================================
 // CONSTANTS
@@ -186,18 +189,26 @@ export function classifyErrorPage(text, status) {
     return null;
 }
 
-// The status/bodySnippet fields feed the copy-diagnostics report on browse error banners
-function classifiedError(message, status, text) {
+// Retain the HTTP status for retry and reporting.
+function classifiedError(message, status) {
     const err = new Error(message);
     err.classified = true;
     err.status = status;
-    err.bodySnippet = (text || '').slice(0, 300);
     return err;
+}
+
+export function providerStatusCode(status) {
+    if (status === 404 || status === 410) return 'not-found';
+    if (status === 429) return 'rate-limited';
+    if (status === 401 || status === 403) return 'access-denied';
+    if (status === 408 || status >= 500) return 'temporary';
+    return 'provider-error';
 }
 
 function httpFailureError(status, text) {
     const pageMsg = classifyErrorPage(text, status);
-    const err = classifiedError(pageMsg || `HTTP ${status}${errorSnippetFromText(text)}`, status, text);
+    const err = classifiedError(pageMsg || `HTTP ${status}${errorSnippetFromText(text)}`, status);
+    err.code = pageMsg ? 'error-page' : providerStatusCode(status);
     // Real auth statuses only, never a classified block page: Cloudflare challenges commonly
     // arrive as 403 and must not masquerade as an expired token; 5xx stays untagged likewise.
     if (!pageMsg && (status === 401 || status === 403)) err.authFailed = true;
@@ -229,12 +240,17 @@ export async function fetchWithProxy(url, opts = {}) {
         try {
             directResponse = await fetch(url, opts);
         } catch (e) {
+            opts.signal?.throwIfAborted();
             if (e?.name === 'AbortError') throw e; // caller intent, not a CORS signal - must not poison the cache
             // fetch() rejects on CORS/network errors - fall through to proxy
             _proxyOrigins.add(origin);
         }
         if (directResponse) {
-            if (!directResponse.ok) throw httpFailureError(directResponse.status, await directResponse.text().catch(() => ''));
+            if (!directResponse.ok) {
+                const error = httpFailureError(directResponse.status, await directResponse.text().catch(() => ''));
+                error.retryAfter = directResponse.headers.get('retry-after');
+                throw error;
+            }
             return directResponse;
         }
     }
@@ -242,21 +258,24 @@ export async function fetchWithProxy(url, opts = {}) {
     try {
         r = await fetch(`/proxy/${proxyEncode(url)}`, opts);
     } catch (e) {
+        opts.signal?.throwIfAborted();
         if (e?.name === 'AbortError') throw e;
         // Same-origin reject means ST itself is unreachable, not a provider problem
-        throw classifiedError('Could not reach your SillyTavern server (connection dropped or ST is not running)', null, '');
+        throw classifiedError('Could not reach your SillyTavern server (connection dropped or ST is not running)', null);
     }
     if (!r.ok) {
         const t = await r.text().catch(() => '');
         // ST's corsProxy middleware answers a bare sendStatus(500) when its own server-side
         // fetch failed (no route, DNS, VPN down); upstream 500s carry real bodies.
         if (r.status === 500 && t.trim() === 'Internal Server Error') {
-            throw classifiedError(`Your SillyTavern server could not reach ${origin} (network, DNS, or VPN problem)`, 500, t);
+            throw classifiedError(`Your SillyTavern server could not reach ${origin} (network, DNS, or VPN problem)`, 500);
         }
         // A Cloudflare-blocked proxy leg is unrecoverable server-side; evict the origin so
         // the next call retries the browser-direct leg, which can pass where ST cannot.
         if (isCloudflareBlockPage(t)) _proxyOrigins.delete(origin);
-        throw httpFailureError(r.status, t);
+        const error = httpFailureError(r.status, t);
+        error.retryAfter = r.headers.get('retry-after');
+        throw error;
     }
     return r;
 }
@@ -303,14 +322,15 @@ const onOff = (v) => (v === null || v === undefined ? 'unknown' : (v ? 'on' : 'o
 async function buildBrowseErrorReport(c) {
     const env = await gatherEnvInfo();
     const err = c.error || {};
-    const flags = Object.entries(c.flags || {}).map(([k, v]) => `${k}=${v}`).join(' | ');
+    const flags = Object.entries(c.flags || {}).filter(([, value]) => typeof value === 'boolean')
+        .map(([key, value]) => `${key}=${value}`).join(' | ');
+    const category = err.name === 'AbortError' ? 'cancelled' : err.classified ? 'provider request' : 'local request';
     const lines = [
         `Character Library v${env.cl} browse error report (${c.time})`,
         `provider: ${c.provider} | view: ${c.view}`,
-        `error: ${err.message || String(err)}`,
+        `error category: ${category}`,
     ];
-    if (err.status != null) lines.push(`http: ${err.status}`);
-    if (err.bodySnippet) lines.push(`body: ${err.bodySnippet}`);
+    if (Number.isInteger(err.status)) lines.push(`http: ${err.status}`);
     if (flags) lines.push(`settings: ${flags}`);
     lines.push(`cl-helper: ${env.helper} | ST: ${env.st}`);
     lines.push(`env: corsProxy=${onOff(env.corsProxy)} | basicAuth=${onOff(env.basicAuth)} | lazyLoad=${onOff(CoreAPI.isStShallowMode())} | mode=${isMobileMode() ? 'mobile' : 'desktop'} | online=${onOff(navigator.onLine)}`);
@@ -332,9 +352,14 @@ function wireBrowseErrorDelegate() {
         }
         if (e.target.closest('.browse-banner-report')) {
             const ok = await CoreAPI.copyTextToClipboard(await buildBrowseErrorReport(ctx));
-            CoreAPI.showToast(ok ? 'Error report copied to clipboard' : 'Could not copy to clipboard', ok ? 'success' : 'error');
+            CoreAPI.showToast(ok ? clLocaleText("ui.error-report-copied-to-clipboard-5f64befd") : clLocaleText("ui.could-not-copy-to-clipboard-db0be965"), ok ? 'success' : 'error');
         }
     });
+}
+
+export function providerErrorText(error) {
+    if (error?.uiKey) return clLocaleText(error.uiKey, error.uiValues);
+    return error?.message || clLocaleText('ui.unknown-error');
 }
 
 /**
@@ -344,7 +369,7 @@ function wireBrowseErrorDelegate() {
  * @param {HTMLElement} grid
  * @param {Object} opts
  * @param {string} opts.provider - provider id for the report
- * @param {Error|Object} opts.error - ideally a readJsonClassified error (status/bodySnippet ride into the report)
+ * @param {Error|Object} opts.error - provider error with an optional HTTP status
  * @param {string} [opts.message] - display line, defaults to error.message
  * @param {string} [opts.title] - optional heading line
  * @param {string} [opts.view] - browse | timeline | favorites | creator, may carry a sort suffix
@@ -359,10 +384,10 @@ export function renderBrowseError(grid, { provider, error, message, title, view 
         <div class="browse-error-banner">
             <i class="fa-solid fa-exclamation-triangle"></i>
             ${title ? `<h3>${esc(title)}</h3>` : ''}
-            <p>${esc(message || error?.message || 'Unknown error')}</p>
+            <p>${esc(message || providerErrorText(error))}</p>
             <div class="browse-error-actions">
-                ${retry ? '<button class="glass-btn browse-banner-retry"><i class="fa-solid fa-redo"></i> Retry</button>' : ''}
-                <button class="glass-btn browse-banner-report"><i class="fa-solid fa-copy"></i> Copy error report</button>
+                ${retry ? "<button data-cl-i18n-text=\"ui.retry\" class=\"glass-btn browse-banner-retry\"><i class=\"fa-solid fa-redo\"></i> Retry</button>" : ''}
+                <button data-cl-i18n-text="ui.copy-error-report" class="glass-btn browse-banner-report"><i class="fa-solid fa-copy"></i> Copy error report</button>
             </div>
         </div>
     `;
@@ -417,6 +442,23 @@ export function buildProviderNotice({ kind = 'info', layout = 'banner', icon, ti
     `;
 }
 
+let discoveryProxyReady = false;
+
+export async function supportsDiscoveryProxy(apiRequest, signal) {
+    signal?.throwIfAborted();
+    if (!apiRequest) return false;
+    if (discoveryProxyReady) return true;
+    try {
+        const response = await apiRequest(`${CL_HELPER_PLUGIN_BASE}/health`, 'GET', null, { signal });
+        const info = response.ok ? await response.json() : {};
+        const [major, minor, patch] = String(info.version || '').split('.').map(Number);
+        discoveryProxyReady = info.ok === true && (major > 1 || (major === 1 && (minor > 12 || (minor === 12 && patch >= 5))));
+    } catch (error) {
+        signal?.throwIfAborted();
+    }
+    return discoveryProxyReady;
+}
+
 /**
  * Read a JSON-expected Response, classifying failures (ISP/Cloudflare error
  * pages, the disabled CORS proxy) into actionable errors instead of parser noise.
@@ -428,10 +470,13 @@ export async function readJsonClassified(resp) {
     if (resp.ok) {
         try { return JSON.parse(text); } catch { /* classified below */ }
     }
-    throw !resp.ok
-        ? httpFailureError(resp.status, text)
-        : classifiedError(classifyErrorPage(text, resp.status)
-            || `The provider returned an error page instead of data (HTTP ${resp.status})`, resp.status, text);
+    if (!resp.ok) {
+        const error = httpFailureError(resp.status, text);
+        error.retryAfter = resp.headers?.get?.('retry-after');
+        throw error;
+    }
+    throw classifiedError(classifyErrorPage(text, resp.status)
+        || `The provider returned an error page instead of data (HTTP ${resp.status})`, resp.status);
 }
 
 // ========================================
@@ -656,6 +701,22 @@ export async function generatePlaceholder() {
 // flashes the button for 350ms, the refresh waits 200ms for ST to settle the upload, and a
 // missed single-char add waits another 500ms before the full-list refetch.
 export async function finishBrowseImport({ view, summaryArgs, showSummary, closePreview, importBtn, characterName, avatarFileName, markImported }) {
+    // Confirm the ST record before assigning media to its avatar.
+    await new Promise(resolve => setTimeout(resolve, 200));
+    let added = await CoreAPI.fetchAndAddCharacter(avatarFileName);
+    if (!added) {
+        await new Promise(resolve => setTimeout(resolve, 500));
+        await CoreAPI.fetchCharacters(true);
+        added = CoreAPI.getAllCharacters().find(char => char.avatar === ensurePngExt(avatarFileName) && !char.stale);
+    }
+    if (!added) {
+        CoreAPI.showToast(clLocaleText('discovery.journal.unconfirmed'), 'warning');
+        return false;
+    }
+    view.addCharToLookup(added);
+    markImported();
+    view.refreshInLibraryBadges?.();
+
     if (showSummary) {
         if (isMobileMode()) {
             CoreAPI.showImportSummaryModal(summaryArgs);
@@ -667,26 +728,14 @@ export async function finishBrowseImport({ view, summaryArgs, showSummary, close
             CoreAPI.showImportSummaryModal(summaryArgs);
         }
     } else {
-        if (importBtn) importBtn.innerHTML = '<i class="fa-solid fa-check"></i> Imported';
+        if (importBtn) importBtn.innerHTML = ("<i class=\"fa-solid fa-check\"></i>" + " " + clLocaleMarkup("ui.imported-cb245ae7", []) + "");
         await new Promise(r => setTimeout(r, 350));
         closePreview();
     }
 
-    CoreAPI.showToast(`Imported "${characterName}"`, 'success');
+    CoreAPI.showToast(clLocaleText("ui.imported-a1f78540", { p0: (characterName) }), 'success');
 
-    await new Promise(r => setTimeout(r, 200));
-    // Lightweight single-character add (avoids OOM from a full list reload on mobile).
-    const added = await CoreAPI.fetchAndAddCharacter(avatarFileName);
-    if (added) {
-        view.addCharToLookup(added);
-    } else {
-        await new Promise(r => setTimeout(r, 500));
-        await CoreAPI.fetchCharacters(true);
-    }
-    markImported();
-    // markImported only stamps the browse grid; this re-grade covers the mode-aware grids
-    // (following/timeline included) and clears the card's stale possible-match badge.
-    view.refreshInLibraryBadges?.();
+    return true;
 }
 
 /**
@@ -746,7 +795,7 @@ export async function importFromPng({
     providerCharId = null,
     fullPath = null,
     avatarUrl = null,
-    api
+    api, provider, signal, beforeWrite, onWriteStart, onCardWritten, operationId, writeTimeout, publicFields
 }) {
     if (characterCard?.data?.name && characterCard.data.name.length > 128) {
         characterCard.data.name = characterCard.data.name.substring(0, 128).trimEnd();
@@ -766,6 +815,29 @@ export async function importFromPng({
         pngBuffer = await generatePlaceholder();
     }
 
+    const scope = globalThis.getLibraryAnalysisContext?.()?.scope;
+    let journal;
+    if (!operationId && provider && scope) {
+        const link = provider.getLinkInfo(characterCard);
+        const id = sourceKey(provider.id, link);
+        if (!id) throw new Error(clLocaleText('discovery.journal.source-conflict'));
+        journal = await prepareProviderImport(api, scope, { provider:provider.id, id }, async () => {
+            await api.refreshCharacters(true);
+            const probe = globalThis.ProviderRegistry?.probeLibrarySource(provider.id, link);
+            if (probe?.matches.length === 1 && !probe.conflicts.length && probe.state === 'confirmed') {
+                return probe.matches[0].avatar;
+            }
+        });
+        if (journal.alreadySaved) throw new Error(clLocaleText('ui.already-in-your-library-1fcd2dcf'));
+        if (journal.uncertain) throw new Error(clLocaleText('discovery.journal.unconfirmed'));
+    }
+
+    operationId ??= journal?.id;
+    if (operationId) {
+        characterCard.data.extensions ??= {};
+        characterCard.data.extensions.character_library_import_id = operationId;
+    }
+
     let embeddedPng = api.embedCharacterDataInPng(pngBuffer, characterCard);
     pngBuffer = null;
 
@@ -777,11 +849,16 @@ export async function importFromPng({
     formData.append('file_type', 'png');
     file = null;
 
+    if (beforeWrite) await beforeWrite(characterCard.data, { publicFields, avatarUrl });
     const csrfToken = api.getCSRFToken?.();
+    signal?.throwIfAborted();
+    await onWriteStart?.();
+    await journal?.start();
     const importResponse = await fetch('/api/characters/import', {
         method: 'POST',
         headers: { 'X-CSRF-Token': csrfToken },
-        body: formData
+        body: formData,
+        signal: writeTimeout || journal ? AbortSignal.timeout(writeTimeout || 30000) : undefined
     });
     formData = null;
 
@@ -792,6 +869,11 @@ export async function importFromPng({
     try { result = JSON.parse(responseText); }
     catch { throw new Error(`Invalid JSON response: ${responseText}`); }
     if (result.error) throw new Error('Import failed: Server returned error');
+    const writtenAvatar = result.file_name && ensurePngExt(result.file_name);
+    if (writtenAvatar) {
+        await onCardWritten?.(writtenAvatar);
+        await journal?.written(writtenAvatar);
+    }
 
     // ST's V2 import path runs data.name through sanitize-filename, replacing
     // path-illegal chars like '|' (creators use them as separators) with '_'.
@@ -822,9 +904,11 @@ export async function importFromPng({
             console.warn('[Import] Failed to restore raw data.name:', e?.message || e);
         }
         if (!restoreOk) {
-            api.showToast?.(`Imported "${characterName}" but couldn't restore special characters in the name; update checks may show false differences.`, 'warning', 6000);
+            api.showToast?.(clLocaleText("ui.imported-but-couldn-t-restore-special-aa9806df", { p0: (characterName) }), 'warning', 6000);
         }
     }
+
+    if (journal && !(await journal.confirm(writtenAvatar))) throw new Error(clLocaleText('discovery.journal.unconfirmed'));
 
     const mediaUrls = api.findCharacterMediaUrls?.(characterCard) || [];
     await CoreAPI.ensureExtractorsLoaded();
@@ -880,9 +964,9 @@ export function resolveGalleryMediaName(imageInfo, api) {
  * @param {Object} api - CoreAPI reference
  * @returns {Promise<{success: boolean, localPath?: string, filename?: string, error?: string}>}
  */
-export async function saveGalleryImage(downloadResult, imageInfo, folderName, contentHash, filePrefix, api) {
+export async function saveGalleryImage(downloadResult, imageInfo, folderName, contentHash, filePrefix, api, scope) {
     try {
-        const { arrayBuffer, contentType } = downloadResult;
+        const { contentType } = downloadResult;
         let extension = 'webp';
         if (contentType) {
             const mimeMap = {
@@ -902,33 +986,7 @@ export async function saveGalleryImage(downloadResult, imageInfo, folderName, co
         const shortHash = (contentHash?.length >= 8) ? contentHash.substring(0, 8) : 'nohash00';
         const filenameBase = `${filePrefix}_${shortHash}_${sanitizedName}`;
 
-        let base64Data = api.arrayBufferToBase64?.(arrayBuffer);
-        downloadResult.arrayBuffer = null;
-
-        const bodyStr = JSON.stringify({
-            image: base64Data,
-            filename: filenameBase,
-            format: extension,
-            ch_name: folderName
-        });
-        base64Data = null;
-
-        const csrfToken = api.getCSRFToken?.();
-        const resp = await fetch(`/api${api.getEndpoints?.()?.IMAGES_UPLOAD || '/images/upload'}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
-            body: bodyStr
-        });
-
-        if (!resp.ok) {
-            const errText = await resp.text();
-            throw new Error(`Upload failed: ${errText}`);
-        }
-
-        const saveResult = await resp.json();
-        if (!saveResult?.path) throw new Error('No path returned from upload');
-
-        return { success: true, localPath: saveResult.path, filename: `${filenameBase}.${extension}` };
+        return await api.saveDownloadedGalleryMedia(downloadResult, filenameBase, extension, folderName, scope);
     } catch (e) {
         return { success: false, error: e.message || String(e) };
     }

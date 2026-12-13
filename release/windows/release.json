@@ -1,0 +1,7 @@
+{
+  "releaseCandidate": "7.15.3-local",
+  "extensionVersion": "7.15.3",
+  "helperVersion": "1.12.21",
+  "hostVersion": "1.19.1",
+  "minimumNode": "22.15.0"
+}

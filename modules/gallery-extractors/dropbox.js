@@ -11,6 +11,7 @@
  *   File share:   https://www.dropbox.com/scl/fi/{id}/{filename}?rlkey=...
  */
 
+import { apiRequest } from '../core-api.js';
 import { registerExtractor } from './extractor-registry.js';
 
 const DROPBOX_PATTERNS = [
@@ -96,7 +97,7 @@ async function fetchPage(url, signal) {
     if (!helperUrl) throw new Error('Invalid Dropbox URL');
     let response;
     try {
-        response = await fetch(helperUrl, { signal });
+        response = await apiRequest(helperUrl, 'GET', null, { signal });
     } catch (err) {
         if (err.name === 'AbortError') throw err;
         throw new Error(`cl-helper unreachable: ${err.message}`);
@@ -111,7 +112,7 @@ function toHelperProxyUrl(url) {
     try {
         const u = new URL(url);
         if (u.hostname !== 'www.dropbox.com') return null;
-        return `/api/plugins/cl-helper/dropbox-proxy${u.pathname}${u.search}`;
+        return `/plugins/cl-helper/dropbox-proxy${u.pathname}${u.search}`;
     } catch { return null; }
 }
 

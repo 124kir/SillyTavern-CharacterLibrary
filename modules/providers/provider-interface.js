@@ -1,3 +1,4 @@
+import { t as clLocaleLabel } from '../i18n.js';
 // Provider Interface - contract for external character sources
 
 import { saveGalleryImage, resolveGalleryMediaName } from './provider-utils.js';
@@ -286,9 +287,9 @@ export class ProviderBase {
      */
     get linkStatFields() {
         return {
-            stat1: { icon: 'fa-solid fa-download', label: 'Downloads' },
-            stat2: { icon: 'fa-solid fa-heart', label: 'Favorites' },
-            stat3: { icon: 'fa-solid fa-coins', label: 'Tokens' },
+            stat1: { icon: 'fa-solid fa-download', get label() { return clLocaleLabel("ui.downloads"); } },
+            stat2: { icon: 'fa-solid fa-heart', get label() { return clLocaleLabel("ui.favorites"); } },
+            stat3: { icon: 'fa-solid fa-coins', get label() { return clLocaleLabel("ui.tokens-726934ea"); } },
         };
     }
 
@@ -596,7 +597,7 @@ export class ProviderBase {
                 }
             };
         })();
-        const { useFastSkip, validateHeaders, ensureHashMap } = dedup;
+        const { useFastSkip, validateHeaders, ensureHashMap, scope } = dedup;
         let { fileNameIndex } = dedup;
 
         if (useFastSkip && !fileNameIndex) {
@@ -661,7 +662,7 @@ export class ProviderBase {
             }
 
             if (onLogUpdate && imgLog) onLogUpdate(imgLog, `Saving ${displayUrl}...`, 'pending');
-            const saveResult = await saveGalleryImage(dl, image, folderName, contentHash, this.galleryFilePrefix, api);
+            const saveResult = await saveGalleryImage(dl, image, folderName, contentHash, this.galleryFilePrefix, api, scope);
             dl = null;
 
             if (saveResult.success) {

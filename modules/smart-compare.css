@@ -1,0 +1,44 @@
+.cl-smart-compare {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    box-sizing: border-box;
+    width: min(760px, calc(100vw - 24px));
+    max-height: calc(100dvh - 24px);
+    padding: 16px;
+    background: var(--bg-secondary, #25252c);
+    color: var(--text-primary, #f3f3f4);
+    border: 1px solid var(--border-color, #484854);
+    border-radius: 12px;
+    overflow: auto;
+    overflow-wrap: anywhere;
+}
+.cl-smart-compare::backdrop { background: rgb(0 0 0 / .65); }
+.cl-smart-compare header, .cl-smart-compare .sc-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.cl-smart-compare header { justify-content: space-between; margin-block-end: 12px; }
+.cl-smart-compare h2 { margin: 0; }
+.cl-smart-compare h3 { margin: 10px 0 4px; }
+.cl-smart-compare p { margin: 5px 0 9px; white-space: pre-wrap; }
+.cl-smart-compare p:empty { display: none; }
+.cl-smart-compare [role="alert"] { color: var(--text-danger, #ffaaaa); }
+.cl-smart-compare .sc-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.cl-smart-compare .sc-avatar { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.cl-smart-compare .sc-avatar img { width: 42px; height: 54px; object-fit: cover; border-radius: 5px; }
+.cl-smart-compare details, .cl-smart-compare .sc-actions, .cl-smart-compare label { margin-block: 8px; }
+.cl-smart-compare label > span { display: block; margin-block-end: 4px; }
+.cl-smart-compare input, .cl-smart-compare select { box-sizing: border-box; max-width: 100%; }
+.cl-smart-compare details > summary { cursor: pointer; }
+.cl-smart-compare .sc-result { border-block-start: 1px solid var(--glass-border); }
+.cl-smart-compare .sc-result:empty { display: none; }
+.cl-smart-compare .sc-result .sc-columns > div, .cl-smart-compare .sc-columns > section {
+    background: var(--bg-primary, #17171c);
+    border-radius: 6px;
+    padding: 8px;
+    min-width: 0;
+}
+@media (max-width: 430px) {
+    .cl-smart-compare { padding: 12px; }
+    .cl-smart-compare .sc-avatar { align-items: flex-start; }
+    .cl-smart-compare .sc-actions .action-btn { white-space: normal; }
+}
+.cl-smart-compare [hidden] { display: none; }

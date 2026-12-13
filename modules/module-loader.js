@@ -14,7 +14,7 @@ import CoreAPI from './core-api.js';
 // CSS LOADER
 // ========================================
 
-const MODULE_CSS_VERSION = 82;
+const MODULE_CSS_VERSION = 85;
 
 function loadModuleCSS(path) {
     return new Promise((resolve) => {
@@ -302,11 +302,27 @@ async function initModuleSystem() {
         window.playlistsGetForChar = playlistsModule.getPlaylistsForChar;
         window.playlistsIsCharInAny = playlistsModule.isCharInAnyPlaylist;
         window.playlistsOnCharDeleted = playlistsModule.onCharacterDeleted;
-        window.playlistsPruneDeleted = playlistsModule.pruneDeletedCharacters;
         window.openPlaylistPicker = playlistsModule.openPlaylistPicker;
         window.openPlaylistManager = playlistsModule.openPlaylistManager;
     } catch (err) {
         console.warn('[ModuleLoader] Could not load playlists module:', err);
+    }
+
+    try {
+        loadModuleCSS('./personalized-discovery.css');
+        const discovery = await import('./personalized-discovery.js');
+        window.openPersonalDiscovery = discovery.openPersonalDiscovery;
+    } catch (err) {
+        console.warn('[ModuleLoader] Could not load Discover for You:', err);
+    }
+
+    try {
+        const myLibrary = await import('./my-library.js');
+        myLibrary.init();
+        window.openMyLibrary = myLibrary.openMyLibrary;
+        window.openSavedForLater = myLibrary.openSavedForLater;
+    } catch (err) {
+        console.warn('[ModuleLoader] Could not load My Library:', err);
     }
 
     try {
@@ -354,6 +370,7 @@ async function initModuleSystem() {
     // Providers - must be Tier 1 because ProviderRegistry is queried
     // during character grid rendering (link indicators, taglines, etc.)
     loadModuleCSS('./providers/browse-shared.css');
+    loadModuleCSS('./providers/discovery.css');
     loadModuleCSS('./providers/chub/chub-browse.css');
     loadModuleCSS('./providers/chartavern/chartavern-browse.css');
     loadModuleCSS('./providers/pygmalion/pygmalion-browse.css');

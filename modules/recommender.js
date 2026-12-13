@@ -1,7 +1,12 @@
+import { markupText as clLocaleMarkup } from './i18n.js';
+import { t as clLocaleText } from './i18n.js';
 // AI Card Recommender Module
 // Samples characters from the library, sends metadata to an LLM, displays recommendations
 
 import * as CoreAPI from './core-api.js';
+import { indexLibraryForRecommendations } from './recommendation-metadata.js';
+import { randomSample, sampleForQuery } from './recommendation-ranking.js';
+import { connectionForReview, customReviewSelection, estimateInputTokens, reviewRequest } from './recommendation-review.js';
 // Canonical XSS-safe rich-text config (shared, never redefined) for rendering the chat's LLM output.
 import { BROWSE_PURIFY_CONFIG } from './providers/provider-utils.js';
 
@@ -27,14 +32,14 @@ Response format:
   {"index": 5, "reason": "Brief explanation"}
 ]`;
 
-const REDUCE_SYSTEM_PROMPT = `You are a character recommendation engine performing a final ranking. You will receive candidate characters pre-selected from a larger library in multiple evaluation batches. Each candidate includes metadata and the reason it was initially selected.
+const REDUCE_SYSTEM_PROMPT = `You are a character recommendation engine performing a final ranking. You will receive candidate characters pre-selected from a larger library in multiple evaluation batches. Use the supplied metadata to compare candidates.
 
 Your job: pick the BEST matches for the user's request from these pre-selected candidates.
 
 RULES:
 - Only pick characters from the provided candidate list.
 - Use the candidate's index number to identify them.
-- Provide a final reason for each pick (you may refine the initial reason).
+- Provide a final reason grounded in the supplied metadata.
 - Respond ONLY with a JSON array. No other text.
 
 Response format:
@@ -68,14 +73,15 @@ const DEFAULT_SETTINGS = {
     temperature: 0.7,
     maxResults: 10,
     includeTags: true,
-    includeCreatorNotes: true,
+    includeCreatorNotes: false,
     includeTagline: true,
     includeCreator: true,
     includeSource: false,
     includeDescription: false,
     batchMode: false,
     batchCount: 3,
-    filterHasChats: 'any',
+    sampling: 'random',
+    exploration: 25,
     filterFavorite: 'any',
     filterDateEnabled: false,
     filterDateFrom: '',
@@ -100,7 +106,6 @@ let activeSource = '';
 let activeModel = '';
 let activePreset = null;
 let lastDebugContext = null;
-let _lastRawApiResponse = null;
 let _lastEvaluatedCount = 0;
 let _lastPrompt = '';
 let _excludedAvatars = new Set();
@@ -159,56 +164,56 @@ function createModal() {
             <div class="cl-modal-header">
                 <h3>
                     <i class="fa-solid fa-wand-magic-sparkles"></i>
-                    <span>Card Recommender</span>
+                    <span data-cl-i18n-text="ui.card-recommender">Card Recommender</span>
                 </h3>
-                <button class="cl-modal-close" id="recommenderCloseBtn" title="Close">
+                <button data-cl-i18n-title="ui.close" class="cl-modal-close" id="recommenderCloseBtn" title="Close">
                     <i class="fa-solid fa-xmark"></i>
                 </button>
             </div>
 
             <div class="recommender-body">
                 <div class="recommender-input-area">
-                    <textarea id="recommenderPrompt" class="recommender-prompt" rows="3"
+                    <textarea data-cl-i18n-placeholder="ui.describe-what-you-re-looking-for-e" id="recommenderPrompt" class="recommender-prompt" rows="3"
                         placeholder="Describe what you're looking for — e.g. cozy fantasy girls, dark horror, sci-fi androids..." autocomplete="one-time-code"></textarea>
-                    <button class="recommender-submit-btn" id="recommenderSubmitBtn" title="Generate recommendations">
-                        <i class="fa-solid fa-wand-magic-sparkles"></i><span class="recommender-submit-label">Recommend</span>
+                    <button data-cl-i18n-title="ui.generate-recommendations" class="recommender-submit-btn" id="recommenderSubmitBtn" title="Generate recommendations">
+                        <i class="fa-solid fa-wand-magic-sparkles"></i><span data-cl-i18n-text="ui.review-ai-request" class="recommender-submit-label">Review AI request</span>
                     </button>
                 </div>
 
                 <div class="recommender-toolbar">
                     <div class="recommender-api-toggle" id="recommenderApiToggle">
-                        <button class="recommender-api-mode-btn active" data-mode="sillytavern" title="Use SillyTavern connection">ST</button>
-                        <button class="recommender-api-mode-btn" data-mode="custom" title="Use custom API endpoint">Custom</button>
+                        <button data-cl-i18n-title="ui.use-sillytavern-connection" class="recommender-api-mode-btn active" data-mode="sillytavern" title="Use SillyTavern connection">ST</button>
+                        <button data-cl-i18n-title="ui.use-custom-api-endpoint" data-cl-i18n-text="ui.custom" class="recommender-api-mode-btn" data-mode="custom" title="Use custom API endpoint">Custom</button>
                     </div>
 
                     <div class="recommender-profile-area" id="recommenderStConnection">
                         <select id="recommenderStProfile" class="hidden">
-                            <option value="" disabled selected>No profiles</option>
+                            <option data-cl-i18n-text="ui.no-profiles" value="" disabled selected>No profiles</option>
                         </select>
                         <div class="recommender-profile-status">
                             <span class="recommender-connection-dot"></span>
-                            <span id="recommenderStConnectionText" class="recommender-connection-text">Loading...</span>
+                            <span data-cl-i18n-text="ui.loading" id="recommenderStConnectionText" class="recommender-connection-text">Loading...</span>
                         </div>
                     </div>
 
                     <div class="recommender-profile-area hidden" id="recommenderCustomConnection">
                         <div class="recommender-profile-status">
                             <span class="recommender-connection-dot neutral"></span>
-                            <span id="recommenderCustomConnectionText" class="recommender-connection-text">Not configured</span>
+                            <span data-cl-i18n-text="ui.not-configured" id="recommenderCustomConnectionText" class="recommender-connection-text">Not configured</span>
                         </div>
                     </div>
 
-                    <button class="recommender-toolbar-btn" id="recommenderSettingsToggle" title="Settings">
+                    <button data-cl-i18n-title="ui.settings" class="recommender-toolbar-btn" id="recommenderSettingsToggle" title="Settings">
                         <i class="fa-solid fa-sliders"></i>
                     </button>
                 </div>
 
                 <div id="recommenderCustomApiFields" class="recommender-custom-api hidden">
-                    <input type="text" id="recommenderApiUrl" class="recommender-field"
+                    <input data-cl-i18n-placeholder="ui.openai-compatible-base-url-e-g-https" type="text" id="recommenderApiUrl" class="recommender-field"
                         placeholder="OpenAI-compatible base URL (e.g. https://api.example.com/v1)" autocomplete="one-time-code">
-                    <input type="password" id="recommenderApiKey" class="recommender-field"
+                    <input data-cl-i18n-placeholder="ui.api-key-optional" type="password" id="recommenderApiKey" class="recommender-field"
                         placeholder="API Key (optional)" autocomplete="new-password">
-                    <input type="text" id="recommenderModel" class="recommender-field"
+                    <input data-cl-i18n-placeholder="ui.model-e-g-gpt-4o-mini" type="text" id="recommenderModel" class="recommender-field"
                         placeholder="Model (e.g. gpt-4o-mini)" autocomplete="one-time-code">
                 </div>
 
@@ -216,45 +221,48 @@ function createModal() {
                     <div class="recommender-settings-inner">
 
                         <div class="recommender-setting-section">
-                            <div class="recommender-setting-section-title"><i class="fa-solid fa-filter"></i> Sample Pool</div>
+                            <div data-cl-i18n-text="ui.sample-pool" class="recommender-setting-section-title"><i class="fa-solid fa-filter"></i> Sample Pool</div>
+
+                            <label data-cl-i18n-text="ui.sampling" class="recommender-sampling-field">Sampling
+                                <select id="recommenderSampling" class="recommender-field">
+                                    <option data-cl-i18n-text="ui.random" value="random">Random</option>
+                                    <option data-cl-i18n-text="ui.lexical-relevance" value="relevance">Lexical relevance</option>
+                                    <option data-cl-i18n-text="ui.hybrid" value="hybrid">Hybrid</option>
+                                </select>
+                            </label>
+                            <label data-cl-i18n-text="ui.random-share" class="recommender-sampling-field hidden" id="recommenderExplorationRow">
+                                Random share (%)
+                                <input id="recommenderExploration" class="recommender-field" type="number" min="0" max="100" step="5">
+                            </label>
 
                             <div class="recommender-filter-row">
-                                <label class="recommender-filter-label">Has Chats</label>
-                                <div class="recommender-tristate" id="recommenderFilterHasChats">
-                                    <button class="recommender-tristate-btn" data-value="yes">Yes</button>
-                                    <button class="recommender-tristate-btn active" data-value="any">Any</button>
-                                    <button class="recommender-tristate-btn" data-value="no">No</button>
-                                </div>
-                            </div>
-
-                            <div class="recommender-filter-row">
-                                <label class="recommender-filter-label">Favorite</label>
+                                <label data-cl-i18n-text="ui.favorite" class="recommender-filter-label">Favorite</label>
                                 <div class="recommender-tristate" id="recommenderFilterFavorite">
-                                    <button class="recommender-tristate-btn" data-value="yes">Yes</button>
-                                    <button class="recommender-tristate-btn active" data-value="any">Any</button>
-                                    <button class="recommender-tristate-btn" data-value="no">No</button>
+                                    <button data-cl-i18n-text="ui.yes" class="recommender-tristate-btn" data-value="yes">Yes</button>
+                                    <button data-cl-i18n-text="ui.any" class="recommender-tristate-btn active" data-value="any">Any</button>
+                                    <button data-cl-i18n-text="ui.no" class="recommender-tristate-btn" data-value="no">No</button>
                                 </div>
                             </div>
 
                             <div class="recommender-filter-row recommender-filter-row-col">
                                 <div class="recommender-filter-date-header">
-                                    <label class="recommender-filter-label">Date Created</label>
+                                    <label data-cl-i18n-text="ui.date-created" class="recommender-filter-label">Date Created</label>
                                     <label class="recommender-toggle-chip recommender-toggle-chip-sm">
                                         <input type="checkbox" id="recommenderFilterDateEnabled">
-                                        <span>Enable</span>
+                                        <span data-cl-i18n-text="ui.enable">Enable</span>
                                     </label>
                                 </div>
                                 <div id="recommenderDateRange" class="recommender-date-range hidden">
                                     <input type="date" id="recommenderFilterDateFrom" class="recommender-field recommender-field-sm">
-                                    <span class="recommender-date-sep">to</span>
+                                    <span data-cl-i18n-text="ui.to-a5f0aca8" class="recommender-date-sep">to</span>
                                     <input type="date" id="recommenderFilterDateTo" class="recommender-field recommender-field-sm">
                                 </div>
                             </div>
 
                             <div class="recommender-filter-row recommender-filter-row-col">
-                                <label class="recommender-filter-label">Include Tags</label>
+                                <label data-cl-i18n-text="ui.include-tags" class="recommender-filter-label">Include Tags</label>
                                 <div class="recommender-tag-input-wrap">
-                                    <input type="search" id="recommenderTagIncludeInput" class="recommender-field recommender-field-sm"
+                                    <input data-cl-i18n-placeholder="ui.type-tag-enter" type="search" id="recommenderTagIncludeInput" class="recommender-field recommender-field-sm"
                                         placeholder="Type tag + Enter" autocomplete="one-time-code">
                                     <div id="recommenderTagIncludeAC" class="recommender-tag-autocomplete"></div>
                                     <div id="recommenderTagIncludePills" class="recommender-tag-pills"></div>
@@ -262,9 +270,9 @@ function createModal() {
                             </div>
 
                             <div class="recommender-filter-row recommender-filter-row-col">
-                                <label class="recommender-filter-label">Exclude Tags</label>
+                                <label data-cl-i18n-text="ui.exclude-tags" class="recommender-filter-label">Exclude Tags</label>
                                 <div class="recommender-tag-input-wrap">
-                                    <input type="search" id="recommenderTagExcludeInput" class="recommender-field recommender-field-sm"
+                                    <input data-cl-i18n-placeholder="ui.type-tag-enter" type="search" id="recommenderTagExcludeInput" class="recommender-field recommender-field-sm"
                                         placeholder="Type tag + Enter" autocomplete="one-time-code">
                                     <div id="recommenderTagExcludeAC" class="recommender-tag-autocomplete"></div>
                                     <div id="recommenderTagExcludePills" class="recommender-tag-pills"></div>
@@ -275,61 +283,61 @@ function createModal() {
                         </div>
 
                         <div class="recommender-setting-section">
-                            <div class="recommender-setting-section-title"><i class="fa-solid fa-brain"></i> LLM Context</div>
+                            <div data-cl-i18n-text="ui.llm-context" class="recommender-setting-section-title"><i class="fa-solid fa-brain"></i> LLM Context</div>
                             <div class="recommender-toggles-row">
                                 <label class="recommender-toggle-chip">
                                     <input type="checkbox" id="recommenderIncludeTags">
-                                    <span><i class="fa-solid fa-tags"></i> Tags</span>
+                                    <span data-cl-i18n-text="ui.tags"><i class="fa-solid fa-tags"></i> Tags</span>
                                 </label>
                                 <label class="recommender-toggle-chip">
                                     <input type="checkbox" id="recommenderIncludeCreatorNotes">
-                                    <span><i class="fa-solid fa-quote-left"></i> Creator Notes</span>
+                                    <span data-cl-i18n-text="ui.creator-notes"><i class="fa-solid fa-quote-left"></i> Creator Notes</span>
                                 </label>
                                 <label class="recommender-toggle-chip">
                                     <input type="checkbox" id="recommenderIncludeTagline">
-                                    <span><i class="fa-solid fa-message"></i> Tagline</span>
+                                    <span data-cl-i18n-text="ui.tagline"><i class="fa-solid fa-message"></i> Tagline</span>
                                 </label>
                                 <label class="recommender-toggle-chip">
                                     <input type="checkbox" id="recommenderIncludeDescription">
-                                    <span><i class="fa-solid fa-align-left"></i> Description</span>
+                                    <span data-cl-i18n-text="ui.description"><i class="fa-solid fa-align-left"></i> Description</span>
                                 </label>
                                 <label class="recommender-toggle-chip">
                                     <input type="checkbox" id="recommenderIncludeCreator">
-                                    <span><i class="fa-solid fa-user-pen"></i> Creator</span>
+                                    <span data-cl-i18n-text="ui.creator"><i class="fa-solid fa-user-pen"></i> Creator</span>
                                 </label>
                                 <label class="recommender-toggle-chip">
                                     <input type="checkbox" id="recommenderIncludeSource">
-                                    <span><i class="fa-solid fa-globe"></i> Source</span>
+                                    <span data-cl-i18n-text="ui.source"><i class="fa-solid fa-globe"></i> Source</span>
                                 </label>
                             </div>
                             <div class="recommender-token-estimate" id="recommenderTokenEstimate"></div>
                         </div>
 
                         <div class="recommender-setting-section">
-                            <div class="recommender-setting-section-title"><i class="fa-solid fa-sliders"></i> Generation</div>
+                            <div data-cl-i18n-text="ui.generation" class="recommender-setting-section-title"><i class="fa-solid fa-sliders"></i> Generation</div>
                             <div class="recommender-sliders">
                                 <div class="recommender-slider-row">
-                                    <label>Sample</label>
+                                    <label data-cl-i18n-text="ui.sample">Sample</label>
                                     <input type="range" id="recommenderSampleSize" min="10" max="500" step="10">
                                     <span id="recommenderSampleSizeValue" class="recommender-slider-val"></span>
                                 </div>
                                 <div class="recommender-slider-row" id="recommenderTempRow">
-                                    <label>Temp</label>
+                                    <label data-cl-i18n-text="ui.temp">Temp</label>
                                     <input type="range" id="recommenderTemperature" min="0.1" max="2.0" step="0.1">
                                     <span id="recommenderTemperatureValue" class="recommender-slider-val"></span>
                                 </div>
                                 <div class="recommender-slider-row">
-                                    <label>Max</label>
+                                    <label data-cl-i18n-text="ui.max">Max</label>
                                     <input type="range" id="recommenderMaxResults" min="1" max="20" step="1">
                                     <span id="recommenderMaxResultsValue" class="recommender-slider-val"></span>
                                 </div>
                             </div>
-                            <label class="recommender-toggle-chip recommender-batch-toggle" title="Split your pool into parallel batches for wider library coverage">
+                            <label data-cl-i18n-title="ui.split-your-pool-into-parallel-batches-for" class="recommender-toggle-chip recommender-batch-toggle" title="Split your pool into parallel batches for wider library coverage">
                                 <input type="checkbox" id="recommenderBatchMode">
-                                <span><i class="fa-solid fa-layer-group"></i> Batch Mode <span class="recommender-batch-hint" id="recommenderBatchHint">3× coverage</span></span>
+                                <span data-cl-i18n-text="ui.batch-mode"><i class="fa-solid fa-layer-group"></i> Batch Mode <span data-cl-i18n-text="ui.3-coverage-ca8df4fb" class="recommender-batch-hint" id="recommenderBatchHint">3× coverage</span></span>
                             </label>
                             <div class="recommender-batch-slider-row hidden" id="recommenderBatchSliderRow">
-                                <label>Batches</label>
+                                <label data-cl-i18n-text="ui.batches">Batches</label>
                                 <input type="range" id="recommenderBatchCount" min="3" max="7" step="1">
                                 <span id="recommenderBatchCountValue" class="recommender-slider-val">3</span>
                             </div>
@@ -337,6 +345,10 @@ function createModal() {
                     </div>
                 </div>
 
+                <div class="recommender-local-actions">
+                    <button data-cl-i18n-text="ui.discover-for-you-local-mode" type="button" class="action-btn secondary" id="recommenderLocalBtn">Discover for You · Local mode</button>
+                    <button data-cl-i18n-text="ui.cancel" type="button" class="action-btn secondary hidden" id="recommenderCancelBtn">Cancel</button>
+                </div>
                 <div id="recommenderResults" class="recommender-results hidden"></div>
 
                 <div id="recommenderStatus" class="recommender-status hidden"></div>
@@ -353,7 +365,7 @@ function createModal() {
 // MODAL LIFECYCLE
 // ========================================
 
-function openModal() {
+function openModal(prompt = '') {
     let modal = document.getElementById('recommenderModal');
     if (!modal) {
         createModal();
@@ -365,6 +377,7 @@ function openModal() {
     loadSettingsIntoUI();
     clearResults();
     modal.classList.add('visible');
+    if (typeof prompt === 'string' && prompt) document.getElementById('recommenderPrompt').value = prompt;
     if (!matchMedia('(pointer: coarse)').matches) document.getElementById('recommenderPrompt')?.focus();
     loadProfiles();
 }
@@ -375,10 +388,10 @@ function closeModal() {
             ? 'A recommendation is currently generating. Close and abort it?'
             : 'Closing will discard the current results and reroll history.';
         CoreAPI.showConfirm({
-            title: 'Close the Recommender?',
+            title: clLocaleText("ui.close-the-recommender-200066ae"),
             message,
-            confirmLabel: 'Close',
-            cancelLabel: 'Keep Open',
+            confirmLabel: clLocaleText("ui.close"),
+            cancelLabel: clLocaleText("ui.keep-open-68d74aba"),
             danger: true,
         }).then(confirmed => {
             if (confirmed) forceCloseModal();
@@ -438,7 +451,9 @@ function loadSettingsIntoUI() {
     document.getElementById('recommenderBatchSliderRow')?.classList.toggle('hidden', !getOpt('batchMode'));
 
     // Tristate filters
-    setTristate('recommenderFilterHasChats', getOpt('filterHasChats'));
+    document.getElementById('recommenderSampling').value = getOpt('sampling');
+    document.getElementById('recommenderExploration').value = getOpt('exploration');
+    document.getElementById('recommenderExplorationRow').classList.toggle('hidden', getOpt('sampling') !== 'hybrid');
     setTristate('recommenderFilterFavorite', getOpt('filterFavorite'));
 
     // Date range
@@ -482,7 +497,7 @@ function saveSettingsFromUI() {
     if (maxEl) setOpt('maxResults', parseInt(maxEl.value));
 
     setOpt('includeTags', document.getElementById('recommenderIncludeTags')?.checked ?? true);
-    setOpt('includeCreatorNotes', document.getElementById('recommenderIncludeCreatorNotes')?.checked ?? true);
+    setOpt('includeCreatorNotes', document.getElementById('recommenderIncludeCreatorNotes')?.checked ?? false);
     setOpt('includeTagline', document.getElementById('recommenderIncludeTagline')?.checked ?? true);
     setOpt('includeCreator', document.getElementById('recommenderIncludeCreator')?.checked ?? true);
     setOpt('includeSource', document.getElementById('recommenderIncludeSource')?.checked ?? false);
@@ -490,7 +505,9 @@ function saveSettingsFromUI() {
     setOpt('batchMode', document.getElementById('recommenderBatchMode')?.checked ?? false);
     setOpt('batchCount', parseInt(document.getElementById('recommenderBatchCount')?.value) || 3);
 
-    setOpt('filterHasChats', getTristate('recommenderFilterHasChats'));
+    setOpt('sampling', document.getElementById('recommenderSampling').value || 'random');
+    const exploration = document.getElementById('recommenderExploration').valueAsNumber;
+    setOpt('exploration', Number.isFinite(exploration) ? Math.max(0, Math.min(100, exploration)) : 25);
     setOpt('filterFavorite', getTristate('recommenderFilterFavorite'));
     setOpt('filterDateEnabled', document.getElementById('recommenderFilterDateEnabled')?.checked ?? false);
     setOpt('filterDateFrom', document.getElementById('recommenderFilterDateFrom')?.value || '');
@@ -511,13 +528,13 @@ function updateSampleSizeLabel(value, total) {
     const v = parseInt(value);
     const batchMode = document.getElementById('recommenderBatchMode')?.checked;
     if (v >= total) {
-        label.textContent = `All (${total})`;
+        label.textContent = clLocaleText("ui.all-142f0b74", { p0: (total) });
         label.title = '';
     } else if (batchMode) {
         const batchCount = parseInt(document.getElementById('recommenderBatchCount')?.value) || 3;
         const effective = Math.min(v * batchCount, total);
         label.textContent = `${v} ×${batchCount}`;
-        label.title = `${effective} characters total across ${batchCount} batches`;
+        label.title = clLocaleText("ui.characters-total-across-batches-745c18d7", { p0: (effective), p1: (batchCount) });
     } else {
         label.textContent = v;
         label.title = '';
@@ -562,14 +579,14 @@ function updateTokenEstimate() {
     const estimate = TOKEN_OVERHEAD + (effective * perChar);
     const formatted = estimate >= 1000 ? `~${(estimate / 1000).toFixed(1)}k` : `~${estimate}`;
     el.textContent = batchMode
-        ? `${formatted} tokens/batch × ${batchCount} + reduce`
-        : `${formatted} tokens estimated`;
+        ? clLocaleText("ui.tokens-batch-reduce-776e694f", { p0: (formatted), p1: (batchCount) })
+        : clLocaleText("ui.tokens-estimated-405d1016", { p0: (formatted) });
 }
 
 function updateBatchHint() {
     const count = parseInt(document.getElementById('recommenderBatchCount')?.value) || 3;
     const hint = document.getElementById('recommenderBatchHint');
-    if (hint) hint.textContent = `${count}× coverage`;
+    if (hint) hint.textContent = clLocaleText("ui.coverage-6d882b15", { p0: (count) });
 }
 
 
@@ -586,7 +603,16 @@ function attachEvents() {
     const maxEl = document.getElementById('recommenderMaxResults');
 
     closeBtn?.addEventListener('click', closeModal);
-    submitBtn?.addEventListener('click', handleSubmit);
+    submitBtn?.addEventListener('click', () => handleSubmit());
+    document.getElementById('recommenderCancelBtn').addEventListener('click', () => abortController?.abort());
+    document.getElementById('recommenderLocalBtn').addEventListener('click', () => {
+        const prompt = document.getElementById('recommenderPrompt').value;
+        forceCloseModal();
+        window.openPersonalDiscovery?.(prompt);
+    });
+    document.getElementById('recommenderSampling').addEventListener('change', event => {
+        document.getElementById('recommenderExplorationRow').classList.toggle('hidden', event.target.value !== 'hybrid');
+    });
 
     // Settings panel toggle
     settingsToggle?.addEventListener('click', () => {
@@ -634,7 +660,7 @@ function attachEvents() {
     });
 
     // Tristate filter buttons
-    for (const groupId of ['recommenderFilterHasChats', 'recommenderFilterFavorite']) {
+    for (const groupId of ['recommenderFilterFavorite']) {
         const group = document.getElementById(groupId);
         group?.addEventListener('click', (e) => {
             const btn = e.target.closest('.recommender-tristate-btn');
@@ -763,7 +789,7 @@ function attachEvents() {
         if (rerollBtn) {
             e.preventDefault();
             e.stopPropagation();
-            handleReroll();
+            handleSubmit(true);
             return;
         }
 
@@ -925,7 +951,6 @@ function setupTagInput(inputId, pillsId, acId) {
 
 function getFilteredPool() {
     const allChars = CoreAPI.getAllCharacters();
-    const hasChats = getTristate('recommenderFilterHasChats');
     const favorite = getTristate('recommenderFilterFavorite');
     const dateEnabled = document.getElementById('recommenderFilterDateEnabled')?.checked;
     const dateFrom = dateEnabled ? document.getElementById('recommenderFilterDateFrom')?.value : '';
@@ -937,9 +962,6 @@ function getFilteredPool() {
     const dateToTs = dateTo ? new Date(dateTo + 'T23:59:59').getTime() : Infinity;
 
     return allChars.filter(c => {
-        if (hasChats === 'yes' && !c.date_last_chat) return false;
-        if (hasChats === 'no' && c.date_last_chat) return false;
-
         const isFav = c.fav || c.data?.fav;
         if (favorite === 'yes' && !isFav) return false;
         if (favorite === 'no' && isFav) return false;
@@ -969,10 +991,10 @@ function updatePoolCount() {
     const total = CoreAPI.getAllCharacters().length;
     const filtered = getFilteredPool().length;
     if (filtered === total) {
-        el.textContent = `${total} characters in pool`;
+        el.textContent = clLocaleText("ui.characters-in-pool-317ec961", { p0: (total) });
         el.className = 'recommender-pool-count';
     } else {
-        el.textContent = `${filtered} of ${total} characters match filters`;
+        el.textContent = clLocaleText("ui.of-characters-match-filters-729f1d45", { p0: (filtered), p1: (total) });
         el.className = 'recommender-pool-count recommender-pool-count-filtered';
     }
 }
@@ -996,6 +1018,7 @@ const PROVIDER_SOURCE_MAP = [
     ['datacat', 'DataCat'],
     ['saucepan', 'Saucepan'],
     ['botbooru', 'Botbooru'],
+    ['spicychat', 'SpicyChat'],
 ];
 
 
@@ -1003,26 +1026,16 @@ const PROVIDER_SOURCE_MAP = [
 // CHARACTER SAMPLING & PROMPT BUILDING
 // ========================================
 
-function sampleCharacters(allChars, sampleSize) {
-    if (sampleSize >= allChars.length) return [...allChars];
-    const shuffled = [...allChars];
-    for (let i = shuffled.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-    }
-    return shuffled.slice(0, sampleSize);
-}
-
 // description is a slim-stripped heavy field, so it has to be hydrated before the prompt build.
 // Chunked to avoid a fetch stampede on large samples; only ever called when the Description toggle is on.
 async function hydrateForDescriptions(chars, signal) {
-    const slim = chars.filter(c => c?._slim);
+    const slim = chars.filter(c => c?._slim && c._recommendationDescription === undefined);
     if (!slim.length) return;
     const CHUNK = 40;
     for (let i = 0; i < slim.length; i += CHUNK) {
         if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
         const upto = Math.min(i + CHUNK, slim.length);
-        showStatus(`<i class="fa-solid fa-spinner fa-spin"></i> Loading descriptions ${upto}/${slim.length}...`, 'info');
+        showStatus(`<i class="fa-solid fa-spinner fa-spin"></i> ${clLocaleMarkup("ui.loading-descriptions-b99eef2b", [(upto), (slim.length)])}`, 'info');
         await Promise.all(slim.slice(i, upto).map(c => CoreAPI.hydrateCharacter(c)));
     }
 }
@@ -1035,14 +1048,14 @@ async function buildCharacterListAsync(chars, opts, signal, onProgress) {
 
     for (let i = 0; i < total; i++) {
         const c = chars[i];
-        const parts = [`#${i + 1} "${(CoreAPI.getCharacterName(c) || 'Unknown')}"`];
+        const parts = [JSON.stringify((CoreAPI.getCharacterName(c) || 'Unknown').slice(0, 260))];
 
         if (opts.includeTags) {
             const tags = CoreAPI.getCharacterTags(c);
-            if (tags.length) parts.push(`[tags: ${tags.join(', ')}]`);
+            if (tags.length) parts.push(`[tags: ${tags.slice(0, 40).map(tag => String(tag).slice(0, 120)).join(', ')}]`);
         }
         if (opts.includeCreator && c.data?.creator) {
-            parts.push(`[creator: ${c.data.creator}]`);
+            parts.push(`[creator: ${String(c.data.creator).slice(0, 160)}]`);
         }
         if (opts.includeCreatorNotes && c.data?.creator_notes) {
             const notes = cleanTextForLLM(c.data.creator_notes).slice(0, 400);
@@ -1052,8 +1065,8 @@ async function buildCharacterListAsync(chars, opts, signal, onProgress) {
             const tagline = getProviderTagline(c);
             if (tagline) parts.push(`[tagline: ${tagline}]`);
         }
-        if (opts.includeDescription && c.data?.description) {
-            const desc = cleanTextForLLM(c.data.description).slice(0, 400);
+        if (opts.includeDescription) {
+            const desc = cleanTextForLLM(c.data?.description ?? c.description ?? c._recommendationDescription ?? '').slice(0, 400);
             if (desc) parts.push(`[description: ${desc}]`);
         }
         if (opts.includeSource) {
@@ -1074,7 +1087,7 @@ async function buildCharacterListAsync(chars, opts, signal, onProgress) {
     }
 
     if (onProgress) onProgress(total, total);
-    return lines.join('\n');
+    return lines;
 }
 
 function stripHtml(html) {
@@ -1149,7 +1162,7 @@ async function loadProfiles() {
 
     if (submitBtn) submitBtn.disabled = true;
     dot.className = 'recommender-connection-dot checking';
-    text.textContent = 'Loading profiles...';
+    text.textContent = clLocaleText("ui.loading-profiles-f91d1c3a");
     const selectContainer = selectEl._customSelect?.container;
     if (selectContainer) selectContainer.classList.add('hidden');
     else selectEl.classList.add('hidden');
@@ -1167,7 +1180,7 @@ async function loadProfiles() {
             dot.className = 'recommender-connection-dot connected';
             text.textContent = activeSource
                 ? `${activeSource}${activeModel ? ' — ' + activeModel : ''}`
-                : 'No Connection Profiles found — create one in SillyTavern';
+                : clLocaleText("ui.no-connection-profiles-found-create-one-7ab5d2e2");
             if (!activeSource) dot.className = 'recommender-connection-dot neutral';
             loadedProfiles = [];
             return;
@@ -1177,7 +1190,7 @@ async function loadProfiles() {
             dot.className = 'recommender-connection-dot connected';
             text.textContent = activeSource
                 ? `${activeSource}${activeModel ? ' — ' + activeModel : ''}`
-                : 'No Chat Completion profiles found';
+                : clLocaleText("ui.no-chat-completion-profiles-found");
             if (!activeSource) dot.className = 'recommender-connection-dot neutral';
             loadedProfiles = [];
             return;
@@ -1185,7 +1198,7 @@ async function loadProfiles() {
 
         loadedProfiles = ccProfiles;
         selectEl.innerHTML = ccProfiles.map(p =>
-            `<option value="${CoreAPI.escapeHtml(p.id)}">${CoreAPI.escapeHtml(p.name || p.api || 'Unnamed')}</option>`
+            `<option value="${CoreAPI.escapeHtml(p.id)}">${CoreAPI.escapeHtml(p.name || p.api || clLocaleText("collection.unnamed"))}</option>`
         ).join('');
 
         const savedId = getOpt('stProfileId');
@@ -1205,8 +1218,11 @@ async function loadProfiles() {
     } catch (err) {
         console.error('[Recommender] Failed to load profiles:', err);
         dot.className = 'recommender-connection-dot disconnected';
-        text.textContent = 'Could not reach SillyTavern server';
+        text.textContent = clLocaleText("ui.could-not-reach-sillytavern-server");
         loadedProfiles = [];
+        activeSource = '';
+        activeModel = '';
+        activePreset = null;
     } finally {
         if (submitBtn) submitBtn.disabled = false;
     }
@@ -1233,12 +1249,12 @@ function updateProfileStatus() {
 
     if (!source) {
         dot.className = 'recommender-connection-dot neutral';
-        text.textContent = 'No active Chat Completion source detected';
+        text.textContent = clLocaleText("ui.no-active-chat-completion-source-detected-e1bad03f");
         return;
     }
 
     dot.className = 'recommender-connection-dot connected';
-    text.textContent = label || 'Model not detected';
+    text.textContent = label || clLocaleText("ui.model-not-detected-6011e16b");
 }
 
 function updateCustomConnectionStatus() {
@@ -1251,129 +1267,34 @@ function updateCustomConnectionStatus() {
 
     if (!url) {
         dot.className = 'recommender-connection-dot neutral';
-        text.textContent = 'Not configured';
+        text.textContent = clLocaleText("ui.not-configured");
         return;
     }
 
     dot.className = 'recommender-connection-dot connected';
-    text.textContent = model || 'Custom API';
+    text.textContent = model || clLocaleText("ui.custom-api-f3428dc9");
 }
 
-// Delegates to the shared client. onRaw feeds the debug panel's last-raw-response capture.
-function callSillyTavernAPI(messages, temperature, signal) {
-    return CoreAPI.callLLM(messages, {
-        profile: getSelectedProfile(),
-        activeSource, activeModel, activePreset,
-        temperature, maxTokens: 4000, signal,
-        onRaw: t => { _lastRawApiResponse = t; },
-        debugTag: 'Recommender',
-        extraUnreachableHint: 'Or switch to Custom API mode in the recommender settings.',
+function getReviewedConnection(temperature) {
+    return connectionForReview({
+        ...(getOpt('apiMode') === 'custom' && customReviewSelection()),
+        profile: structuredClone(getSelectedProfile()),
+        activeSource, activeModel, activePreset: structuredClone(activePreset), temperature,
     });
 }
 
-// Custom API mode delegates to the shared client (which appends /chat/completions + parses).
-function callCustomAPI(messages, temperature, signal) {
-    return CoreAPI.callCustomLLM(messages, {
-        url: getOpt('customApiUrl'), apiKey: getOpt('customApiKey'), model: getOpt('customModel'),
-        temperature, maxTokens: 2000, signal,
-        onRaw: t => { _lastRawApiResponse = t; },
-        debugTag: 'Recommender',
-    });
-}
-
-// Single dispatch for both API modes; reused by generate, the batch-reduce step, and the character chat.
-async function callForMode(messages, temperature, signal) {
-    const mode = getOpt('apiMode');
-    if (mode === 'custom') return await callCustomAPI(messages, temperature, signal);
-    return await callSillyTavernAPI(messages, temperature, signal);
-}
-
-async function generate(userPrompt, chars, opts, signal, onProgress) {
-    const charList = await buildCharacterListAsync(chars, opts, signal, onProgress);
-    // Yield once so the final progress tick paints before the surrogate scan and the fetch fire off.
-    await yieldToBrowser();
-    const userMessage = stripOrphanSurrogates(
-        `CHARACTER LIBRARY (${chars.length} characters):\n${charList}\n\nUSER REQUEST: ${userPrompt}\n\nRecommend up to ${opts.maxResults} characters. Respond with a JSON array only.`
-    );
-    const messages = [
-        { role: 'system', content: SYSTEM_PROMPT },
-        { role: 'user', content: userMessage },
+// Both passes use the same projected metadata lines. Model-generated reasons stay in the UI.
+function buildMessages(prompt, entries, maxResults, reduce = false) {
+    const list = entries.map(({ line }, i) => `#${i + 1} ${line}`).join('\n');
+    const heading = reduce ? 'FINALISTS' : 'CHARACTER LIBRARY';
+    return [
+        { role: 'system', content: reduce ? REDUCE_SYSTEM_PROMPT : SYSTEM_PROMPT },
+        { role: 'user', content: stripOrphanSurrogates(
+            `${heading} (${entries.length} characters):\n${list}\n\nUSER REQUEST: ${prompt}\n\nRecommend up to ${maxResults} characters. Respond with a JSON array only.`
+        ) },
     ];
-
-    const mode = getOpt('apiMode');
-    const profile = getSelectedProfile();
-
-    CoreAPI.debugLog('[Recommender] Generate:', {
-        mode, chars: chars.length, sampleSize: opts.sampleSize,
-        temperature: opts.temperature, maxResults: opts.maxResults,
-        fields: { tags: opts.includeTags, creator: opts.includeCreator, creatorNotes: opts.includeCreatorNotes, tagline: opts.includeTagline, description: opts.includeDescription, source: opts.includeSource },
-        systemPromptLength: SYSTEM_PROMPT.length, userMsgLength: messages[1].content.length,
-    });
-    CoreAPI.debugLog('[Recommender] User message:', messages[1].content);
-    lastDebugContext = {
-        timestamp: new Date().toISOString(),
-        apiMode: mode,
-        source: mode === 'custom' ? 'custom' : (profile?.api || activeSource || '(none)'),
-        model: mode === 'custom' ? (getOpt('customModel') || '(none)') : (profile?.model || activeModel || '(none)'),
-        profileName: profile?.name || null,
-        sampleSize: opts.sampleSize,
-        sampledCount: chars.length,
-        poolSize: opts.poolSize ?? chars.length,
-        totalChars: CoreAPI.getAllCharacters().length,
-        temperature: opts.temperature,
-        maxResults: opts.maxResults,
-        contextFields: { tags: opts.includeTags, creator: opts.includeCreator, creatorNotes: opts.includeCreatorNotes, tagline: opts.includeTagline, description: opts.includeDescription, source: opts.includeSource },
-        filters: { hasChats: getOpt('filterHasChats'), favorite: getOpt('filterFavorite'), dateEnabled: getOpt('filterDateEnabled'), dateFrom: getOpt('filterDateFrom'), dateTo: getOpt('filterDateTo'), tagsInclude: getOpt('filterTagsInclude'), tagsExclude: getOpt('filterTagsExclude') },
-        userPrompt,
-        messages,
-        rawResponse: null,
-        error: null,
-    };
-
-    try {
-        const rawContent = await callForMode(messages, opts.temperature, signal);
-        lastDebugContext.rawResponse = rawContent;
-        CoreAPI.debugLog('[Recommender] Raw response:', rawContent);
-        if (!rawContent?.trim()) {
-            throw new Error('Model returned empty response — it may be overloaded or the request too large. Try again.');
-        }
-        return rawContent;
-    } catch (err) {
-        if (_lastRawApiResponse && !lastDebugContext.rawResponse) {
-            lastDebugContext.rawResponse = _lastRawApiResponse;
-        }
-        lastDebugContext.error = err.message;
-        CoreAPI.debugLog('[Recommender] Generation error:', err.message);
-        throw err;
-    }
 }
 
-
-// ========================================
-// BATCH MODE (MAP-REDUCE)
-// ========================================
-
-async function generateReduce(userPrompt, finalists, opts, signal) {
-    const entries = finalists.map((f, i) => {
-        const c = f.char;
-        const parts = [`#${i + 1} "${CoreAPI.getCharacterName(c) || 'Unknown'}"`];
-        const tags = CoreAPI.getCharacterTags(c);
-        if (tags.length) parts.push(`[tags: ${tags.slice(0, 8).join(', ')}]`);
-        if (c.data?.creator) parts.push(`[creator: ${c.data.creator}]`);
-        if (f.reason) parts.push(`[initial pick reason: ${f.reason}]`);
-        return parts.join(' ');
-    });
-
-    const messages = [
-        { role: 'system', content: REDUCE_SYSTEM_PROMPT },
-        {
-            role: 'user',
-            content: `CANDIDATE CHARACTERS (${finalists.length} pre-selected from ${getOpt('batchCount')} evaluation batches):\n${entries.join('\n')}\n\nUSER REQUEST: ${userPrompt}\n\nPick the best ${opts.maxResults} matches. Respond with a JSON array only.`
-        },
-    ];
-
-    return await callForMode(messages, opts.temperature, signal);
-}
 
 // ========================================
 // CHARACTER CHAT ("ask about this character")
@@ -1384,29 +1305,29 @@ function charChatModalHtml() {
     <div class="cl-modal recommender-chat-modal" id="recommenderCharChatModal">
         <div class="cl-modal-content">
             <div class="cl-modal-header">
-                <h3><i class="fa-solid fa-comment-dots"></i> <span id="recommenderChatTitle">Ask about character</span></h3>
+                <h3><i class="fa-solid fa-comment-dots"></i> <span data-cl-i18n-text="ui.ask-about-character" id="recommenderChatTitle">Ask about character</span></h3>
                 <div class="recommender-chat-header-actions">
-                    <button class="recommender-chat-gear" id="recommenderChatSettingsToggle" title="Chat settings"><i class="fa-solid fa-sliders"></i></button>
-                    <button class="cl-modal-close" id="recommenderChatCloseBtn" title="Close"><i class="fa-solid fa-xmark"></i></button>
+                    <button data-cl-i18n-title="ui.chat-settings" class="recommender-chat-gear" id="recommenderChatSettingsToggle" title="Chat settings"><i class="fa-solid fa-sliders"></i></button>
+                    <button data-cl-i18n-title="ui.close" class="cl-modal-close" id="recommenderChatCloseBtn" title="Close"><i class="fa-solid fa-xmark"></i></button>
                 </div>
             </div>
             <div class="recommender-chat-settings hidden" id="recommenderChatSettings">
                 <div class="recommender-chat-settings-section">
                     <div class="recommender-chat-settings-head">
-                        <label class="recommender-chat-settings-label">System prompt</label>
+                        <label data-cl-i18n-text="ui.system-prompt-2" class="recommender-chat-settings-label">System prompt</label>
                         <div class="recommender-chat-preset-row">
                             <select id="recommenderChatPresetSelect" class="cl-select-fluid"></select>
-                            <button class="recommender-chat-icon-btn" id="recommenderChatPresetSave" title="Save current as a preset"><i class="fa-solid fa-floppy-disk"></i></button>
-                            <button class="recommender-chat-icon-btn" id="recommenderChatPresetDelete" title="Delete the selected preset"><i class="fa-solid fa-trash-can"></i></button>
-                            <button class="recommender-chat-icon-btn" id="recommenderChatPresetReset" title="Reset to the default prompt"><i class="fa-solid fa-rotate-left"></i></button>
+                            <button data-cl-i18n-title="ui.save-current-as-a-preset" class="recommender-chat-icon-btn" id="recommenderChatPresetSave" title="Save current as a preset"><i class="fa-solid fa-floppy-disk"></i></button>
+                            <button data-cl-i18n-title="ui.delete-the-selected-preset" class="recommender-chat-icon-btn" id="recommenderChatPresetDelete" title="Delete the selected preset"><i class="fa-solid fa-trash-can"></i></button>
+                            <button data-cl-i18n-title="ui.reset-to-the-default-prompt" class="recommender-chat-icon-btn" id="recommenderChatPresetReset" title="Reset to the default prompt"><i class="fa-solid fa-rotate-left"></i></button>
                         </div>
                     </div>
-                    <textarea id="recommenderChatSystemPrompt" class="glass-input recommender-chat-prompt-editor" rows="6" placeholder="System prompt the assistant follows. The card data is added automatically."></textarea>
+                    <textarea data-cl-i18n-placeholder="ui.system-prompt-the-assistant-follows-the-card" id="recommenderChatSystemPrompt" class="glass-input recommender-chat-prompt-editor" rows="6" placeholder="System prompt the assistant follows. The card data is added automatically."></textarea>
                 </div>
                 <div class="recommender-chat-settings-section recommender-chat-lorebook-section hidden" id="recommenderChatLorebookSection">
                     <label class="recommender-toggle-chip">
                         <input type="checkbox" id="recommenderChatIncludeLorebook">
-                        <span><i class="fa-solid fa-book"></i> Include lorebook</span>
+                        <span data-cl-i18n-text="ui.include-lorebook"><i class="fa-solid fa-book"></i> Include lorebook</span>
                     </label>
                     <span class="recommender-chat-lorebook-size" id="recommenderChatLorebookSize"></span>
                 </div>
@@ -1415,7 +1336,7 @@ function charChatModalHtml() {
                 <div class="recommender-chat-messages" id="recommenderChatMessages"></div>
                 <div class="recommender-chat-empty" id="recommenderChatEmpty">
                     <i class="fa-solid fa-comments"></i>
-                    <p id="recommenderChatEmptyTitle">Ask anything about this character</p>
+                    <p data-cl-i18n-text="ui.ask-anything-about-this-character" id="recommenderChatEmptyTitle">Ask anything about this character</p>
                     <ul>
                         <li>What themes and tone does this card explore?</li>
                         <li>Would they work for a slow-burn romance?</li>
@@ -1424,10 +1345,10 @@ function charChatModalHtml() {
                 </div>
             </div>
             <div class="cl-modal-footer recommender-chat-footer">
-                <textarea id="recommenderChatInput" class="glass-input recommender-chat-input" placeholder="Ask about this character (Enter to send, Shift+Enter for newline)" rows="1"></textarea>
+                <textarea data-cl-i18n-placeholder="ui.ask-about-this-character-enter-to-send" id="recommenderChatInput" class="glass-input recommender-chat-input" placeholder="Ask about this character (Enter to send, Shift+Enter for newline)" rows="1"></textarea>
                 <div class="recommender-chat-footer-actions">
-                    <button class="cl-btn cl-btn-danger cl-hidden" id="recommenderChatCancelBtn"><i class="fa-solid fa-stop"></i> Stop</button>
-                    <button class="cl-btn cl-btn-primary" id="recommenderChatSendBtn"><i class="fa-solid fa-paper-plane"></i> Send</button>
+                    <button data-cl-i18n-text="ui.stop" class="cl-btn cl-btn-danger cl-hidden" id="recommenderChatCancelBtn"><i class="fa-solid fa-stop"></i> Stop</button>
+                    <button data-cl-i18n-text="ui.send" class="cl-btn cl-btn-primary" id="recommenderChatSendBtn"><i class="fa-solid fa-paper-plane"></i> Send</button>
                 </div>
             </div>
         </div>
@@ -1487,7 +1408,7 @@ async function saveChatPrompts() {
         ok = true;
     } catch (e) {
         console.error('[Recommender] Failed to save chat prompts:', e.message);
-        CoreAPI.showToast('Failed to save chat prompt', 'error');
+        CoreAPI.showToast(clLocaleText("ui.failed-to-save-chat-prompt-c892182e"), 'error');
     } finally {
         _chatPromptsSaving = false;
         if (_chatPromptsSaveQueued) { _chatPromptsSaveQueued = false; saveChatPrompts(); }
@@ -1514,9 +1435,9 @@ function buildChatPresetSelect() {
     const select = document.getElementById('recommenderChatPresetSelect');
     if (!select) return;
     const presets = _chatPrompts?.presets || [];
-    let html = `<option value="" disabled selected>Load a prompt...</option>`
-        + `<option value="default:rich">Default (Rich styling)</option>`
-        + `<option value="default:plain">Default (Plain markdown)</option>`;
+    let html = `<option data-cl-i18n-text="ui.load-a-prompt" value="" disabled selected>Load a prompt...</option>`
+        + `<option data-cl-i18n-text="ui.default-rich-styling" value="default:rich">Default (Rich styling)</option>`
+        + `<option data-cl-i18n-text="ui.default-plain-markdown" value="default:plain">Default (Plain markdown)</option>`;
     presets.forEach((p, i) => { html += `<option value="saved:${i}">${CoreAPI.escapeHtml(p.name)}</option>`; });
     select.innerHTML = html;
     select._customSelect?.refresh();
@@ -1540,12 +1461,12 @@ function resetChatPrompt() {
     if (!editor) return;
     editor.value = CHAR_CHAT_DEFAULT_RICH;
     persistChatActive(CHAR_CHAT_DEFAULT_RICH);
-    CoreAPI.showToast('Reset to the default prompt', 'info', 1500);
+    CoreAPI.showToast(clLocaleText("ui.reset-to-the-default-prompt"), 'info', 1500);
 }
 
 async function saveChatPreset() {
     const prompt = (document.getElementById('recommenderChatSystemPrompt')?.value || '').trim();
-    if (!prompt) { CoreAPI.showToast('Write a prompt first', 'warning', 2000); return; }
+    if (!prompt) { CoreAPI.showToast(clLocaleText("ui.write-a-prompt-first-ba75fd92"), 'warning', 2000); return; }
     await loadChatPrompts();
     const result = await CoreAPI.savePresetPicker('Save prompt preset', _chatPrompts.presets);
     if (!result) return;
@@ -1553,19 +1474,19 @@ async function saveChatPreset() {
     else _chatPrompts.presets.push({ name: result.name, prompt });
     await saveChatPrompts();
     buildChatPresetSelect();
-    CoreAPI.showToast('Prompt saved', 'success', 1500);
+    CoreAPI.showToast(clLocaleText("ui.prompt-saved-ba908c30"), 'success', 1500);
 }
 
 async function deleteChatPreset() {
     const value = document.getElementById('recommenderChatPresetSelect')?.value || '';
-    if (!value.startsWith('saved:')) { CoreAPI.showToast('Pick a saved preset to delete (defaults cannot be removed)', 'warning', 2500); return; }
+    if (!value.startsWith('saved:')) { CoreAPI.showToast(clLocaleText("ui.pick-a-saved-preset-to-delete-12df2fdb"), 'warning', 2500); return; }
     const idx = parseInt(value.slice(6), 10);
     await loadChatPrompts();
     if (idx < 0 || idx >= _chatPrompts.presets.length) return;
     _chatPrompts.presets.splice(idx, 1);
     await saveChatPrompts();
     buildChatPresetSelect();
-    CoreAPI.showToast('Preset deleted', 'info', 1500);
+    CoreAPI.showToast(clLocaleText("ui.preset-deleted-1a34a3d1"), 'info', 1500);
 }
 
 function computeLorebookInfo(char) {
@@ -1712,7 +1633,7 @@ function renderChatMessages() {
     let html = chatConversation.map(m => {
         if (m.role === 'user') {
             return `<div class="recommender-chat-msg user">
-                <div class="recommender-chat-msg-role"><i class="fa-solid fa-user"></i> You</div>
+                <div data-cl-i18n-text="ui.you" class="recommender-chat-msg-role"><i class="fa-solid fa-user"></i> You</div>
                 <div class="recommender-chat-msg-text">${CoreAPI.escapeHtml(m.content).replace(/\n/g, '<br>')}</div>
             </div>`;
         }
@@ -1721,13 +1642,13 @@ function renderChatMessages() {
             ? CoreAPI.escapeHtml(m.content)
             : fixChatContrast(CoreAPI.safePurify(CoreAPI.formatRichText(mdBlocksToHtml(m.content), '', true), BROWSE_PURIFY_CONFIG));
         return `<div class="recommender-chat-msg assistant${m._error ? ' error' : ''}">
-            <div class="recommender-chat-msg-role"><i class="fa-solid fa-comment-dots"></i> Assistant</div>
+            <div data-cl-i18n-text="ui.assistant" class="recommender-chat-msg-role"><i class="fa-solid fa-comment-dots"></i> Assistant</div>
             <div class="recommender-chat-msg-text">${body}</div>
         </div>`;
     }).join('');
     if (chatBusy) {
         html += `<div class="recommender-chat-msg assistant thinking">
-            <div class="recommender-chat-msg-role"><i class="fa-solid fa-comment-dots"></i> Assistant</div>
+            <div data-cl-i18n-text="ui.assistant" class="recommender-chat-msg-role"><i class="fa-solid fa-comment-dots"></i> Assistant</div>
             <div class="recommender-chat-thinking-dots"><span></span><span></span><span></span></div>
         </div>`;
     }
@@ -1746,7 +1667,7 @@ async function openCharChat(avatar) {
     setChatBusy(false);
     const name = CoreAPI.getCharacterName(char) || 'this character';
     const titleEl = document.getElementById('recommenderChatTitle');
-    if (titleEl) titleEl.textContent = `Ask about ${name}`;
+    if (titleEl) titleEl.textContent = clLocaleText("ui.ask-about-cb506800", { p0: (name) });
     const emptyTitle = document.getElementById('recommenderChatEmptyTitle');
     if (emptyTitle) emptyTitle.innerHTML = `Ask anything about <strong>${CoreAPI.escapeHtml(name)}</strong>`;
     await loadChatPrompts();
@@ -1763,15 +1684,15 @@ async function openCharChat(avatar) {
     // Mobile: drop the keyboard-only Enter/Shift+Enter hint; desktop keeps the full template placeholder.
     if (CoreAPI.isMobileMode()) {
         const ci = document.getElementById('recommenderChatInput');
-        if (ci) ci.placeholder = 'Ask about this character';
+        if (ci) ci.placeholder = clLocaleText("ui.ask-about-this-character");
     }
     await CoreAPI.hydrateCharacter(char);
     if (chatChar !== char) return; // closed or reopened on a different char during hydrate
     chatLorebookInfo = computeLorebookInfo(char);
     if (chatLorebookInfo) {
         const lbToggle = document.getElementById('recommenderChatIncludeLorebook');
-        if (lbToggle) lbToggle.checked = true;
-        if (lbSize) lbSize.innerHTML = `<i class="fa-solid fa-weight-hanging"></i> ${chatLorebookInfo.entries} ${chatLorebookInfo.entries === 1 ? 'entry' : 'entries'} · ~${(chatLorebookInfo.chars / 1024).toFixed(1)} KB · ~${Math.round(chatLorebookInfo.chars / 4).toLocaleString()} tokens`;
+        if (lbToggle) lbToggle.checked = false;
+        if (lbSize) lbSize.innerHTML = `<i class="fa-solid fa-weight-hanging"></i> ${clLocaleMarkup("ui.kb-tokens-a1263ea9", [(chatLorebookInfo.entries), (chatLorebookInfo.entries === 1 ? 'entry' : 'entries'), ((chatLorebookInfo.chars / 1024).toFixed(1)), (Math.round(chatLorebookInfo.chars / 4).toLocaleString())])}`;
         if (lbSection) lbSection.classList.remove('hidden');
     }
     if (!matchMedia('(pointer: coarse)').matches) document.getElementById('recommenderChatInput')?.focus();
@@ -1782,27 +1703,45 @@ async function sendChatMessage() {
     const input = document.getElementById('recommenderChatInput');
     const text = input?.value?.trim();
     if (!text) return;
-    chatConversation.push({ role: 'user', content: stripOrphanSurrogates(text) });
-    if (input) input.value = '';
-    setChatBusy(true);
-    renderChatMessages();
+    const userMessage = { role: 'user', content: stripOrphanSurrogates(text) };
     const includeLorebook = !!chatLorebookInfo && !!document.getElementById('recommenderChatIncludeLorebook')?.checked;
     const instructions = (document.getElementById('recommenderChatSystemPrompt')?.value || '').trim() || CHAR_CHAT_DEFAULT_RICH;
-    const system = stripOrphanSurrogates(instructions + '\n\nCHARACTER CARD:\n' + buildChatCardContext(chatChar, includeLorebook));
-    const messages = [{ role: 'system', content: system }, ...chatConversation.map(m => ({ role: m.role, content: m.content }))];
-    chatAbortController = new AbortController();
+    const context = buildChatCardContext(chatChar, includeLorebook);
+    const system = stripOrphanSurrogates(instructions + '\n\nCHARACTER CARD:\n' + context);
+    const messages = [{ role: 'system', content: system },
+        ...chatConversation.filter(message => !message._error).map(({ role, content }) => ({ role, content })), userMessage];
+    setChatBusy(true);
+    const controller = new AbortController();
+    chatAbortController = controller;
+    let timeout;
     try {
-        const reply = await callForMode(messages, 0.7, chatAbortController.signal);
+        const connection = await getReviewedConnection(0.7);
+        const confirmed = await reviewRequest({
+            connection, batches: [messages], count: 1,
+            fields: ['Prompt', 'Messages from this window', ...Object.keys(JSON.parse(context))],
+            note: 'This request includes the dialogue you started in this window and the listed card fields.',
+        }, controller.signal);
+        if (!confirmed) return;
+        controller.signal.throwIfAborted();
+        timeout = setTimeout(() => controller.abort(), GENERATE_TIMEOUT_MS);
+        chatConversation.push(userMessage);
+        input.value = '';
+        renderChatMessages();
+        const reply = await connection.send(messages, controller.signal);
+        controller.signal.throwIfAborted();
         chatConversation.push({ role: 'assistant', content: reply?.trim() || '(The model returned an empty response.)' });
-    } catch (err) {
-        if (err?.name !== 'AbortError' && !err?.isCancelled) {
-            chatConversation.push({ role: 'assistant', content: `Error: ${err?.message || 'request failed'}`, _error: true });
+    } catch {
+        if (!controller.signal.aborted) {
+            chatConversation.push({ role: 'assistant', content: clLocaleText("ui.the-ai-request-failed-check-the-8aed972d"), _error: true });
         }
     } finally {
-        chatAbortController = null;
-        setChatBusy(false);
-        renderChatMessages();
-        if (!matchMedia('(pointer: coarse)').matches) document.getElementById('recommenderChatInput')?.focus();
+        clearTimeout(timeout);
+        if (chatAbortController === controller) {
+            chatAbortController = null;
+            setChatBusy(false);
+            renderChatMessages();
+            if (!matchMedia('(pointer: coarse)').matches) input?.focus();
+        }
     }
 }
 
@@ -1811,10 +1750,10 @@ function closeCharChat() {
     const hasDraft = !!(input?.value || '').trim();
     if (hasDraft || chatConversation.length) {
         CoreAPI.showConfirm({
-            title: 'Close the chat?',
-            message: 'Your conversation about this character will be discarded.',
-            confirmLabel: 'Close',
-            cancelLabel: 'Keep Open',
+            title: clLocaleText("ui.close-the-chat-c13c2009"),
+            message: clLocaleText("ui.your-conversation-about-this-character-will-179d3808"),
+            confirmLabel: clLocaleText("ui.close"),
+            cancelLabel: clLocaleText("ui.keep-open-68d74aba"),
             danger: true,
         }).then(confirmed => { if (confirmed) forceCloseCharChat(); });
         return;
@@ -1843,41 +1782,17 @@ function collapseSettingsOnMobile() {
     }
 }
 
-async function runBatchMode(prompt, pool, opts, signal) {
-    const batchCount = getOpt('batchCount');
-    const totalSample = Math.min(opts.sampleSize * batchCount, pool.length);
-    const allSampled = sampleCharacters(pool, totalSample);
-    _lastEvaluatedCount = allSampled.length;
-    if (opts.includeDescription) await hydrateForDescriptions(allSampled, signal);
-
-    const batches = [];
-    const batchSize = Math.ceil(allSampled.length / batchCount);
-    for (let i = 0; i < batchCount; i++) {
-        const batch = allSampled.slice(i * batchSize, (i + 1) * batchSize);
-        if (batch.length) batches.push(batch);
-    }
-
-    showStatus(
-        `<i class="fa-solid fa-spinner fa-spin"></i> Evaluating ${allSampled.length} characters across ${batches.length} batches...`,
-        'info'
-    );
-
-    // Map phase — parallel
+async function runBatchMode(prompt, batches, opts, connection, signal) {
+    const total = batches.reduce((sum, batch) => sum + batch.entries.length, 0);
+    showStatus(`Evaluating ${total} characters across ${batches.length} batches…`, 'info');
     let completedBatches = 0;
-    const mapPromises = batches.map(batch =>
-        generate(prompt, batch, opts, signal).then(result => {
+    const mapResults = await Promise.allSettled(batches.map(batch =>
+        connection.send(batch.messages, signal).finally(() => {
             completedBatches++;
-            if (completedBatches < batches.length) {
-                showStatus(
-                    `<i class="fa-solid fa-spinner fa-spin"></i> Evaluated ${completedBatches}/${batches.length} batches...`,
-                    'info'
-                );
-            }
-            return result;
+            if (!signal.aborted) showStatus(`Evaluated ${completedBatches}/${batches.length} batches…`, 'info');
         })
-    );
-
-    const mapResults = await Promise.allSettled(mapPromises);
+    ));
+    signal.throwIfAborted();
 
     // Collect finalists from successful batches
     const finalists = [];
@@ -1888,8 +1803,8 @@ async function runBatchMode(prompt, pool, opts, signal) {
         if (!parsed) { failedBatches++; continue; }
         for (const rec of parsed) {
             const idx = rec.index - 1;
-            if (idx >= 0 && idx < batches[i].length) {
-                finalists.push({ char: batches[i][idx], reason: rec.reason || '' });
+            if (idx >= 0 && idx < batches[i].entries.length && Number.isInteger(idx)) {
+                finalists.push({ ...batches[i].entries[idx], reason: rec.reason || '' });
             }
         }
     }
@@ -1917,38 +1832,40 @@ async function runBatchMode(prompt, pool, opts, signal) {
         hideStatus();
         collapseSettingsOnMobile();
         renderResults(directRecs);
-        if (failedBatches > 0) CoreAPI.showToast(`${failedBatches} of ${batches.length} batches failed`, 'warning', 3000);
+        if (failedBatches > 0) CoreAPI.showToast(clLocaleText("ui.of-batches-failed-27dc58c1", { p0: (failedBatches), p1: (batches.length) }), 'warning', 3000);
         return;
     }
 
     // Reduce phase
     showStatus(
-        `<i class="fa-solid fa-spinner fa-spin"></i> Assimilating ${uniqueFinalists.length} candidates...`,
+        `<i class="fa-solid fa-spinner fa-spin"></i> ${clLocaleMarkup("ui.assimilating-candidates-395103da", [(uniqueFinalists.length)])}`,
         'info'
     );
 
     sampledCharacters = uniqueFinalists.map(f => f.char);
 
     try {
-        const reduceContent = await generateReduce(prompt, uniqueFinalists, opts, signal);
+        const reduceContent = await connection.send(buildMessages(prompt, uniqueFinalists, opts.maxResults, true), signal);
+        signal.throwIfAborted();
         hideStatus();
         collapseSettingsOnMobile();
         const reduceRecs = parseRecommendations(reduceContent);
         if (reduceRecs) {
-            renderResults(reduceRecs);
+            renderResults(reduceRecs.slice(0, opts.maxResults));
         } else {
             showStatus('Could not parse assimilation results. Showing first-pass picks:', 'warning');
             const fallbackRecs = uniqueFinalists.slice(0, opts.maxResults).map((f, i) => ({ index: i + 1, reason: f.reason }));
             renderResults(fallbackRecs);
         }
     } catch {
+        signal.throwIfAborted();
         hideStatus();
         collapseSettingsOnMobile();
         showStatus(`Assimilation step failed. Showing first-pass picks from ${batches.length - failedBatches} batches:`, 'warning');
         const fallbackRecs = uniqueFinalists.slice(0, opts.maxResults).map((f, i) => ({ index: i + 1, reason: f.reason }));
         renderResults(fallbackRecs);
     }
-    if (failedBatches > 0) CoreAPI.showToast(`${failedBatches} of ${batches.length} batches failed`, 'warning', 3000);
+    if (failedBatches > 0) CoreAPI.showToast(clLocaleText("ui.of-batches-failed-27dc58c1", { p0: (failedBatches), p1: (batches.length) }), 'warning', 3000);
 }
 
 
@@ -2035,7 +1952,8 @@ function categorizeLLMError(msg) {
     if (/non-JSON/i.test(msg)) return { summary: 'The API returned an invalid response.', detail: msg };
     if (/could not reach/i.test(msg)) return { summary: 'Could not reach the API.', detail: 'Make sure SillyTavern has a Chat Completion API configured and connected, or switch to Custom API mode.' };
     if (/No Chat Completion source/i.test(msg)) return { summary: 'No API source detected.', detail: 'Select a Chat Completion API in SillyTavern and reopen this modal.' };
-    return { summary: CoreAPI.escapeHtml(msg) };
+    if (/Select a Chat Completion connection|HTTP\(S\) endpoint|No characters match/.test(msg)) return { summary: msg };
+    return { summary: clLocaleText("ui.the-ai-request-failed-check-the-8aed972d") };
 }
 
 function showStatus(message, type = 'info') {
@@ -2043,7 +1961,7 @@ function showStatus(message, type = 'info') {
     if (!el) return;
     el.className = `recommender-status recommender-status-${type}`;
     if (type === 'error' && lastDebugContext) {
-        el.innerHTML = `<div class="recommender-status-row"><div class="recommender-status-message">${message}</div><button class="recommender-copy-debug" title="Copy debug info to clipboard"><i class="fa-regular fa-clipboard"></i></button></div>`;
+        el.innerHTML = `<div class="recommender-status-row"><div class="recommender-status-message">${message}</div><button data-cl-i18n-title="ui.copy-debug-info-to-clipboard" data-cl-i18n-aria-label="ui.copy-debug-info-to-clipboard" class="recommender-copy-debug" title="Copy debug info to clipboard" aria-label="Copy debug info to clipboard"><i class="fa-regular fa-clipboard"></i></button></div>`;
         el.querySelector('.recommender-copy-debug')?.addEventListener('click', copyDebugToClipboard);
     } else {
         el.innerHTML = message;
@@ -2055,50 +1973,15 @@ function copyDebugToClipboard() {
     if (!lastDebugContext) return;
     const d = lastDebugContext;
     const lines = [
-        `=== AI Recommender Debug ===`,
-        `Time: ${d.timestamp}`,
-        `API Mode: ${d.apiMode}`,
-        `Source: ${d.source}`,
-        `Model: ${d.model}`,
-        d.profileName ? `Profile: ${d.profileName}` : null,
-        ``,
-        `--- Pool ---`,
-        `Total characters: ${d.totalChars}`,
-        `Pool after filters: ${d.poolSize}`,
-        `Sampled: ${d.sampledCount} (requested ${d.sampleSize})`,
-        ``,
-        `--- Filters ---`,
-        `Has Chats: ${d.filters.hasChats}`,
-        `Favorite: ${d.filters.favorite}`,
-        d.filters.dateEnabled ? `Date range: ${d.filters.dateFrom || '(any)'} — ${d.filters.dateTo || '(any)'}` : `Date range: off`,
-        d.filters.tagsInclude?.length ? `Tags include: ${d.filters.tagsInclude.join(', ')}` : null,
-        d.filters.tagsExclude?.length ? `Tags exclude: ${d.filters.tagsExclude.join(', ')}` : null,
-        ``,
-        `--- Generation ---`,
-        `Temperature: ${d.temperature}`,
-        `Max results: ${d.maxResults}`,
-        `Context fields: ${Object.entries(d.contextFields).filter(([,v]) => v).map(([k]) => k).join(', ') || 'none'}`,
-        ``,
-        `--- User Prompt ---`,
-        d.userPrompt,
-        ``,
-        `--- System Prompt ---`,
-        d.messages?.[0]?.content || '(none)',
-        ``,
-        `--- User Message Sent ---`,
-        d.messages?.[1]?.content || '(none)',
-        ``,
-        `--- Raw Response ---`,
-        d.rawResponse || '(no response received)',
-        ``,
-        `--- Error ---`,
-        d.error || '(none)',
-    ].filter(l => l !== null).join('\n');
+        'AI Recommender diagnostics', d.label, d.model || 'Provider default',
+        `Sampling: ${d.sampling}`, `Cards: ${d.count}`, `Batches: ${d.batches}`,
+        `Categories: ${d.fields.join(', ')}`,
+    ].join('\n');
 
     if (navigator.clipboard?.writeText) {
         navigator.clipboard.writeText(lines).then(
-            () => CoreAPI.showToast('Debug info copied to clipboard', 'success', 2000),
-            () => CoreAPI.showToast('Failed to copy to clipboard', 'error'),
+            () => CoreAPI.showToast(clLocaleText("ui.debug-info-copied-to-clipboard-bdc7abe7"), 'success', 2000),
+            () => CoreAPI.showToast(clLocaleText("ui.failed-to-copy-to-clipboard"), 'error'),
         );
     } else {
         const ta = document.createElement('textarea');
@@ -2108,9 +1991,9 @@ function copyDebugToClipboard() {
         ta.select();
         try {
             document.execCommand('copy');
-            CoreAPI.showToast('Debug info copied to clipboard', 'success', 2000);
+            CoreAPI.showToast(clLocaleText("ui.debug-info-copied-to-clipboard-bdc7abe7"), 'success', 2000);
         } catch {
-            CoreAPI.showToast('Failed to copy to clipboard', 'error');
+            CoreAPI.showToast(clLocaleText("ui.failed-to-copy-to-clipboard"), 'error');
         }
         ta.remove();
     }
@@ -2164,15 +2047,15 @@ function renderResults(recommendations) {
                 </div>
                 <div class="recommender-result-info">
                     <div class="recommender-result-header">
-                        <a class="recommender-result-name-link" href="#" title="Open character details">${CoreAPI.escapeHtml(CoreAPI.getCharacterName(char) || 'Unknown')}</a>
-                        ${creator ? `<span class="recommender-result-creator">by ${CoreAPI.escapeHtml(creator)}</span>` : ''}
+                        <a data-cl-i18n-title="ui.open-character-details" class="recommender-result-name-link" href="#" title="Open character details">${CoreAPI.escapeHtml(CoreAPI.getCharacterName(char) || clLocaleText("ui.unknown"))}</a>
+                        ${creator ? `<span class="recommender-result-creator">${clLocaleMarkup("ui.by-ca9d85e5", [(CoreAPI.escapeHtml(creator))])}</span>` : ''}
                     </div>
                     ${rec.reason ? `<div class="recommender-result-reason">${CoreAPI.escapeHtml(rec.reason)}</div>` : ''}
                     ${tagsHtml ? `<div class="recommender-result-tags">${tagsHtml}</div>` : ''}
                 </div>
                 <div class="recommender-result-actions">
-                    <button class="recommender-playlist-btn" title="Add to playlist"><i class="fa-solid fa-list-ul"></i></button>
-                    <button class="recommender-chat-btn" title="Ask about this character"><i class="fa-solid fa-comment-dots"></i></button>
+                    <button data-cl-i18n-title="ui.add-to-playlist" class="recommender-playlist-btn" title="Add to playlist"><i class="fa-solid fa-list-ul"></i></button>
+                    <button data-cl-i18n-title="ui.ask-about-this-character" class="recommender-chat-btn" title="Ask about this character"><i class="fa-solid fa-comment-dots"></i></button>
                 </div>
             </div>
         `);
@@ -2186,10 +2069,10 @@ function renderResults(recommendations) {
     resultsEl.innerHTML = `
         <div class="recommender-results-header">
             <i class="fa-solid fa-wand-magic-sparkles"></i>
-            <span>${cards.length} Recommendation${cards.length !== 1 ? 's' : ''}</span>
-            <button class="recommender-playlist-all-btn" title="Add all to playlist"><i class="fa-solid fa-list-ul"></i></button>
-            <button id="recommenderRerollBtn" class="recommender-reroll-btn" title="Reroll: same prompt, exclude these picks"><i class="fa-solid fa-dice"></i><span class="recommender-reroll-label">Reroll</span></button>
-            <span class="recommender-results-badge">${_lastEvaluatedCount} evaluated</span>
+            <span>${clLocaleMarkup("ui.recommendations-cec0f43f", [(cards.length)])}</span>
+            <button data-cl-i18n-title="ui.add-all-to-playlist" class="recommender-playlist-all-btn" title="Add all to playlist"><i class="fa-solid fa-list-ul"></i></button>
+            <button data-cl-i18n-title="ui.reroll-same-prompt-exclude-these-picks" id="recommenderRerollBtn" class="recommender-reroll-btn" title="Reroll: same prompt, exclude these picks"><i class="fa-solid fa-dice"></i><span data-cl-i18n-text="ui.reroll" class="recommender-reroll-label">Reroll</span></button>
+            <span class="recommender-results-badge">${clLocaleMarkup("ui.evaluated-a074bf05", [(_lastEvaluatedCount)])}</span>
         </div>
         <div class="recommender-results-grid">${cards.join('')}</div>
     `;
@@ -2203,7 +2086,7 @@ function renderRawFallback(rawContent) {
     const resultsEl = document.getElementById('recommenderResults');
     if (!resultsEl) return;
     resultsEl.innerHTML = `
-        <div class="recommender-results-header">
+        <div data-cl-i18n-text="ui.raw-model-response" class="recommender-results-header">
             <i class="fa-solid fa-robot"></i> Raw Model Response
         </div>
         <div class="recommender-raw-response">${CoreAPI.escapeHtml(rawContent)}</div>
@@ -2216,165 +2099,123 @@ function renderRawFallback(rawContent) {
 // SUBMIT HANDLER
 // ========================================
 
-async function executeRecommendation(prompt, pool) {
+const FIELD_LABELS = {
+    includeTags: 'Tags', includeCreator: 'Author', includeCreatorNotes: 'Creator notes',
+    includeTagline: 'Tagline', includeDescription: 'Description excerpt', includeSource: 'Provider name',
+};
+
+async function prepareRecommendation(prompt, pool, opts, signal) {
+    const size = Math.min(opts.sampleSize * opts.batchCount, pool.length);
+    let chars;
+    if (opts.sampling === 'random') {
+        chars = randomSample(pool, size);
+    } else {
+        const index = await indexLibraryForRecommendations(pool, signal);
+        const ranked = await sampleForQuery(index, prompt, size, opts.sampling, { exploration: opts.exploration, signal });
+        const byId = new Map(pool.map(char => [char.avatar, char]));
+        chars = ranked.map(card => byId.get(card.id));
+    }
+    if (opts.includeDescription) await hydrateForDescriptions(chars, signal);
+    const lines = await buildCharacterListAsync(chars, opts, signal);
+    const count = Math.min(chars.length, opts.batchCount);
+    const groups = Array.from({ length: count }, () => []);
+    for (const [index, char] of chars.entries()) groups[index % count].push({ char, line: lines[index] });
+    return groups.map(entries => ({ entries, messages: buildMessages(prompt, entries, opts.maxResults) }));
+}
+
+async function executeRecommendation(prompt, pool, reroll) {
     const opts = {
         sampleSize: getOpt('sampleSize'),
         temperature: getOpt('temperature'),
         maxResults: getOpt('maxResults'),
-        includeTags: getOpt('includeTags'),
-        includeCreatorNotes: getOpt('includeCreatorNotes'),
-        includeTagline: getOpt('includeTagline'),
-        includeCreator: getOpt('includeCreator'),
-        includeSource: getOpt('includeSource'),
-        includeDescription: getOpt('includeDescription'),
-        // Cached for the debug-context dump in generate(); skips a redundant O(pool) re-filter.
-        poolSize: pool.length,
+        batchCount: getOpt('batchMode') ? getOpt('batchCount') : 1,
+        sampling: getOpt('sampling'),
+        exploration: getOpt('exploration'),
+        ...Object.fromEntries(Object.keys(FIELD_LABELS).map(key => [key, getOpt(key)])),
     };
-
-    abortController = new AbortController();
-    const batchMode = getOpt('batchMode');
-    const timeoutId = setTimeout(() => abortController.abort(), batchMode ? GENERATE_TIMEOUT_MS * 2 : GENERATE_TIMEOUT_MS);
+    const controller = new AbortController();
+    abortController = controller;
+    const { signal } = controller;
+    const submit = document.getElementById('recommenderSubmitBtn');
+    const cancel = document.getElementById('recommenderCancelBtn');
+    const rerollButton = document.getElementById('recommenderRerollBtn');
+    isGenerating = true;
+    submit.disabled = true;
+    if (rerollButton) rerollButton.disabled = true;
+    cancel.classList.remove('hidden');
+    showStatus('Preparing the AI request preview…', 'info');
+    let timeout;
 
     try {
-        if (batchMode) {
-            await runBatchMode(prompt, pool, opts, abortController.signal);
+        await yieldToBrowser();
+        const connection = await getReviewedConnection(opts.temperature);
+        const batches = await prepareRecommendation(prompt, pool, opts, signal);
+        if (!batches.length) throw new Error('No characters match the current filters.');
+        const entries = batches.flatMap(batch => batch.entries);
+        const fields = ['Your prompt', 'Card numbers and names', ...Object.entries(FIELD_LABELS)
+            .filter(([key]) => opts[key]).map(([, label]) => label)];
+        const reduceEstimate = batches.length > 1
+            ? estimateInputTokens([buildMessages(prompt, entries, opts.maxResults, true)]) : 0;
+        const confirmed = await reviewRequest({
+            connection, batches: batches.map(batch => batch.messages), count: entries.length, fields, reduceEstimate,
+            note: reduceEstimate ? 'If needed, final ranking resends the same approved fields for a subset of cards.' : '',
+        }, signal);
+        if (!confirmed) {
+            showStatus('Request cancelled.', 'info');
+            return;
+        }
+        signal.throwIfAborted();
+        if (!reroll) {
+            _lastPrompt = prompt;
+            _excludedAvatars = new Set();
+        }
+        clearResults();
+        lastDebugContext = { label: connection.label, model: connection.model, count: entries.length,
+            batches: batches.length, fields, sampling: opts.sampling };
+        _lastEvaluatedCount = entries.length;
+        timeout = setTimeout(() => controller.abort(), batches.length > 1 ? GENERATE_TIMEOUT_MS * 2 : GENERATE_TIMEOUT_MS);
+        if (batches.length > 1) {
+            await runBatchMode(prompt, batches, opts, connection, signal);
         } else {
-            sampledCharacters = sampleCharacters(pool, opts.sampleSize);
-            _lastEvaluatedCount = sampledCharacters.length;
-            if (opts.includeDescription) await hydrateForDescriptions(sampledCharacters, abortController.signal);
-
-            const rawContent = await generate(prompt, sampledCharacters, opts, abortController.signal, (done, total) => {
-                showStatus(
-                    `<i class="fa-solid fa-spinner fa-spin"></i> Building prompt ${done}/${total}...`,
-                    'info'
-                );
-            });
+            sampledCharacters = entries.map(entry => entry.char);
+            showStatus('Waiting for the AI response…', 'info');
+            const rawContent = await connection.send(batches[0].messages, signal);
+            signal.throwIfAborted();
             hideStatus();
             collapseSettingsOnMobile();
-
             const recommendations = parseRecommendations(rawContent);
-            CoreAPI.debugLog('[Recommender] Parse result:', recommendations ? `${recommendations.length} recommendations` : 'parse failed, raw fallback');
-            if (recommendations) {
-                renderResults(recommendations);
-            } else {
-                showStatus('The model didn\'t return structured results. Showing raw response:', 'warning');
+            if (recommendations) renderResults(recommendations.slice(0, opts.maxResults));
+            else {
+                showStatus('The model did not return structured results. Showing the response:', 'warning');
                 renderRawFallback(rawContent);
             }
         }
     } catch (err) {
-        console.error('[Recommender] Generation failed:', err);
-        const friendly = categorizeLLMError(err.message);
-        showStatus(
-            `<i class="fa-solid fa-circle-exclamation"></i> ${friendly.summary}` +
-            (friendly.detail ? `<div class="recommender-error-detail">${CoreAPI.escapeHtml(friendly.detail)}</div>` : ''),
-            'error'
-        );
+        if (signal.aborted || err?.isCancelled) {
+            showStatus('Request cancelled.', 'info');
+        } else {
+            const friendly = categorizeLLMError(err.message);
+            showStatus(CoreAPI.escapeHtml(friendly.summary), 'error');
+        }
     } finally {
-        clearTimeout(timeoutId);
+        clearTimeout(timeout);
         abortController = null;
+        isGenerating = false;
+        submit.disabled = false;
+        if (rerollButton) rerollButton.disabled = false;
+        cancel.classList.add('hidden');
     }
 }
 
-async function handleSubmit() {
+async function handleSubmit(reroll = false) {
     if (isGenerating) return;
-
-    const prompt = document.getElementById('recommenderPrompt')?.value?.trim();
-    if (!prompt) {
-        CoreAPI.showToast('Please enter a prompt describing what you\'re looking for.', 'warning');
-        return;
-    }
-
-    const allChars = CoreAPI.getAllCharacters();
-    if (!allChars.length) {
-        CoreAPI.showToast('No characters in your library.', 'warning');
-        return;
-    }
-
-    isGenerating = true;
-    const submitBtn = document.getElementById('recommenderSubmitBtn');
-    if (submitBtn) {
-        submitBtn.disabled = true;
-        submitBtn.classList.add('generating');
-        submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i><span class="recommender-submit-label">Generating…</span>';
-    }
-    clearResults();
-
-    // Reset reroll state for a fresh prompt run
-    _lastPrompt = prompt;
-    _excludedAvatars = new Set();
-
-    // Yield so the browser paints the spinner before heavy sync work
-    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-
+    const prompt = reroll ? _lastPrompt : document.getElementById('recommenderPrompt').value.trim();
+    if (!prompt) return CoreAPI.showToast(clLocaleText("ui.enter-a-prompt-describing-what-you-9844f4dd"), 'warning');
     saveSettingsFromUI();
-
-    const pool = getFilteredPool();
-    if (!pool.length) {
-        CoreAPI.showToast('No characters match the current filters. Adjust the Sample Pool settings.', 'warning');
-        isGenerating = false;
-        if (submitBtn) {
-            submitBtn.disabled = false;
-            submitBtn.classList.remove('generating');
-            submitBtn.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles"></i><span class="recommender-submit-label">Recommend</span>';
-        }
-        return;
-    }
-
-    try {
-        await executeRecommendation(prompt, pool);
-    } finally {
-        isGenerating = false;
-        if (submitBtn) {
-            submitBtn.disabled = false;
-            submitBtn.classList.remove('generating');
-            submitBtn.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles"></i><span class="recommender-submit-label">Recommend</span>';
-        }
-    }
-}
-
-async function handleReroll() {
-    if (isGenerating) return;
-    if (!_lastPrompt) {
-        CoreAPI.showToast('No previous run to reroll. Hit Recommend first.', 'warning');
-        return;
-    }
-
-    // Immediate feedback BEFORE any heavy work
-    isGenerating = true;
-    const rerollBtn = document.getElementById('recommenderRerollBtn');
-    if (rerollBtn) {
-        rerollBtn.disabled = true;
-        rerollBtn.classList.add('generating');
-    }
-    showStatus('<i class="fa-solid fa-spinner fa-spin"></i> Rerolling...', 'info');
-
-    // Yield so the browser paints the spinner before sync filter/sample work
-    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-
-    const pool = getFilteredPool().filter(c => !_excludedAvatars.has(c.avatar));
-    if (!pool.length) {
-        hideStatus();
-        CoreAPI.showToast('No more characters left in the pool. Start a new prompt or adjust filters.', 'warning');
-        isGenerating = false;
-        if (rerollBtn) {
-            rerollBtn.disabled = false;
-            rerollBtn.classList.remove('generating');
-        }
-        return;
-    }
-
-    try {
-        await executeRecommendation(_lastPrompt, pool);
-    } finally {
-        isGenerating = false;
-        // Always reset reroll button - on success renderResults replaces it
-        // (no-op on a fresh button), on error the old one stays in DOM
-        const btn = document.getElementById('recommenderRerollBtn');
-        if (btn) {
-            btn.disabled = false;
-            btn.classList.remove('generating');
-        }
-    }
+    const filtered = getFilteredPool();
+    const pool = reroll ? filtered.filter(char => !_excludedAvatars.has(char.avatar)) : filtered;
+    if (!pool.length) return CoreAPI.showToast(clLocaleText("ui.no-characters-match-the-current-pool-040aac90"), 'warning');
+    return executeRecommendation(prompt, pool, reroll);
 }
 
 

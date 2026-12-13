@@ -1,4 +1,9 @@
+import { markupText as clLocaleMarkup } from './i18n.js';
+import { t as clLocaleText } from './i18n.js';
+import { t as clText } from './i18n.js';
 import * as CoreAPI from './core-api.js';
+import { canonicalTagKey, createPresetStorage } from './tag-references.js';
+import { planTagOperation, executeTagOperation, reportTagOperation, tagOperationStatus, downloadTagOperationReport } from './tag-operation.js';
 
 const debugLog = (...args) => {
     if (CoreAPI.getSetting?.('debugMode')) {
@@ -45,11 +50,12 @@ function findCarriers(names) {
     return carriers;
 }
 
-// Groups of tags that differ only by case/whitespace
+// Suggestions only. The user selects a spelling and confirms its scope.
 function findCaseDupeGroups() {
     const groups = new Map();
     for (const [name, count] of tagCounts) {
-        const key = name.trim().toLowerCase().replace(/\s+/g, ' ');
+        const key = canonicalTagKey(CoreAPI.applyTagAliases([name])[0] || name);
+        if (!key) continue;
         if (!groups.has(key)) groups.set(key, []);
         groups.get(key).push({ name, count });
     }
@@ -175,215 +181,93 @@ function collapseTarget(tags, target) {
 // BULK RUNS
 // ========================================
 
-// Before-tags per carrier, persisted BEFORE the first write so a crash mid-run keeps the undo.
-const JOURNAL_FILE = '_cl_tag_run_journal.json';
-const JOURNAL_MAX_RUNS = 3;
-let _journalCache = null;
-let _journalSaving = false;
-let _journalSaveQueued = false;
-let _journalLoadPromise = null;
-
-async function loadJournal() {
-    if (_journalCache) return _journalCache;
-    if (_journalLoadPromise) return _journalLoadPromise;
-    _journalLoadPromise = (async () => {
-        let data = null;
-        // Only a definitive read may cache: caching {} on a transient failure destroys on-disk history.
-        let definitive = false;
-        try {
-            const resp = await fetch(`/user/files/${JOURNAL_FILE}`);
-            if (resp.ok) {
-                definitive = true;
-                const text = await resp.text();
-                if (text && text.trim()) {
-                    const parsed = JSON.parse(text);
-                    if (parsed && parsed.version === 1 && Array.isArray(parsed.runs)) data = parsed;
-                }
-            } else if (resp.status === 404) {
-                definitive = true;
-            }
-        } catch (_) {}
-        const journal = data || { version: 1, runs: [] };
-        if (definitive) _journalCache = journal;
-        _journalLoadPromise = null;
-        return journal;
-    })();
-    return _journalLoadPromise;
-}
-
-async function saveJournal() {
-    if (!_journalCache) return false;
-    if (_journalSaving) { _journalSaveQueued = true; return false; }
-    _journalSaving = true;
-    let ok = false;
-    try {
-        const resp = await CoreAPI.apiRequest('/files/upload', 'POST', {
-            name: JOURNAL_FILE,
-            data: CoreAPI.utf8ToBase64(JSON.stringify(_journalCache)),
-        });
-        ok = !!resp?.ok;
-    } catch (err) {
-        console.warn('[TagsManager] Journal save failed:', err?.message || err);
-    } finally {
-        _journalSaving = false;
-        if (_journalSaveQueued) { _journalSaveQueued = false; saveJournal(); }
-    }
-    return ok;
-}
-
-async function recordRunJournal(label, carriers) {
-    if (!carriers || carriers.length === 0) return true;
-    const journal = await loadJournal();
-    journal.runs.push({
-        ts: new Date().toISOString(),
-        label,
-        entries: carriers.map(c => ({ avatar: c.avatar, before: (CoreAPI.getCharacterTags(c) || []).slice() })),
-    });
-    if (journal.runs.length > JOURNAL_MAX_RUNS) journal.runs.splice(0, journal.runs.length - JOURNAL_MAX_RUNS);
-    return saveJournal();
-}
-
-async function undoLastRun() {
-    if (runInProgress) return;
-    const journal = await loadJournal();
-    const run = journal.runs[journal.runs.length - 1];
-    if (!run) { CoreAPI.showToast('No bulk run to undo', 'info'); return; }
-    const beforeByAvatar = new Map(run.entries.map(e => [e.avatar, e.before]));
-    const carriers = (CoreAPI.getAllCharacters() || []).filter(c => beforeByAvatar.has(c.avatar));
-    const missing = run.entries.length - carriers.length;
-    const when = new Date(run.ts).toLocaleString();
-    const undoContent = [
-        { type: 'stats', items: [
-            { icon: 'fa-solid fa-clock-rotate-left', label: 'restores', value: cardCount(carriers.length) },
-            { icon: 'fa-solid fa-calendar', label: 'from', value: when },
-        ] },
-        { type: 'note', text: 'The undo itself is journaled, so it can be undone again.' },
-    ];
-    if (missing) undoContent.splice(1, 0, { type: 'note', tone: 'warning', text: `${missing.toLocaleString()} character(s) from that run are no longer in the library and will be skipped.` });
-    const ok = await CoreAPI.showConfirm({
-        title: 'Undo last bulk run',
-        message: `Restore the previous tags, reverting "${run.label}"?`,
-        confirmLabel: 'Restore tags',
-        danger: true,
-        content: undoContent,
-    });
-    if (!ok) return;
-    await runBulkTagWrite({
-        label: 'Restoring tags',
-        journalLabel: `Undo: ${run.label}`,
-        carriers,
-        // Copies, not the journal's own arrays: the in-memory sync would otherwise alias them
-        mutate: (tags, char) => (beforeByAvatar.get(char.avatar) || []).slice(),
-    });
-}
-
-function updateUndoButton() {
-    const btn = document.getElementById('tgmUndoBtn');
-    if (!btn) return;
-    loadJournal().then(journal => {
-        const run = journal.runs[journal.runs.length - 1];
-        btn.classList.toggle('hidden', !run);
-        if (run) btn.title = `Undo last bulk run: "${run.label}" (${run.entries.length.toLocaleString()} characters, ${new Date(run.ts).toLocaleString()})`;
-    });
-}
-
-/**
- * Sequential tag rewrite over carriers via the writeCardFields primitive: no per-char ST
- * notify, one refresh at the end (batch-transfer restore precedent for bulk card writes).
- * mutate(tags) returns the new array, or null to skip the character.
- * Resolves true only when the run COMPLETED (callers gate filter reconciliation on it;
- * an aborted run leaves stragglers carrying the old tag, so the filter must stay).
- */
-async function runBulkTagWrite({ label, journalLabel, carriers, mutate }) {
-    if (runInProgress) return false;
+async function executeTags(planOrLoad, mode = 'apply') {
+    if (runInProgress) return null;
     runInProgress = true;
     runAborted = false;
-
-    // Journal BEFORE the first write; a failed save gets an explicit informed-consent gate
-    const journalOk = await recordRunJournal(journalLabel || label, carriers);
-    if (!journalOk) {
-        const proceed = await CoreAPI.showConfirm({
-            title: 'Undo journal unavailable',
-            message: 'The undo journal could not be saved to SillyTavern.',
-            confirmLabel: 'Run without undo',
-            danger: true,
-            content: [
-                { type: 'note', tone: 'danger', text: 'Running now means this operation has NO undo.' },
-            ],
-        });
-        if (!proceed) {
-            // Drop the phantom entry so a later successful save cant persist a run that never ran
-            _journalCache?.runs?.pop();
-            runInProgress = false;
-            return false;
-        }
-    }
-
     const bar = document.getElementById('tgmProgress');
     const fill = document.getElementById('tgmProgressFill');
     const text = document.getElementById('tgmProgressText');
     bar.classList.remove('hidden');
+    text.textContent = clText('tags.operation.preparing');
     setActionsDisabled(true);
-
-    let done = 0, failed = 0;
-    for (let i = 0; i < carriers.length; i++) {
-        if (runAborted) break;
-        const char = carriers[i];
-        try {
-            const current = CoreAPI.getCharacterTags(char);
-            const next = mutate(current, char);
-            if (next && JSON.stringify(next) !== JSON.stringify(current)) {
-                // Surgical: only the tags ride the wire, so nothing else on the card can be touched
-                const result = await CoreAPI.writeCardFields(char, { tags: next }, { surgical: true });
-                if (result?.ok) done++; else failed++;
-            }
-        } catch (err) {
-            console.error('[TagsManager] write failed for', char?.name, err);
-            failed++;
-        }
-        fill.style.width = `${Math.round(((i + 1) / carriers.length) * 100)}%`;
-        text.textContent = `${label}: ${i + 1}/${carriers.length}`;
+    try {
+        const plan = await planOrLoad();
+        if (!plan) return null;
+        const job = await executeTagOperation(plan, {
+            mode, stopped:() => runAborted,
+            onProgress: ({result}) => {
+                const done = result.completed + result.conflicts + result.failed;
+                fill.style.width = (100 * done / (result.total || 1)) + '%';
+                text.textContent = plan.label + ' ' + done + '/' + result.total;
+            },
+        });
+        reportTagOperation(job);
+        return job;
+    } catch (error) {
+        CoreAPI.showToast(error.message, 'error');
+        return null;
+    } finally {
+        try { await CoreAPI.refreshCharacters(true); } catch { /* Latest verified catalog remains visible. */ }
+        bar.classList.add('hidden');
+        fill.style.width = '0%';
+        setActionsDisabled(false);
+        runInProgress = false;
+        buildTagIndex();
+        rulesImpactCache = null;
+        switchTab(activeTab);
     }
+}
 
-    // Abort only counts while carriers are still being written, or a finished run reports aborted.
-    const wasAborted = runAborted;
-    const abortBtn = document.getElementById('tgmAbortBtn');
-    if (abortBtn) abortBtn.disabled = true;
+async function undoLastRun() {
+    await executeTags(async () => {
+        const { run, scope } = await tagOperationStatus();
+        if (!run?.changed) return null;
+        const ok = await CoreAPI.showConfirm({
+            title: clText('ui.undo-last-bulk-run-795c6038'),
+            message: clText('tags.operation.undo', { count:run.changed }),
+            confirmLabel: clText('ui.restore-tags-4b1dad3c'), danger:true,
+        });
+        return ok ? { ...run, scope } : null;
+    }, 'undo');
+}
 
-    text.textContent = 'Refreshing library...';
-    // Force: an unforced refresh reads the host window's in-memory characters, which never
-    // saw these writes (no per-char ST notify) and would revert the grid to pre-run state
-    try { await CoreAPI.refreshCharacters(true); } catch (_) {}
-
-    bar.classList.add('hidden');
-    fill.style.width = '0%';
-    setActionsDisabled(false);
-    if (abortBtn) abortBtn.disabled = false;
-    runInProgress = false;
-
-    if (wasAborted) {
-        CoreAPI.showToast(`${label} aborted (${done} updated before stop)`, 'warning');
-    } else if (failed > 0) {
-        CoreAPI.showToast(`${label}: ${done} updated, ${failed} failed`, 'warning');
-    } else {
-        CoreAPI.showToast(`${label}: ${done} character(s) updated`, 'success');
+async function resumeLastRun() {
+    try {
+        const { run, scope } = await tagOperationStatus();
+        if (!run || !(run.pending || run.failed || run.referencesPending)) return;
+        const ok = await CoreAPI.showConfirm({
+            title:clText('tags.operation.resume'),
+            message:run.pending || run.failed ? clText('tags.operation.resume-confirm', { count:run.pending + run.failed })
+                : clText('tags.operation.scope-follow'),
+            confirmLabel:clText('tags.operation.resume'),
+        });
+        if (ok) await executeTags(() => ({ ...run, scope }), run.mode);
+    } catch (error) {
+        CoreAPI.showToast(error.message, 'error');
     }
+}
 
-    // A zero-write run's journal entry equals current state; keeping it would let
-    // repeated no-op undos cycle entries and evict REAL history from the run cap
-    if (done === 0 && carriers.length > 0) {
-        _journalCache?.runs?.pop();
-        saveJournal();
-    }
+function updateUndoButton() {
+    const undo = document.getElementById('tgmUndoBtn');
+    const resume = document.getElementById('tgmResumeBtn');
+    const report = document.getElementById('tgmReportBtn');
+    if (!undo || !resume || !report) return;
+    tagOperationStatus().then(({run}) => {
+        const remaining = run?.pending || run?.failed || run?.referencesPending && !run.conflicts && !run.unavailable;
+        undo.classList.toggle('hidden', !run?.changed || run.mode === 'undo');
+        resume.classList.toggle('hidden', !remaining);
+        report.classList.toggle('hidden', !run);
+    }).catch(() => {
+        undo.classList.add('hidden');
+        resume.classList.add('hidden');
+        report.classList.add('hidden');
+    });
+}
 
-    buildTagIndex();
-    // The run changed tag data, so cached rule impacts (and the carrier list Apply Now
-    // reads from them) are stale
-    rulesImpactCache = null;
-    // Re-render the ACTIVE pane: the blanket re-enable above would otherwise arm controls
-    // whose disabled state is semantic (first/last rule chevrons, empty-pick footer button)
-    switchTab(activeTab);
-    return !wasAborted;
+async function runBulkTagWrite({ label, carriers, mutate, references }) {
+    const job = await executeTags(() => planTagOperation({ label, carriers, mutate, references, stopped:() => runAborted }));
+    return job?.state === 'completed' && !job.result.unavailable;
 }
 
 function setActionsDisabled(disabled) {
@@ -403,53 +287,52 @@ async function renameTag(tag, newNameRaw) {
     if (!newName || newName === tag) return;
 
     const carriers = findCarriers(tag);
-    if (carriers.length === 0) { CoreAPI.showToast('No characters carry this tag anymore', 'info'); return; }
+    if (carriers.length === 0) { CoreAPI.showToast(clText("ui.no-characters-carry-this-tag-anymore"), 'info'); return; }
 
-    // Renaming onto ANY existing distinct tag is a merge, case variants included.
-    const existingTarget = [...tagCounts.keys()].find(t =>
-        t !== tag && t.toLowerCase() === newName.toLowerCase());
+    const existingTarget = tagCounts.has(newName) ? newName : null;
     const isMerge = !!existingTarget;
     const finalName = isMerge ? existingTarget : newName;
 
-    const stats = [{ icon: 'fa-solid fa-tags', label: 'rewrites', value: cardCount(carriers.length) }];
-    if (isMerge) stats.push({ icon: 'fa-solid fa-arrow-right-to-bracket', label: 'into', value: `${finalName} (${(tagCounts.get(existingTarget) || 0).toLocaleString()} existing)` });
+    const stats = [{ icon: 'fa-solid fa-tags', label: clLocaleText("ui.rewrites-b2d8096f"), value: cardCount(carriers.length) }];
+    if (isMerge) stats.push({ icon: 'fa-solid fa-arrow-right-to-bracket', label: clLocaleText("ui.into-e262b209"), value: `${finalName} (${(tagCounts.get(existingTarget) || 0).toLocaleString()} existing)` });
     const ok = await CoreAPI.showConfirm({
-        title: isMerge ? 'Merge tag' : 'Rename tag',
-        message: isMerge ? `Merge "${tag}" into "${finalName}"?` : `Rename "${tag}" to "${finalName}"?`,
+        title: isMerge ? clLocaleText("ui.merge-tag-3cb6b20e") : clLocaleText("ui.rename-tag-0e9be855"),
+        message: isMerge ? clLocaleText("ui.merge-into-231439fe", { p0: (tag), p1: (finalName) }) : clLocaleText("ui.rename-to-77c9f750", { p0: (tag), p1: (finalName) }),
+        confirmLabel:clText('tags.operation.scope-update'), extraLabel:clText('tags.operation.scope-png'),
         danger: true,
         content: [
             { type: 'stats', items: stats },
-            { type: 'note', text: 'Previous tags are journaled; the toolbar Undo reverts this run.' },
+            { type: 'note', text: clText('tags.operation.scope-follow') },
         ],
     });
     if (!ok) return;
 
-    const completed = await runBulkTagWrite({
-        label: isMerge ? 'Merging' : 'Renaming',
+    await runBulkTagWrite({
+        references:ok === 'extra' ? [] : [{ from:tag, to:finalName }],
+        label: isMerge ? clLocaleText("ui.merging-cd2bfbee") : clLocaleText("ui.renaming-0a47036d"),
         journalLabel: `${isMerge ? 'Merge' : 'Rename'} "${tag}" to "${finalName}"`,
         carriers,
         mutate: (tags) => collapseTarget(tags.map(t => asTagName(t) === tag ? finalName : t), finalName),
     });
-    if (completed) CoreAPI.renameActiveTagFilter(tag, finalName);
 }
 
 async function deleteTag(tag) {
     const carriers = findCarriers(tag);
-    if (carriers.length === 0) { CoreAPI.showToast('No characters carry this tag anymore', 'info'); return; }
+    if (carriers.length === 0) { CoreAPI.showToast(clText("ui.no-characters-carry-this-tag-anymore"), 'info'); return; }
 
     const ok = await CoreAPI.showConfirm({
-        title: 'Delete tag',
-        message: `Remove "${tag}" from every character that carries it?`,
+        title: clLocaleText("ui.delete-tag-9784a6a6"),
+        message: clLocaleText("ui.remove-from-every-character-that-carries-815dfd14", { p0: (tag) }),
         danger: true,
         content: [
-            { type: 'stats', items: [{ icon: 'fa-solid fa-tags', label: 'carried by', value: cardCount(carriers.length) }] },
-            { type: 'note', text: 'Previous tags are journaled; the toolbar Undo reverts this run.' },
+            { type: 'stats', items: [{ icon: 'fa-solid fa-tags', label: clLocaleText("ui.carried-by-f43537bb"), value: cardCount(carriers.length) }] },
+            { type: 'note', text: clLocaleText("ui.previous-tags-are-journaled-the-toolbar-7c96cb31") },
         ],
     });
     if (!ok) return;
 
     const completed = await runBulkTagWrite({
-        label: 'Deleting',
+        label: clLocaleText("ui.deleting-599a901f"),
         journalLabel: `Delete "${tag}"`,
         carriers,
         mutate: (tags) => tags.filter(t => asTagName(t) !== tag),
@@ -459,66 +342,31 @@ async function deleteTag(tag) {
 
 const cardCount = (n) => `${n.toLocaleString()} ${n === 1 ? 'card' : 'cards'}`;
 
-// One rule per distinct lowered form covers every case variant (matching is case-insensitive)
-function addAliasRulesFor(variants, canonical) {
-    const rules = getRules();
-    const existing = new Set(rules.map(r => (r.match || '').trim().toLowerCase()).filter(Boolean));
-    // The engine trims replace values at compile, so store the trimmed form: a padded
-    // keeper would otherwise map future imports to a twin the merge just cleaned up
-    const cleanReplace = canonical.trim();
-    let added = 0, updated = 0;
-    for (const form of new Set(variants.map(v => v.name.trim().toLowerCase()))) {
-        if (existing.has(form)) {
-            // A pre-existing rule mapping this form ELSEWHERE would silently override the
-            // merge confirm's promise; the just-made explicit choice wins over the old rule
-            const rule = rules.find(r => (r.match || '').trim().toLowerCase() === form);
-            if (rule && (rule.replace || '').trim() !== cleanReplace) { rule.replace = cleanReplace; updated++; }
-            continue;
-        }
-        // The canonical's own form still earns a rule: it re-cases future imports of any variant
-        rules.push({ match: form, replace: cleanReplace });
-        existing.add(form);
-        added++;
-    }
-    if (added > 0 || updated > 0) {
-        saveRules(rules);
-        const parts = [];
-        if (added > 0) parts.push(`added ${added}`);
-        if (updated > 0) parts.push(`updated ${updated}`);
-        const msg = parts.join(' and ');
-        CoreAPI.showToast(`Import rules: ${msg} mapping to "${canonical}"`, 'success');
-    } else {
-        CoreAPI.showToast('A matching import rule already exists', 'info');
-    }
-}
-
 async function mergeGroup(variants, canonical) {
     // Only chars carrying a non-canonical variant need a rewrite
     const others = variants.map(v => v.name).filter(n => n !== canonical);
     const carriers = findCarriers(others);
     const choice = await CoreAPI.showConfirm({
-        title: 'Merge case duplicates',
-        message: `Merge ${others.map(n => `"${n}"`).join(', ')} into "${canonical}"?`,
-        confirmLabel: 'Merge',
-        extraLabel: 'Merge + Add Import Rule',
+        title: clText('tags.operation.spelling'),
+        message: clLocaleText("ui.merge-into-9d2ca1df", { p0: (others.map(n => `"${n}"`).join(', ')), p1: (canonical) }),
+        confirmLabel:clText('tags.operation.scope-update'), extraLabel:clText('tags.operation.scope-png'),
         danger: true,
         content: [
-            { type: 'stats', items: [{ icon: 'fa-solid fa-tags', label: 'rewrites', value: cardCount(carriers.length) }] },
-            { type: 'note', text: 'Previous tags are journaled; the toolbar Undo reverts this run.' },
-            { type: 'text', text: `"Merge + Add Import Rule" also maps these variants to "${canonical}" on future imports.` },
+            { type: 'stats', items: [{ icon: 'fa-solid fa-tags', label: clLocaleText("ui.rewrites-b2d8096f"), value: cardCount(carriers.length) }] },
+            { type: 'note', text: clLocaleText("ui.previous-tags-are-journaled-the-toolbar-7c96cb31") },
+            { type: 'text', text:clText('tags.operation.scope-follow') },
         ],
     });
     if (!choice) return;
-    if (choice === 'extra') addAliasRulesFor(variants, canonical);
 
     const wanted = new Set(others);
-    const completed = await runBulkTagWrite({
-        label: 'Merging',
+    await runBulkTagWrite({
+        references:choice === 'extra' ? [] : others.map(from => ({ from, to:canonical })),
+        label: clLocaleText("ui.merging-cd2bfbee"),
         journalLabel: `Merge ${others.length} variant(s) into "${canonical}"`,
         carriers,
         mutate: (tags) => collapseTarget(tags.map(t => wanted.has(asTagName(t)) ? canonical : t), canonical),
     });
-    if (completed) others.forEach(v => CoreAPI.renameActiveTagFilter(v, canonical));
 }
 
 /**
@@ -586,7 +434,7 @@ function getRuleImpact() {
 async function applyRulesToLibrary() {
     const impact = getRuleImpact();
     if (impact.affected.length === 0) {
-        CoreAPI.showToast('No characters are affected by the current rules', 'info');
+        CoreAPI.showToast(clLocaleText("ui.no-characters-are-affected-by-the-3f993f2e"), 'info');
         return;
     }
 
@@ -608,19 +456,19 @@ async function applyRulesToLibrary() {
     const overlapNote = lines.length > 1 ? ' Counts overlap when a character is affected by more than one line.' : '';
 
     const ok = await CoreAPI.showConfirm({
-        title: 'Apply rules to library',
-        confirmLabel: 'Rewrite tags',
+        title: clLocaleText("ui.apply-rules-to-library-b5719ac4"),
+        confirmLabel: clLocaleText("ui.rewrite-tags-483219f8"),
         danger: true,
         content: [
             { type: 'list', items: shown },
-            { type: 'stats', items: [{ icon: 'fa-solid fa-users', label: 'rewrites', value: cardCount(impact.affected.length) }] },
+            { type: 'stats', items: [{ icon: 'fa-solid fa-users', label: clLocaleText("ui.rewrites-b2d8096f"), value: cardCount(impact.affected.length) }] },
             { type: 'note', text: `Previous tags are journaled (toolbar Undo reverts the run); imports keep applying these rules automatically.${overlapNote}` },
         ],
     });
     if (!ok) return;
 
     const completed = await runBulkTagWrite({
-        label: 'Applying rules',
+        label: clLocaleText("ui.applying-rules-fd02e3d0"),
         journalLabel: 'Apply import rules to library',
         carriers: impact.affected,
         mutate: (tags) => CoreAPI.applyTagAliases(tags),
@@ -635,7 +483,7 @@ async function applyRulesToLibrary() {
 function renderLibraryTab() {
     const searchInput = document.getElementById('tgmSearchInput');
     const countEl = document.getElementById('tgmTagTotal');
-    if (countEl) countEl.textContent = `${tagCounts.size.toLocaleString()} tags`;
+    if (countEl) countEl.textContent = clLocaleText("ui.tags-d50ce868", { p0: (tagCounts.size.toLocaleString()) });
 
     // Context chrome: the dupe chip exists only while dupes exist, the sort toggle only
     // in the flat list (the review view has its own fixed order)
@@ -646,15 +494,15 @@ function renderLibraryTab() {
         chip.classList.toggle('active', showingDupes);
         chip.querySelector('span').textContent = dupeGroups.length.toLocaleString();
         chip.title = showingDupes
-            ? 'Back to all tags'
-            : `Review ${dupeGroups.length.toLocaleString()} groups of case/whitespace duplicates`;
+            ? clLocaleText("ui.back-to-all-tags-ca59c0f1")
+            : clLocaleText("ui.review-groups-of-case-whitespace-duplicates-0fcc72bd", { p0: (dupeGroups.length.toLocaleString()) });
     }
     const sortBtn = document.getElementById('tgmSortBtn');
     if (sortBtn) {
         sortBtn.classList.toggle('hidden', showingDupes);
         sortBtn.querySelector('i').className =
             sortMode === 'name' ? 'fa-solid fa-arrow-down-a-z' : 'fa-solid fa-arrow-down-wide-short';
-        sortBtn.title = sortMode === 'name' ? 'Sorted A-Z. Click to sort by most used' : 'Sorted by most used. Click to sort A-Z';
+        sortBtn.title = sortMode === 'name' ? clLocaleText("ui.sorted-a-z-click-to-sort-fb65d7fa") : clLocaleText("ui.sorted-by-most-used-click-to-f4ba1d75");
     }
     updateUndoButton();
 
@@ -688,9 +536,9 @@ function renderLibraryTab() {
         const actions = document.createElement('span');
         actions.className = 'tgm-row-actions';
         actions.innerHTML = `
-            <button class="tgm-icon-btn" data-act="rename" title="Rename tag"><i class="fa-solid fa-pen"></i></button>
-            <button class="tgm-icon-btn" data-act="filter" title="Show in grid"><i class="fa-solid fa-magnifying-glass"></i></button>
-            <button class="tgm-icon-btn tgm-danger" data-act="delete" title="Delete tag from all characters"><i class="fa-solid fa-trash"></i></button>`;
+            <button data-cl-i18n-title="ui.rename-tag-0e9be855" class="tgm-icon-btn" data-act="rename" title="Rename tag"><i class="fa-solid fa-pen"></i></button>
+            <button data-cl-i18n-title="ui.show-in-grid-6748a593" class="tgm-icon-btn" data-act="filter" title="Show in grid"><i class="fa-solid fa-magnifying-glass"></i></button>
+            <button data-cl-i18n-title="ui.delete-tag-from-all-characters-164762a7" class="tgm-icon-btn tgm-danger" data-act="delete" title="Delete tag from all characters"><i class="fa-solid fa-trash"></i></button>`;
 
         actions.querySelector('[data-act="rename"]').addEventListener('click', () => startInlineRename(row, tag));
         actions.querySelector('[data-act="filter"]').addEventListener('click', () => {
@@ -714,7 +562,7 @@ function renderLibraryTab() {
         const lowerFilter = filterText.toLowerCase();
         const matchedTags = !lowerFilter ? sortedTags : sortedTags.filter(t => t.toLowerCase().includes(lowerFilter));
         if (!virtual.set(matchedTags)) {
-            content.innerHTML = emptyStateHtml('fa-magnifying-glass', 'No tags match', 'Try a different search.');
+            content.innerHTML = emptyStateHtml('fa-magnifying-glass', clLocaleText("ui.no-tags-match-9e78f1d4"), clLocaleText("ui.try-a-different-search-08629017"));
         }
     };
 
@@ -772,7 +620,7 @@ function renderDupeGroups(groups, filterText = '') {
 
     if (groups.length === 0) {
         if (lowerFilter) {
-            content.innerHTML = emptyStateHtml('fa-magnifying-glass', 'No duplicate groups match', 'Try a different search.');
+            content.innerHTML = emptyStateHtml('fa-magnifying-glass', clLocaleText("ui.no-duplicate-groups-match-c031999d"), clLocaleText("ui.try-a-different-search-08629017"));
         } else {
             // All merged: drop back to the flat list instead of stranding an empty review
             showingDupes = false;
@@ -783,7 +631,7 @@ function renderDupeGroups(groups, filterText = '') {
 
     const hint = document.createElement('div');
     hint.className = 'tgm-hint tgm-dupes-hint';
-    hint.textContent = 'Click the variant to keep; the others merge into it.';
+    hint.textContent = clLocaleText("ui.click-the-variant-to-keep-the-c30a4f93");
     content.appendChild(hint);
 
     for (const variants of groups) {
@@ -794,7 +642,7 @@ function renderDupeGroups(groups, filterText = '') {
             const pill = document.createElement('button');
             pill.className = 'cl-tag tgm-dupe-pill';
             pill.innerHTML = `${CoreAPI.escapeHtml(v.name)} <span class="tgm-row-count">${v.count}</span>`;
-            pill.title = `Merge the other variant(s) into "${v.name}"`;
+            pill.title = clLocaleText("ui.merge-the-other-variant-s-into-105d181d", { p0: (v.name) });
             pill.addEventListener('click', () => mergeGroup(variants, v.name));
             groupEl.appendChild(pill);
         }
@@ -812,7 +660,7 @@ let pickedAvatars = new Set();
 function updatePickFooter() {
     const n = pickedAvatars.size;
     const countEl = document.getElementById('tgmPickCount');
-    if (countEl) countEl.textContent = n ? `${n.toLocaleString()} selected` : 'None selected';
+    if (countEl) countEl.textContent = n ? clLocaleText("ui.selected-c49ee8c3", { p0: (n.toLocaleString()) }) : clLocaleText("ui.none-selected-7df9b9a2");
     const openBtn = document.getElementById('tgmPickOpenBtn');
     if (openBtn) openBtn.disabled = n === 0;
 }
@@ -862,7 +710,7 @@ function renderBatchTab() {
         const name = document.createElement('span');
         name.className = 'tgm-pick-name';
         name.textContent = CoreAPI.getCharacterName(char) || char.avatar;
-        name.title = 'Open character details';
+        name.title = clLocaleText("ui.open-character-details");
         name.addEventListener('click', (e) => {
             // preventDefault stops the wrapping label from toggling the checkbox
             e.preventDefault();
@@ -890,7 +738,7 @@ function renderBatchTab() {
         matched = !lowerFilter ? all
             : all.filter(c => (c._lowerName || '').includes(lowerFilter) || (c._lowerCreator || '').includes(lowerFilter));
         if (!virtual.set(matched)) {
-            content.innerHTML = emptyStateHtml('fa-magnifying-glass', 'No characters match', 'Try a different search.');
+            content.innerHTML = emptyStateHtml('fa-magnifying-glass', clLocaleText("ui.no-characters-match-0d476bda"), clLocaleText("ui.try-a-different-search-08629017"));
         }
     };
 
@@ -944,10 +792,29 @@ function getRules() {
         }));
 }
 
-function saveRules(rules) {
-    CoreAPI.setSetting('tagAliasRules', rules);
-    rulesImpactCache = null;
-    updateRuleTest();
+let rulesSave = Promise.resolve();
+
+async function saveRules(rules) {
+    const next = structuredClone(rules);
+    const operation = rulesSave.then(async () => {
+        const scope = window.getLibraryAnalysisContext?.()?.scope;
+        const expected = CoreAPI.getSetting('tagAliasRules');
+        if (scope) {
+            const storage = createPresetStorage(CoreAPI, { scope });
+            await storage.change(doc => {
+                if (doc.tagAliases && JSON.stringify(doc.tagAliases) !== JSON.stringify(expected)) {
+                    throw new Error(clLocaleText('tags.operation.reference-conflict'));
+                }
+                doc.tagAliases = next;
+            });
+        }
+        CoreAPI.setSetting('tagAliasRules', next);
+        rulesImpactCache = null;
+        updateRuleTest();
+    });
+    rulesSave = operation.catch(() => {});
+    try { await operation; return true; }
+    catch (error) { CoreAPI.showToast(error.message, 'error'); return false; }
 }
 
 function renderRulesTab() {
@@ -967,7 +834,7 @@ function renderRulesTab() {
     if (rulesWorking.length === 0) {
         if (header) header.classList.add('hidden');
         list.onscroll = null;
-        list.innerHTML = emptyStateHtml('fa-filter', 'No rules yet', 'Add a rule below; imports apply the whole list automatically.');
+        list.innerHTML = emptyStateHtml('fa-filter', clLocaleText("ui.no-rules-yet-ce916d27"), clLocaleText("ui.add-a-rule-below-imports-apply-7c9b5bdb"));
         refreshToggleImpacts(getRuleImpact());
         updateRuleTest();
         return;
@@ -990,7 +857,7 @@ function renderRulesTab() {
     const reorderable = !filter;
     const virtual = makeVirtualList(list, ({ rule, i }) => buildRuleRow(rule, i, reorderable));
     if (!virtual.set(items)) {
-        list.innerHTML = emptyStateHtml('fa-magnifying-glass', 'No rules match', 'Try a different search.');
+        list.innerHTML = emptyStateHtml('fa-magnifying-glass', clLocaleText("ui.no-rules-match-57abb7bb"), clLocaleText("ui.try-a-different-search-08629017"));
     }
 
     if (searchInput) searchInput.oninput = () => renderRulesTab();
@@ -1007,53 +874,53 @@ function buildRuleRow(rule, i, reorderable) {
     const impactN = getRuleImpact().perRule[i] || 0;
     const err = rulesErrorByIndex.get(i);
     row.innerHTML = `
-        <input type="search" autocomplete="one-time-code" class="cl-input tgm-rule-match${err ? ' tgm-rule-error' : ''}" placeholder="tag to match, or /regex/" title="${err ? CoreAPI.escapeHtml('Invalid regex: ' + err) : 'The incoming tag to match: exact (case-insensitive), or /pattern/ regex; the replacement may use $1 groups'}" value="${CoreAPI.escapeHtml(rule.match)}">
+        <input data-cl-i18n-placeholder="ui.tag-to-match-or-regex-98484f68" type="search" autocomplete="one-time-code" class="cl-input tgm-rule-match${err ? ' tgm-rule-error' : ''}" placeholder="tag to match, or /regex/" title="${err ? CoreAPI.escapeHtml((clLocaleText("ui.invalid-regex-218123cb") + " ") + err) : clLocaleMarkup("ui.the-incoming-tag-to-match-exact-c4ad10d0", [])}" value="${CoreAPI.escapeHtml(rule.match)}">
         <i class="fa-solid fa-arrow-right tgm-rule-arrow"></i>
-        <input type="search" autocomplete="one-time-code" class="cl-input tgm-rule-replace" placeholder="(drop tag)" title="What the tag becomes; leave empty to drop it entirely" value="${CoreAPI.escapeHtml(rule.replace)}">
-        <span class="tgm-rule-impact" title="Characters in your library this rule currently matches">${rule.match ? impactN.toLocaleString() : ''}</span>
+        <input data-cl-i18n-placeholder="ui.drop-tag-feb7f13c" data-cl-i18n-title="ui.what-the-tag-becomes-leave-empty-b7a52edc" type="search" autocomplete="one-time-code" class="cl-input tgm-rule-replace" placeholder="(drop tag)" title="What the tag becomes; leave empty to drop it entirely" value="${CoreAPI.escapeHtml(rule.replace)}">
+        <span data-cl-i18n-title="ui.characters-in-your-library-this-rule-15d97935" class="tgm-rule-impact" title="Characters in your library this rule currently matches">${rule.match ? impactN.toLocaleString() : ''}</span>
         <span class="tgm-rule-btns">${reorderable ? `
-            <button class="tgm-icon-btn" data-act="up" title="Move up" ${i === 0 ? 'disabled' : ''}><i class="fa-solid fa-chevron-up"></i></button>
-            <button class="tgm-icon-btn" data-act="down" title="Move down" ${i === rulesWorking.length - 1 ? 'disabled' : ''}><i class="fa-solid fa-chevron-down"></i></button>` : ''}
-            <button class="tgm-icon-btn tgm-danger" data-act="remove" title="Remove rule"><i class="fa-solid fa-xmark"></i></button>
+            <button data-cl-i18n-title="ui.move-up" class="tgm-icon-btn" data-act="up" title="Move up" ${i === 0 ? 'disabled' : ''}><i class="fa-solid fa-chevron-up"></i></button>
+            <button data-cl-i18n-title="ui.move-down" class="tgm-icon-btn" data-act="down" title="Move down" ${i === rulesWorking.length - 1 ? 'disabled' : ''}><i class="fa-solid fa-chevron-down"></i></button>` : ''}
+            <button data-cl-i18n-title="ui.remove-rule" class="tgm-icon-btn tgm-danger" data-act="remove" title="Remove rule"><i class="fa-solid fa-xmark"></i></button>
         </span>`;
 
     const matchInput = row.querySelector('.tgm-rule-match');
     const replaceInput = row.querySelector('.tgm-rule-replace');
-    const persist = () => {
+    const persist = async () => {
         if (!rulesWorking[i]) return;
         // In place: the virtualizer holds these same objects, so a rebuilt row reads current values.
         rulesWorking[i].match = matchInput.value.trim();
         rulesWorking[i].replace = replaceInput.value.trim();
-        saveRules(rulesWorking);
+        if (!(await saveRules(rulesWorking))) return;
         const compiledOne = CoreAPI.compileTagAliasRules([rulesWorking[i]]);
         const rowErr = compiledOne.list[0]?.error;
         if (rowErr) rulesErrorByIndex.set(i, rowErr); else rulesErrorByIndex.delete(i);
         matchInput.classList.toggle('tgm-rule-error', !!rowErr);
         matchInput.title = rowErr
-            ? 'Invalid regex: ' + rowErr
-            : 'The incoming tag to match: exact (case-insensitive), or /pattern/ regex; the replacement may use $1 groups';
+            ? (clLocaleText("ui.invalid-regex-218123cb") + " ") + rowErr
+            : clLocaleText("ui.the-incoming-tag-to-match-exact-c4ad10d0");
         refreshRuleImpacts();
     };
     matchInput.addEventListener('change', persist);
     replaceInput.addEventListener('change', persist);
     // Index clamps stay load-bearing: a bulk run's blanket re-enable can arm the
     // markup-disabled first/last chevrons
-    row.querySelector('[data-act="up"]')?.addEventListener('click', () => {
+    row.querySelector('[data-act="up"]')?.addEventListener('click', async () => {
         if (i <= 0 || i >= rulesWorking.length) return;
         [rulesWorking[i - 1], rulesWorking[i]] = [rulesWorking[i], rulesWorking[i - 1]];
-        saveRules(rulesWorking);
+        await saveRules(rulesWorking);
         renderRulesTab();
     });
-    row.querySelector('[data-act="down"]')?.addEventListener('click', () => {
+    row.querySelector('[data-act="down"]')?.addEventListener('click', async () => {
         if (i < 0 || i >= rulesWorking.length - 1) return;
         [rulesWorking[i + 1], rulesWorking[i]] = [rulesWorking[i], rulesWorking[i + 1]];
-        saveRules(rulesWorking);
+        await saveRules(rulesWorking);
         renderRulesTab();
     });
-    row.querySelector('[data-act="remove"]').addEventListener('click', () => {
+    row.querySelector('[data-act="remove"]').addEventListener('click', async () => {
         if (i < 0 || i >= rulesWorking.length) return;
         rulesWorking.splice(i, 1);
-        saveRules(rulesWorking);
+        await saveRules(rulesWorking);
         renderRulesTab();
     });
     // Mid-run rebuilt rows stay locked: an edit landing while Apply to Library runs would
@@ -1077,7 +944,7 @@ function refreshRuleImpacts() {
 function refreshToggleImpacts(impact) {
     const setBadge = (id, on, n) => {
         const el = document.getElementById(id);
-        if (el) el.textContent = (on && n > 0) ? `${n.toLocaleString()} chars affected` : '';
+        if (el) el.textContent = (on && n > 0) ? clLocaleText("ui.chars-affected-5f412f06", { p0: (n.toLocaleString()) }) : '';
     };
     setBadge('tgmStripImpact', CoreAPI.getSetting('tagAliasStripDecor') === true, impact.stripChars);
     setBadge('tgmTrimImpact', CoreAPI.getSetting('tagAliasTrimSpaces') === true, impact.trimChars);
@@ -1091,7 +958,7 @@ function updateRuleTest() {
     const value = input.value.trim();
     if (!value) { out.textContent = ''; return; }
     const mapped = CoreAPI.applyTagAliases([value]);
-    out.textContent = mapped.length === 0 ? '(dropped)' : mapped[0];
+    out.textContent = mapped.length === 0 ? clLocaleText("ui.dropped-15d8c014") : mapped[0];
     out.classList.toggle('tgm-dropped', mapped.length === 0);
 }
 
@@ -1128,7 +995,7 @@ export function openModal(tab) {
     switchTab(tab || activeTab || 'library');
 }
 
-function closeModal() {
+async function closeModal() {
     if (runInProgress) runAborted = true;
     // Flush a focused rule input's pending change FIRST: hiding the modal blurs it and
     // the late change event would otherwise write against post-prune indexes
@@ -1137,10 +1004,11 @@ function closeModal() {
     if (modal && active && modal.contains(active)) active.blur();
     // An abandoned blank Add Rule row would otherwise sit in settings forever (harmless to
     // the engine, which skips blank matches, but junk state)
+    modal?.classList.remove('visible');
+    await rulesSave;
     const rules = getRules();
     const pruned = rules.filter(r => r.match.trim() || r.replace.trim());
-    if (pruned.length !== rules.length) saveRules(pruned);
-    modal?.classList.remove('visible');
+    if (pruned.length !== rules.length) await saveRules(pruned);
 }
 
 function setupEventListeners() {
@@ -1156,6 +1024,10 @@ function setupEventListeners() {
 
     document.getElementById('tgmAbortBtn')?.addEventListener('click', () => { runAborted = true; });
     document.getElementById('tgmUndoBtn')?.addEventListener('click', undoLastRun);
+    document.getElementById('tgmResumeBtn')?.addEventListener('click', resumeLastRun);
+    document.getElementById('tgmReportBtn')?.addEventListener('click', () => {
+        downloadTagOperationReport().catch(error => CoreAPI.showToast(error.message,'error'));
+    });
     document.getElementById('tgmDupeChip')?.addEventListener('click', () => {
         showingDupes = !showingDupes;
         renderLibraryTab();
@@ -1194,13 +1066,14 @@ function setupEventListeners() {
     wireAliasToggle('tgmStripDecor', 'tagAliasStripDecor');
     wireAliasToggle('tgmTrimSpaces', 'tagAliasTrimSpaces');
     wireAliasToggle('tgmCapitalize', 'tagAliasCapitalize');
-    document.getElementById('tgmAddRuleBtn')?.addEventListener('click', () => {
+    document.getElementById('tgmAddRuleBtn')?.addEventListener('click', async () => {
+        await rulesSave;
         // A new row must be visible and focusable: clear the filter, jump to the bottom
         const searchInput = document.getElementById('tgmRuleSearch');
         if (searchInput) searchInput.value = '';
         rulesWorking = getRules();
         rulesWorking.push({ match: '', replace: '' });
-        saveRules(rulesWorking);
+        await saveRules(rulesWorking);
         renderRulesTab();
         const list = document.getElementById('tgmRulesList');
         if (list) list.scrollTop = list.scrollHeight;
@@ -1218,77 +1091,79 @@ function injectModal() {
     <div id="tagsManagerModal" class="cl-modal">
         <div class="cl-modal-content tgm-content">
             <div class="cl-modal-header">
-                <h3><i class="fa-solid fa-tags"></i> Tags Manager</h3>
+                <h3 data-cl-i18n-text="ui.tags-manager"><i class="fa-solid fa-tags"></i> Tags Manager</h3>
                 <button id="tgmCloseBtn" class="cl-modal-close"><i class="fa-solid fa-xmark"></i></button>
             </div>
 
             <div class="tgm-tabs">
-                <button class="tgm-tab active" data-tab="library" title="Browse, rename, merge and delete the tags in your library"><i class="fa-solid fa-list"></i> Library Tags</button>
-                <button class="tgm-tab" data-tab="batch" title="Add or remove tags on many characters at once"><i class="fa-solid fa-object-group"></i> Batch Tagging</button>
-                <button class="tgm-tab" data-tab="rules" title="Automatically rewrite or drop tags when importing from providers"><i class="fa-solid fa-filter"></i> Import Rules</button>
+                <button data-cl-i18n-title="ui.browse-rename-merge-and-delete-the-63b6cd23" data-cl-i18n-text="ui.library-tags-5d62cd17" class="tgm-tab active" data-tab="library" title="Browse, rename, merge and delete the tags in your library"><i class="fa-solid fa-list"></i> Library Tags</button>
+                <button data-cl-i18n-title="ui.add-or-remove-tags-on-many-dcdfcf0d" data-cl-i18n-text="ui.batch-tagging" class="tgm-tab" data-tab="batch" title="Add or remove tags on many characters at once"><i class="fa-solid fa-object-group"></i> Batch Tagging</button>
+                <button data-cl-i18n-title="ui.automatically-rewrite-or-drop-tags-when-3348c854" data-cl-i18n-text="ui.import-rules-32550130" class="tgm-tab" data-tab="rules" title="Automatically rewrite or drop tags when importing from providers"><i class="fa-solid fa-filter"></i> Import Rules</button>
             </div>
 
             <div class="cl-modal-body tgm-body">
                 <div class="tgm-pane" data-tab="library">
                     <div class="tgm-toolbar">
-                        <input type="search" id="tgmSearchInput" class="cl-input" placeholder="Search tags..." autocomplete="one-time-code" title="Filter the tag list (also filters the duplicate review)">
+                        <input data-cl-i18n-placeholder="ui.search-tags-cfb5bae7" data-cl-i18n-title="ui.filter-the-tag-list-also-filters-9fb627a3" type="search" id="tgmSearchInput" class="cl-input" placeholder="Search tags..." autocomplete="one-time-code" title="Filter the tag list (also filters the duplicate review)">
                         <button id="tgmSortBtn" class="tgm-icon-btn tgm-tool-btn"><i class="fa-solid fa-arrow-down-a-z"></i></button>
-                        <button id="tgmUndoBtn" class="tgm-icon-btn tgm-tool-btn hidden" title="Undo last bulk run"><i class="fa-solid fa-clock-rotate-left"></i></button>
-                        <button id="tgmDupeChip" class="tgm-dupe-chip hidden"><i class="fa-solid fa-triangle-exclamation"></i> <span></span> dupes</button>
-                        <span id="tgmTagTotal" class="tgm-total" title="Unique tags across your library"></span>
+                        <button id="tgmReportBtn" data-cl-i18n-title="tags.operation.download-report" class="tgm-icon-btn tgm-tool-btn hidden" title="Download report"><i class="fa-solid fa-file-arrow-down"></i></button>
+                        <button id="tgmResumeBtn" data-cl-i18n-title="tags.operation.resume" class="tgm-icon-btn tgm-tool-btn hidden" title="Resume"><i class="fa-solid fa-play"></i></button>
+                        <button data-cl-i18n-title="ui.undo-last-bulk-run-795c6038" id="tgmUndoBtn" class="tgm-icon-btn tgm-tool-btn hidden" title="Undo last bulk run"><i class="fa-solid fa-clock-rotate-left"></i></button>
+                        <button data-cl-i18n-text="ui.dupes-6cfd8305" id="tgmDupeChip" class="tgm-dupe-chip hidden"><i class="fa-solid fa-triangle-exclamation"></i> <span></span> dupes</button>
+                        <span data-cl-i18n-title="ui.unique-tags-across-your-library-84b33b63" id="tgmTagTotal" class="tgm-total" title="Unique tags across your library"></span>
                     </div>
                     <div id="tgmTagList" class="tgm-list"></div>
                 </div>
 
                 <div class="tgm-pane hidden" data-tab="batch">
                     <div class="tgm-toolbar">
-                        <input type="search" id="tgmPickSearch" class="cl-input" placeholder="Search characters..." autocomplete="one-time-code" title="Filter by character or creator name">
-                        <button id="tgmPickAllBtn" class="tgm-icon-btn tgm-tool-btn" title="Select every character the search currently shows"><i class="fa-solid fa-check-double"></i></button>
-                        <button id="tgmPickNoneBtn" class="tgm-icon-btn tgm-tool-btn" title="Clear the selection"><i class="fa-solid fa-ban"></i></button>
-                        <button id="tgmPickSeedSelection" class="tgm-seed-chip" title="Use the characters selected in the grid"><i class="fa-solid fa-square-check"></i> Grid selection <span></span></button>
-                        <button id="tgmPickSeedFilter" class="tgm-seed-chip" title="Use every character in the grid's current search/filter results"><i class="fa-solid fa-filter"></i> Grid filter <span></span></button>
+                        <input data-cl-i18n-title="ui.filter-by-character-or-creator-name-9b09dd63" data-cl-i18n-placeholder="ui.search-characters" type="search" id="tgmPickSearch" class="cl-input" placeholder="Search characters..." autocomplete="one-time-code" title="Filter by character or creator name">
+                        <button data-cl-i18n-title="ui.select-every-character-the-search-currently-e757945d" id="tgmPickAllBtn" class="tgm-icon-btn tgm-tool-btn" title="Select every character the search currently shows"><i class="fa-solid fa-check-double"></i></button>
+                        <button data-cl-i18n-title="ui.clear-the-selection-3d16cc33" id="tgmPickNoneBtn" class="tgm-icon-btn tgm-tool-btn" title="Clear the selection"><i class="fa-solid fa-ban"></i></button>
+                        <button data-cl-i18n-title="ui.use-the-characters-selected-in-the-369e04b5" data-cl-i18n-text="ui.grid-selection-698f1834" id="tgmPickSeedSelection" class="tgm-seed-chip" title="Use the characters selected in the grid"><i class="fa-solid fa-square-check"></i> Grid selection <span></span></button>
+                        <button data-cl-i18n-title="ui.use-every-character-in-the-grid-2acd4f9a" data-cl-i18n-text="ui.grid-filter-412df54f" id="tgmPickSeedFilter" class="tgm-seed-chip" title="Use every character in the grid's current search/filter results"><i class="fa-solid fa-filter"></i> Grid filter <span></span></button>
                     </div>
                     <div id="tgmPickList" class="tgm-list"></div>
                     <div class="tgm-pick-footer">
                         <span id="tgmPickCount" class="tgm-total"></span>
-                        <button id="tgmPickOpenBtn" class="cl-btn cl-btn-primary" title="Open the batch tag editor for the selected characters"><i class="fa-solid fa-tags"></i> Edit Tags...</button>
+                        <button data-cl-i18n-title="ui.open-the-batch-tag-editor-for-31540e68" data-cl-i18n-text="ui.edit-tags-ffe95837" id="tgmPickOpenBtn" class="cl-btn cl-btn-primary" title="Open the batch tag editor for the selected characters"><i class="fa-solid fa-tags"></i> Edit Tags...</button>
                     </div>
                 </div>
 
                 <div class="tgm-pane hidden" data-tab="rules">
                     <div class="tgm-hint-banner">
                         <i class="fa-solid fa-circle-info"></i>
-                        <span>Rules rewrite tags arriving from <strong>provider imports</strong>, top to bottom, first match wins. Match exactly (case-insensitive) or with <strong>/regex/</strong> (the replacement may use <strong>$1</strong> groups); an empty replacement drops the tag. While anything here is active, imports also get whitespace trimmed and duplicates merged. Local files are never rewritten.</span>
+                        <span data-cl-i18n-text="ui.rules-rewrite-tags-arriving-from-d2ad10a9 ui.top-to-bottom-first-match-wins-7fbd2147 ui.the-replacement-may-use-efaf7b3c ui.groups-an-empty-replacement-drops-the-430756cf">Rules rewrite tags arriving from <strong data-cl-i18n-text="ui.provider-imports-349ca80a">provider imports</strong>, top to bottom, first match wins. Match exactly (case-insensitive) or with <strong>/regex/</strong> (the replacement may use <strong>$1</strong> groups); an empty replacement drops the tag. While anything here is active, imports also get whitespace trimmed and duplicates merged. Local files are never rewritten.</span>
                     </div>
                     <div class="tgm-alias-toggles">
-                        <label class="tgm-strip-toggle" title="Removes emoji and decorations on import, e.g. a fire-emoji Female tag becomes just Female">
+                        <label data-cl-i18n-title="ui.removes-emoji-and-decorations-on-import-c5c2254a" data-cl-i18n-text="ui.strip-emoji-and-decoration-from-imported-de2c7928" class="tgm-strip-toggle" title="Removes emoji and decorations on import, e.g. a fire-emoji Female tag becomes just Female">
                             <input type="checkbox" id="tgmStripDecor">
                             Strip emoji and decoration from imported tags
                             <span id="tgmStripImpact" class="tgm-rule-impact"></span>
                         </label>
-                        <label class="tgm-strip-toggle" title="Trims stray whitespace on imported tags and merges the duplicates that creates, even with no rules defined">
+                        <label data-cl-i18n-title="ui.trims-stray-whitespace-on-imported-tags-0e14687d" data-cl-i18n-text="ui.clean-whitespace-on-imported-tags-c2222714" class="tgm-strip-toggle" title="Trims stray whitespace on imported tags and merges the duplicates that creates, even with no rules defined">
                             <input type="checkbox" id="tgmTrimSpaces">
                             Clean whitespace on imported tags
                             <span id="tgmTrimImpact" class="tgm-rule-impact"></span>
                         </label>
-                        <label class="tgm-strip-toggle" title="Capitalizes the first letter of imported tags; tags produced by a rule keep the rule's exact casing">
+                        <label data-cl-i18n-title="ui.capitalizes-the-first-letter-of-imported-74930fb7" data-cl-i18n-text="ui.capitalize-the-first-letter-of-imported-a9d5f873" class="tgm-strip-toggle" title="Capitalizes the first letter of imported tags; tags produced by a rule keep the rule's exact casing">
                             <input type="checkbox" id="tgmCapitalize">
                             Capitalize the first letter of imported tags
                             <span id="tgmCapImpact" class="tgm-rule-impact"></span>
                         </label>
                     </div>
                     <div class="tgm-toolbar">
-                        <input type="search" id="tgmRuleSearch" class="cl-input" placeholder="Search rules..." autocomplete="one-time-code" title="Filter rules by match or replacement text (reordering is available on the unfiltered list)">
+                        <input data-cl-i18n-placeholder="ui.search-rules-8f2e0c96" data-cl-i18n-title="ui.filter-rules-by-match-or-replacement-b2c52bf4" type="search" id="tgmRuleSearch" class="cl-input" placeholder="Search rules..." autocomplete="one-time-code" title="Filter rules by match or replacement text (reordering is available on the unfiltered list)">
                     </div>
-                    <div id="tgmRulesHeader" class="tgm-rule-header hidden"><span>When a tag matches</span><span></span><span>it becomes</span><span></span></div>
+                    <div id="tgmRulesHeader" class="tgm-rule-header hidden"><span data-cl-i18n-text="ui.when-a-tag-matches-30a4a9f4">When a tag matches</span><span></span><span data-cl-i18n-text="ui.it-becomes-82cf9a3c">it becomes</span><span></span></div>
                     <div id="tgmRulesList" class="tgm-rules-list"></div>
                     <div class="tgm-rules-actions">
-                        <button id="tgmAddRuleBtn" class="cl-btn cl-btn-secondary" title="Rules apply top to bottom; the first matching rule wins"><i class="fa-solid fa-plus"></i> Add Rule</button>
-                        <button id="tgmApplyRulesBtn" class="cl-btn cl-btn-primary" title="Run the ruleset once over every character already in the library"><i class="fa-solid fa-bolt"></i> Apply to Library Now</button>
+                        <button data-cl-i18n-title="ui.rules-apply-top-to-bottom-the-6cf3336a" data-cl-i18n-text="ui.add-rule-9a776e3f" id="tgmAddRuleBtn" class="cl-btn cl-btn-secondary" title="Rules apply top to bottom; the first matching rule wins"><i class="fa-solid fa-plus"></i> Add Rule</button>
+                        <button data-cl-i18n-title="ui.run-the-ruleset-once-over-every-2bd6f287" data-cl-i18n-text="ui.apply-to-library-now-001fc2b9" id="tgmApplyRulesBtn" class="cl-btn cl-btn-primary" title="Run the ruleset once over every character already in the library"><i class="fa-solid fa-bolt"></i> Apply to Library Now</button>
                     </div>
-                    <div class="tgm-rule-test" title="Preview what the rules would do to a tag">
+                    <div data-cl-i18n-title="ui.preview-what-the-rules-would-do-ab1dec7b" class="tgm-rule-test" title="Preview what the rules would do to a tag">
                         <i class="fa-solid fa-flask tgm-rule-test-icon"></i>
-                        <input type="search" id="tgmRuleTestInput" class="cl-input" placeholder="Test a tag..." autocomplete="one-time-code">
+                        <input data-cl-i18n-placeholder="ui.test-a-tag-611ff0e5" type="search" id="tgmRuleTestInput" class="cl-input" placeholder="Test a tag..." autocomplete="one-time-code">
                         <i class="fa-solid fa-arrow-right tgm-rule-arrow"></i>
                         <span id="tgmRuleTestOut"></span>
                     </div>
@@ -1298,7 +1173,7 @@ function injectModal() {
             <div id="tgmProgress" class="tgm-progress hidden">
                 <div class="tgm-progress-track"><div id="tgmProgressFill" class="tgm-progress-fill"></div></div>
                 <span id="tgmProgressText"></span>
-                <button id="tgmAbortBtn" class="cl-btn cl-btn-danger" title="Stop after the character currently being written">Abort</button>
+                <button data-cl-i18n-title="ui.stop-after-the-character-currently-being-62e298f8" data-cl-i18n-text="ui.abort-97ac0a26" id="tgmAbortBtn" class="cl-btn cl-btn-danger" title="Stop after the character currently being written">Abort</button>
             </div>
         </div>
     </div>`;

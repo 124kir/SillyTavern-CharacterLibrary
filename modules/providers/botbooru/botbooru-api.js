@@ -4,11 +4,12 @@
 // download helpers, and the post cache. Initialized once via
 // initBotbooruApi() which receives getSetting + debugLog from CoreAPI.
 //
-// Botbooru sends no CORS headers, so every request rides fetchWithProxy
-// (the first direct attempt rejects, the origin is cached, ST's /proxy/
-// carries everything after; Authorization survives the proxy).
+// Public browse, details and tags use the bounded cl-helper relay when available.
+// Older installations can use the existing direct/CORS-proxy transport.
 
-import { fetchWithProxy as _rawFetchWithProxy, CL_HELPER_PLUGIN_BASE, readJsonClassified } from '../provider-utils.js';
+import { fetchWithProxy as _rawFetchWithProxy, CL_HELPER_PLUGIN_BASE, readJsonClassified, supportsDiscoveryProxy } from '../provider-utils.js';
+
+import { createDownloadQueue } from './download-queue.js';
 
 // ========================================
 // CONSTANTS
@@ -83,24 +84,37 @@ async function probeClHelper() {
     return _clHelperProbe;
 }
 
-/** fetchWithProxy, signature-compatible, reroutes authed requests via cl-helper under basic auth. @param {string} url @param {Object} [opts] @returns {Promise<Response>} */
+/** Use the existing Botbooru relay for authenticated operations, downloads, and public browse reads. */
 export async function fetchWithProxy(url, opts = {}) {
+    const path = url.startsWith(BOTBOORU_BASE + '/') ? url.slice(BOTBOORU_BASE.length) : '';
     const auth = opts.headers?.Authorization;
-    if (auth && _apiRequest && url.startsWith(BOTBOORU_BASE)) {
-        const { available, basicAuth } = await probeClHelper();
-        // Route authenticated requests through the local cl-helper whenever it is available.
-// Using the direct fallback when basic auth is disabled can lose the account flags.
-if (available) {
-            const path = url.slice(BOTBOORU_BASE.length) || '/';
-            const headers = {
-                'X-CSRF-Token': _getCSRFToken?.() || '',
-                'X-CL-Botbooru-Auth': auth,
-            };
+    const method = opts.method || 'GET';
+    const fullDownload = path.startsWith('/download/');
+    const publicBrowse = !auth && method === 'GET' && opts.body == null
+        && /^\/(?:posts\/|post\/\d+|tags\/(?:related\/)?)(?:\?|$)/.test(path);
+    if (path && _apiRequest && (auth || fullDownload || publicBrowse)) {
+        const available = publicBrowse
+            ? await supportsDiscoveryProxy(_apiRequest, opts.signal)
+            : (await probeClHelper()).available;
+        opts.signal?.throwIfAborted();
+        if (available) {
+            const headers = { 'X-CSRF-Token': _getCSRFToken?.() || '' };
+            if (auth) headers['X-CL-Botbooru-Auth'] = auth;
             if (opts.body != null) headers['Content-Type'] = 'application/json';
-            const r = await _apiRequest(`${BOTBOORU_PROXY_BASE}${path}`, opts.method || 'GET', null, { headers, body: opts.body });
+            const r = await _apiRequest(`${BOTBOORU_PROXY_BASE}${path}`, method, null, {
+                headers, body: opts.body, signal: opts.signal, ...(publicBrowse && { redirect:'error' }),
+            });
             if (!r.ok) {
-                const detail = await r.text().catch(() => '');
-                throw new Error(`HTTP ${r.status}${detail ? ': ' + detail.slice(0, 200) : ''}`);
+                const error = new Error(`HTTP ${r.status}`);
+                error.status = r.status;
+                error.retryAfter = r.headers.get('retry-after');
+                if (!fullDownload) {
+                    const detail = await r.text().catch(() => '');
+                    if (detail) error.message += ': ' + detail.slice(0, 200);
+                } else {
+                    await r.body?.cancel().catch(() => {});
+                }
+                throw error;
             }
             return r;
         }
@@ -117,6 +131,17 @@ if (available) {
  * revision matches the site's own requests; without it CL hits a different
  * CDN cache key, which can pin a cached miss for lazily-generated previews.
  */
+export function botbooruPublicCardFields(post, card) {
+    const hidden = post?.definition_visible === false || post?.definition_hidden === true;
+    const visible = hidden ? {} : card || post || {};
+    return {
+        ...visible,
+        name:card?.name || post?.character_name,
+        creator:getBotbooruWriterTag(post) || post?.uploader_name || card?.creator,
+        tags:card?.tags ?? (Array.isArray(post?.tags) ? post.tags.map(tag => tag?.name).filter(name => typeof name === 'string') : undefined),
+    };
+}
+
 export function getBotbooruPreviewUrl(filename, rev = 1) {
     return `${BOTBOORU_BASE}/images/preview/480/${filename}?v=${rev || 1}`;
 }
@@ -154,13 +179,24 @@ export async function fetchBotbooruPosts(params = {}) {
     if (params.uploadedBefore) qs.set('uploaded_before', params.uploadedBefore);
     qs.set('limit', String(params.limit ?? 40));
     qs.set('offset', String(params.offset ?? 0));
-    const resp = await fetchWithProxy(`${BOTBOORU_BASE}/posts/?${qs}`, { headers: getBotbooruHeaders(true) });
+    const path = `/posts/?${qs}`;
+    if (params.publicOnly) return readPublicBotbooru(path, params.signal, params.request, 'Search page');
+    const resp = await fetchWithProxy(BOTBOORU_BASE + path, { headers: getBotbooruHeaders(), signal: params.signal });
     return readJsonClassified(resp);
 }
 
 // ========================================
 // POST DETAIL (with LRU cache)
 // ========================================
+
+async function readPublicBotbooru(path, signal, request, label) {
+    const useHelper = await supportsDiscoveryProxy(_apiRequest, signal);
+    const send = () => useHelper
+        ? _apiRequest(BOTBOORU_PROXY_BASE + path, 'GET', null, { signal, ...(request && { redirect:'error' }) })
+        : fetch(BOTBOORU_BASE + path, { signal, credentials:'omit', redirect:'error', ...(request && { referrerPolicy:'no-referrer' }) });
+    if (!request) return readJsonClassified(await send());
+    return scheduleDownload(async () => readJsonClassified(await request(label, send)), { signal });
+}
 
 export const botbooruPostCache = new Map();
 const POST_CACHE_MAX = 3;
@@ -171,22 +207,27 @@ const POST_CACHE_TTL = 10 * 60 * 1000; // 10 minutes
  * @param {number|string} id
  * @returns {Promise<Object|null>}
  */
-export async function fetchBotbooruPost(id) {
+export async function fetchBotbooruPost(id, { signal, publicOnly = false, request } = {}) {
+    signal?.throwIfAborted();
     const cached = botbooruPostCache.get(id);
-    if (cached && Date.now() - cached.time < POST_CACHE_TTL) {
+    if (!publicOnly && cached && Date.now() - cached.time < POST_CACHE_TTL) {
         debugLog('[Botbooru] Using cached post', id);
         return cached.value;
     }
     try {
-        const resp = await fetchWithProxy(`${BOTBOORU_BASE}/post/${id}`, { headers: getBotbooruHeaders(true) });
-        const post = await resp.json();
+        const path = '/post/' + id;
+        const post = publicOnly ? await readPublicBotbooru(path, signal, request, 'Public details')
+            : await (await fetchWithProxy(BOTBOORU_BASE + path, { headers:getBotbooruHeaders(), signal })).json();
         if (!post?.id) return null;
+        if (publicOnly) return post;
         while (botbooruPostCache.size >= POST_CACHE_MAX) {
             botbooruPostCache.delete(botbooruPostCache.keys().next().value);
         }
         botbooruPostCache.set(id, { value: post, time: Date.now() });
         return post;
     } catch (e) {
+        signal?.throwIfAborted();
+        if (publicOnly) throw e;
         debugLog('[Botbooru] post fetch failed:', id, e.message);
         return null;
     }
@@ -196,22 +237,30 @@ export async function fetchBotbooruPost(id) {
 // CARD FETCH
 // ========================================
 
+const scheduleDownload = createDownloadQueue();
+
+function downloadCard(id, kind, read, options = {}) {
+    return scheduleDownload(async () => {
+        const response = await fetchWithProxy(getBotbooruDownloadUrl(id, kind), {
+            headers: getBotbooruHeaders(true), signal: options.signal,
+        });
+        return read(response);
+    }, options);
+}
+
 /**
  * Fetch the card for a post. /download/json returns a ready chara_card_v2
  * envelope, so this validates rather than rebuilds.
  * @param {number|string} id
  * @returns {Promise<Object|null>} { spec, spec_version, data } or null
  */
-export async function fetchBotbooruCard(id) {
-    try {
-        const resp = await fetchWithProxy(getBotbooruDownloadUrl(id, 'json'), { headers: getBotbooruHeaders(true) });
-        const card = await resp.json();
-        if (!card?.data?.name) return null;
-        return card;
-    } catch (e) {
-        debugLog('[Botbooru] card json fetch failed:', id, e.message);
-        return null;
-    }
+export async function fetchBotbooruCard(id, options) {
+    const card = await downloadCard(id, 'json', response => response.json(), options);
+    return card?.data?.name ? card : null;
+}
+
+export function fetchBotbooruCardPng(id, options) {
+    return downloadCard(id, 'png', response => response.arrayBuffer(), options);
 }
 
 // ========================================

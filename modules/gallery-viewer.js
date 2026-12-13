@@ -1,3 +1,4 @@
+import { t as clLocaleText } from './i18n.js';
 
 
 import * as CoreAPI from './core-api.js';
@@ -68,9 +69,16 @@ export function init() {
     debugLog('[GalleryViewer] Module initialized');
 }
 
+let viewerOpener;
+function revealViewer(modal) {
+    if (!modal?.classList.contains('visible')) viewerOpener = document.activeElement;
+    modal?.classList.add('visible');
+    document.getElementById('galleryViewerClose')?.focus({ preventScroll:true });
+}
+
 export async function openViewer(char, startIndex = 0) {
     if (!char) {
-        CoreAPI.showToast('No character provided', 'error');
+        CoreAPI.showToast(clLocaleText("ui.no-character-provided-117c4d8e"), 'error');
         return;
     }
     
@@ -85,7 +93,7 @@ export async function openViewer(char, startIndex = 0) {
     const content = document.getElementById('galleryViewerContent');
     const emptyState = document.getElementById('galleryViewerEmpty');
     
-    modal?.classList.add('visible');
+    revealViewer(modal);
     loader?.classList.remove('hidden');
     content?.classList.add('hidden');
     emptyState?.classList.add('hidden');
@@ -117,13 +125,13 @@ export async function openViewer(char, startIndex = 0) {
         console.error('[GalleryViewer] Failed to load gallery:', err);
         loader?.classList.add('hidden');
         emptyState?.classList.remove('hidden');
-        document.getElementById('galleryViewerEmptyText').textContent = 'Failed to load gallery images';
+        document.getElementById('galleryViewerEmptyText').textContent = clLocaleText("ui.failed-to-load-gallery-images-044c2e52");
     }
 }
 
 export function openViewerWithImages(images, startIndex = 0, title = 'Gallery', folderName = null) {
     if (!images || images.length === 0) {
-        CoreAPI.showToast('No images to display', 'error');
+        CoreAPI.showToast(clLocaleText("ui.no-images-to-display-68f46ad5"), 'error');
         return;
     }
     
@@ -139,7 +147,7 @@ export function openViewerWithImages(images, startIndex = 0, title = 'Gallery', 
     const content = document.getElementById('galleryViewerContent');
     const emptyState = document.getElementById('galleryViewerEmpty');
     
-    modal?.classList.add('visible');
+    revealViewer(modal);
     loader?.classList.add('hidden');
     content?.classList.remove('hidden');
     emptyState?.classList.add('hidden');
@@ -174,6 +182,8 @@ export function closeViewer() {
     }
     
     modal?.classList.remove('visible');
+    if (viewerOpener?.getClientRects().length) viewerOpener.focus({ preventScroll:true });
+    viewerOpener = null;
     _preloadedUrls.clear();
     _hidePlaceholder();
     _gvThumbObserver?.disconnect();
@@ -248,7 +258,7 @@ async function fetchGalleryImages(char) {
 function updateCharacterInfo(char) {
     const nameEl = document.getElementById('galleryViewerCharName');
     if (nameEl) {
-        nameEl.textContent = char.name || 'Character';
+        nameEl.textContent = char.name || clLocaleText("ui.character-3dbc743c");
     }
 }
 
@@ -949,21 +959,21 @@ function injectModal() {
     if (document.getElementById('galleryViewerModal')) return;
     
     const modalHtml = `
-    <div id="galleryViewerModal" class="gv-modal">
+    <div id="galleryViewerModal" class="gv-modal" role="dialog" aria-modal="true" aria-labelledby="galleryViewerCharName">
         <div class="gv-container">
             <!-- Header -->
             <div class="gv-header">
                 <div class="gv-header-left">
                     <i class="fa-solid fa-images"></i>
-                    <span id="galleryViewerCharName">Character</span>
+                    <span data-cl-i18n-text="ui.character-3dbc743c" id="galleryViewerCharName">Character</span>
                     <span class="gv-separator">•</span>
                     <span id="galleryViewerCounter">0 / 0</span>
                 </div>
                 <div class="gv-header-right">
-                    <button id="galleryViewerOpenBtn" class="gv-btn" title="Open in new tab">
+                    <button data-cl-i18n-title="ui.open-in-new-tab" id="galleryViewerOpenBtn" class="gv-btn" title="Open in new tab">
                         <i class="fa-solid fa-external-link-alt"></i>
                     </button>
-                    <button id="galleryViewerClose" class="gv-btn gv-close-btn" title="Close (Esc)">
+                    <button data-cl-i18n-title="ui.close-esc" id="galleryViewerClose" class="gv-btn gv-close-btn" title="Close (Esc)">
                         <i class="fa-solid fa-xmark"></i>
                     </button>
                 </div>
@@ -974,18 +984,18 @@ function injectModal() {
                 <!-- Loading state -->
                 <div id="galleryViewerLoader" class="gv-loader">
                     <i class="fa-solid fa-spinner fa-spin"></i>
-                    <span>Loading gallery...</span>
+                    <span data-cl-i18n-text="ui.loading-gallery">Loading gallery...</span>
                 </div>
                 
                 <!-- Empty state -->
                 <div id="galleryViewerEmpty" class="gv-empty hidden">
                     <i class="fa-solid fa-image"></i>
-                    <span id="galleryViewerEmptyText">No gallery images found</span>
+                    <span data-cl-i18n-text="ui.no-gallery-images-found" id="galleryViewerEmptyText">No gallery images found</span>
                 </div>
                 
                 <!-- Image viewer -->
                 <div id="galleryViewerContent" class="gv-content hidden">
-                    <button id="galleryViewerPrev" class="gv-nav gv-nav-prev" title="Previous (←)">
+                    <button data-cl-i18n-title="ui.previous-2" id="galleryViewerPrev" class="gv-nav gv-nav-prev" title="Previous (←)">
                         <i class="fa-solid fa-chevron-left"></i>
                     </button>
                     
@@ -998,7 +1008,7 @@ function injectModal() {
                         <div id="galleryViewerZoomIndicator" class="gv-zoom-indicator">100%</div>
                     </div>
                     
-                    <button id="galleryViewerNext" class="gv-nav gv-nav-next" title="Next (→)">
+                    <button data-cl-i18n-title="ui.next-2" id="galleryViewerNext" class="gv-nav gv-nav-next" title="Next (→)">
                         <i class="fa-solid fa-chevron-right"></i>
                     </button>
                 </div>

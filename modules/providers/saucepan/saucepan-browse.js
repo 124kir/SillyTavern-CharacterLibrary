@@ -1,3 +1,7 @@
+import { t as clLocaleLabel } from '../../i18n.js';
+import { markupText as clLocaleMarkup } from '../../i18n.js';
+import { t as clLocaleText } from '../../i18n.js';
+import { attachLocalComparison, onlineCard, reviewOnlineImport, publicCardFields } from '../smart-import.js';
 // SaucepanBrowseView -- standalone Saucepan (saucepan.ai) browse/search UI for
 // the Online tab. Single-source provider:
 //   - Search / sort / faceted (tri-state) tag filtering via the Saucepan API
@@ -43,10 +47,6 @@ const {
     debugLog,
     getSetting,
     setSetting,
-    checkCharacterForDuplicatesAsync,
-    showPreImportDuplicateWarning,
-    deleteCharacter,
-    getCharacterGalleryId,
     formatRichText,
     safePurify,
     renderCreatorNotesSecure,
@@ -163,13 +163,7 @@ function getAvatar(hit) {
 
 function isCharInLocalLibrary(hit) {
     const id = getCharId(hit);
-    if (id && view._lookup.byProviderId.has(String(id))) return true;
-
-    const name = (hit.name || '').toLowerCase().trim();
-    const creator = getCreatorName(hit).toLowerCase().trim();
-    if (name && creator && view._lookup.byNameAndCreator.has(`${name}|${creator}`)) return true;
-
-    return false;
+    return !!id && view._lookup.byProviderId.has(String(id));
 }
 
 function isCharPossibleMatchObj(c) {
@@ -250,15 +244,15 @@ function cycleTagStateTri(btn, state) {
     if (state === 'include') {
         btn.classList.add('state-include');
         btn.innerHTML = '<i class="fa-solid fa-check"></i>';
-        btn.title = 'Included, click to exclude';
+        btn.title = clLocaleText("ui.included-click-to-exclude-87b4e7a1");
     } else if (state === 'exclude') {
         btn.classList.add('state-exclude');
         btn.innerHTML = '<i class="fa-solid fa-minus"></i>';
-        btn.title = 'Excluded, click to clear';
+        btn.title = clLocaleText("ui.excluded-click-to-clear-c865d42b");
     } else {
         btn.classList.add('state-neutral');
         btn.innerHTML = '';
-        btn.title = 'Neutral, click to include';
+        btn.title = clLocaleText("ui.neutral-click-to-include-5905ffce");
     }
 }
 
@@ -272,7 +266,7 @@ function updateTagsButton() {
         if (label) label.innerHTML = `Tags <span class="tag-count">(${count})</span>`;
     } else {
         btn.classList.remove('has-filters');
-        if (label) label.textContent = 'Tags';
+        if (label) label.textContent = clLocaleText("ui.tags");
     }
 }
 
@@ -286,7 +280,7 @@ function updateFandomsButton() {
         if (label) label.innerHTML = `Fandoms <span class="tag-count">(${count})</span>`;
     } else {
         btn.classList.remove('has-filters');
-        if (label) label.textContent = 'Fandoms';
+        if (label) label.textContent = clLocaleText("ui.fandoms-4a51ab98");
     }
 }
 
@@ -299,7 +293,7 @@ function renderSaucepanTagsList(filter = '') {
     const filtered = filter ? all.filter(t => t.includes(filterLower)) : all;
 
     if (filtered.length === 0) {
-        container.innerHTML = '<div class="browse-tags-empty">No matching tags</div>';
+        container.innerHTML = '<div data-cl-i18n-text="ui.no-matching-tags" class="browse-tags-empty">No matching tags</div>';
         return;
     }
 
@@ -382,7 +376,7 @@ function renderSaucepanFandomsList(filter = '') {
 
     const all = Array.isArray(_saucepanFandomList) ? _saucepanFandomList : [];
     if (all.length === 0) {
-        container.innerHTML = '<div class="browse-tags-empty">Loading fandoms...</div>';
+        container.innerHTML = "<div data-cl-i18n-text=\"ui.loading-fandoms-da12c447\" class=\"browse-tags-empty\">Loading fandoms...</div>";
         return;
     }
 
@@ -394,7 +388,7 @@ function renderSaucepanFandomsList(filter = '') {
         : all;
 
     if (filtered.length === 0) {
-        container.innerHTML = '<div class="browse-tags-empty">No matching fandoms</div>';
+        container.innerHTML = '<div data-cl-i18n-text="ui.no-matching-fandoms" class="browse-tags-empty">No matching fandoms</div>';
         return;
     }
 
@@ -454,15 +448,15 @@ function renderSaucepanFandomsList(filter = '') {
 // ========================================
 
 const SAUCEPAN_SORT_OPTIONS = [
-    { value: 'saucepan_new', label: '🆕 New' },
-    { value: 'saucepan_trending', label: '🔥 Trending' },
-    { value: 'saucepan_popular', label: '👑 Popular' },
+    { value: 'saucepan_new', get label() { return clLocaleLabel("ui.new-ee3747e0"); } },
+    { value: 'saucepan_trending', get label() { return clLocaleLabel("ui.trending-7874fd3b"); } },
+    { value: 'saucepan_popular', get label() { return clLocaleLabel("ui.popular-42e18227"); } },
 ];
 
 const CREATOR_SORT_OPTIONS = [
-    { value: 'chat_count', label: '💬 Most Messages' },
-    { value: 'newest', label: '🆕 Newest' },
-    { value: 'oldest', label: '🕐 Oldest' },
+    { value: 'chat_count', get label() { return clLocaleLabel("ui.most-messages-14f38601"); } },
+    { value: 'newest', get label() { return clLocaleLabel("ui.newest-687de836"); } },
+    { value: 'oldest', get label() { return clLocaleLabel("ui.oldest-0cd893d5"); } },
 ];
 
 function buildSortOptionsHtml(selected) {
@@ -515,12 +509,12 @@ function createSaucepanCard(hit) {
 
     const badges = [];
     if (inLibrary) {
-        badges.push('<span class="browse-feature-badge in-library" title="In Your Library"><i class="fa-solid fa-check"></i></span>');
+        badges.push('<span data-cl-i18n-title="ui.in-your-library" class="browse-feature-badge in-library" title="In Your Library"><i class="fa-solid fa-check"></i></span>');
     } else if (possibleMatch) {
         badges.push(`<span class="browse-feature-badge possible-library pl-${possibleTier.tier}" title="${possibleTier.tooltip}"><i class="fa-solid fa-check"></i></span>`);
     }
 
-    const nsfwBadge = isNsfw(hit) ? '<span class="browse-nsfw-badge">NSFW</span>' : '';
+    const nsfwBadge = isNsfw(hit) ? '<span data-cl-i18n-text="ui.nsfw" class="browse-nsfw-badge">NSFW</span>' : '';
 
     const createdDate = getCreatedDate(hit);
     const dateInfo = createdDate ? `<span class="browse-card-date"><i class="fa-solid fa-clock"></i> ${createdDate}</span>` : '';
@@ -532,14 +526,14 @@ function createSaucepanCard(hit) {
 
     let statsHtml = '';
     if (chatCount || msgCount || favCount) {
-        statsHtml = `<span class="browse-card-stat" title="Chats"><i class="fa-solid fa-comments"></i> ${formatNumber(chatCount)}</span>`;
+        statsHtml = `<span data-cl-i18n-title="ui.chats" class="browse-card-stat" title="Chats"><i class="fa-solid fa-comments"></i> ${formatNumber(chatCount)}</span>`;
         if (favCount) {
-            statsHtml += `<span class="browse-card-stat" title="Favorites"><i class="fa-solid fa-heart"></i> ${formatNumber(favCount)}</span>`;
+            statsHtml += `<span data-cl-i18n-title="ui.favorites" class="browse-card-stat" title="Favorites"><i class="fa-solid fa-heart"></i> ${formatNumber(favCount)}</span>`;
         } else {
-            statsHtml += `<span class="browse-card-stat" title="Messages"><i class="fa-solid fa-envelope"></i> ${formatNumber(msgCount)}</span>`;
+            statsHtml += `<span data-cl-i18n-title="ui.messages" class="browse-card-stat" title="Messages"><i class="fa-solid fa-envelope"></i> ${formatNumber(msgCount)}</span>`;
         }
     } else if (totalTokens) {
-        statsHtml = `<span class="browse-card-stat" title="Total Tokens"><i class="fa-solid fa-text-width"></i> ${formatNumber(totalTokens)}</span>`;
+        statsHtml = `<span data-cl-i18n-title="ui.total-tokens" class="browse-card-stat" title="Total Tokens"><i class="fa-solid fa-text-width"></i> ${formatNumber(totalTokens)}</span>`;
     }
 
     const cardClass = inLibrary ? 'browse-card in-library' : possibleMatch ? 'browse-card possible-library' : 'browse-card';
@@ -553,7 +547,7 @@ function createSaucepanCard(hit) {
             </div>
             <div class="browse-card-body">
                 <div class="browse-card-name">${escapeHtml(label)}</div>
-                ${creatorName ? `<span class="browse-card-creator-link" data-author="${escapeHtml(creatorName)}" title="Click to see all characters by ${escapeHtml(creatorName)}">${escapeHtml(creatorName)}</span>` : ''}
+                ${creatorName ? `<span class="browse-card-creator-link" data-author="${escapeHtml(creatorName)}" title="${clLocaleMarkup("ui.click-to-see-all-characters-by-adeb0408", [(escapeHtml(creatorName))])}">${escapeHtml(creatorName)}</span>` : ''}
                 <div class="browse-card-tags">
                     ${tags.map(t => `<span class="browse-card-tag" title="${escapeHtml(t)}">${escapeHtml(t)}</span>`).join('')}
                 </div>
@@ -637,7 +631,7 @@ async function loadCharacters(append = false) {
 
     if (loadMoreBtn) {
         loadMoreBtn.disabled = true;
-        loadMoreBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Loading...';
+        loadMoreBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.loading", []) + "");
     }
 
     try {
@@ -658,7 +652,9 @@ async function loadCharacters(append = false) {
                     full = full.slice();
                 }
                 sortCreatorResults(full, saucepanCreatorSortMode);
+                if (thisToken !== saucepanLoadToken) return;
                 _saucepanCreatorFullList = full;
+                updateCreatorFollowButton();
                 list = full.slice(0, PAGE_SIZE);
                 total = full.length;
             } else {
@@ -739,7 +735,7 @@ async function loadCharacters(append = false) {
     } catch (err) {
         if (thisToken !== saucepanLoadToken) return;
         console.error('[SaucepanBrowse] Load error:', err);
-        showToast(`Saucepan load failed: ${err.message}`, 'error');
+        showToast(clLocaleText("ui.saucepan-load-failed-1e69e957", { p0: (err.message) }), 'error');
         if (!append && grid) {
             renderBrowseError(grid, {
                 provider: 'saucepan',
@@ -754,7 +750,7 @@ async function loadCharacters(append = false) {
             saucepanIsLoading = false;
             if (loadMoreBtn) {
                 loadMoreBtn.disabled = false;
-                loadMoreBtn.innerHTML = '<i class="fa-solid fa-plus"></i> Load More';
+                loadMoreBtn.innerHTML = ("<i class=\"fa-solid fa-plus\"></i>" + " " + clLocaleMarkup("ui.load-more", []) + "");
             }
         }
     }
@@ -786,6 +782,7 @@ function browseCreator(handle, opts = {}) {
     saucepanCreatorHandle = handle;
     saucepanCreatorName = opts.name || handle;
     _saucepanCreatorFullList = [];
+    updateCreatorFollowButton();
     saucepanCurrentOffset = 0;
     saucepanCharacters = [];
     saucepanHasMore = true;
@@ -808,6 +805,28 @@ function browseCreator(handle, opts = {}) {
 
     updateSortOptions();
     loadCharacters(false);
+}
+
+function updateCreatorFollowButton() {
+    const btn = document.getElementById('saucepanFollowCreatorBtn');
+    if (!btn) return;
+    const datacat = window.ProviderRegistry?.getProvider('datacat')?.browseView;
+    btn.classList.toggle('hidden', !datacat);
+    const creatorId = _saucepanCreatorFullList[0]?.creator_id;
+    const subscribed = Boolean(datacat?.getSaucepanSubscription(saucepanCreatorHandle, creatorId));
+    btn.disabled = !subscribed && !creatorId;
+    btn.classList.toggle('active', subscribed);
+    btn.setAttribute('aria-pressed', String(subscribed));
+    btn.title = clLocaleText(subscribed ? "ui.unfollow-this-creator-c88cabaf" : "ui.follow-this-creator-2ab623c0");
+    btn.querySelector('i').className = (subscribed ? 'fa-solid' : 'fa-regular') + ' fa-heart';
+    const label = btn.querySelector('span');
+    const key = subscribed ? 'ui.following' : 'ui.follow';
+    label.dataset.clI18nText = key;
+    label.textContent = clLocaleText(key);
+    btn.onclick = () => {
+        datacat?.toggleSaucepanSubscription(saucepanCreatorHandle, _saucepanCreatorFullList[0]?.creator_id);
+        updateCreatorFollowButton();
+    };
 }
 
 function clearCreatorFilter() {
@@ -875,7 +894,7 @@ function performCreatorSearch() {
     const input = document.getElementById('saucepanCreatorSearchInput');
     const query = input?.value.trim();
     if (!query) {
-        showToast('Enter a Saucepan creator handle or URL', 'warning');
+        showToast(clLocaleText("ui.enter-a-saucepan-creator-handle-or-68129e9a"), 'warning');
         return;
     }
     input.value = '';
@@ -898,11 +917,11 @@ async function fetchCompanionAndOpenPreview(companionId) {
             // Restore the grid behind the modal.
             renderGrid(saucepanCharacters, false);
         } else {
-            showToast('Companion not found on Saucepan', 'warning');
+            showToast(clLocaleText("ui.companion-not-found-on-saucepan-a4adac2f"), 'warning');
             renderGrid(saucepanCharacters, false);
         }
     } catch (err) {
-        showToast(`Lookup failed: ${err.message}`, 'error');
+        showToast(clLocaleText("ui.lookup-failed-4c67cd1a", { p0: (err.message) }), 'error');
         renderGrid(saucepanCharacters, false);
     }
 }
@@ -916,12 +935,12 @@ function updateNsfwToggle() {
     if (!btn) return;
     if (saucepanNsfwEnabled) {
         btn.classList.add('active');
-        btn.innerHTML = '<i class="fa-solid fa-fire"></i> <span>NSFW On</span>';
-        btn.title = 'NSFW content enabled. Click to show SFW only';
+        btn.innerHTML = '<i class="fa-solid fa-fire"></i> <span data-cl-i18n-text="ui.nsfw-on">NSFW On</span>';
+        btn.title = clLocaleText("ui.nsfw-content-enabled-click-to-show-e8d381c8");
     } else {
         btn.classList.remove('active');
-        btn.innerHTML = '<i class="fa-solid fa-shield-halved"></i> <span>SFW Only</span>';
-        btn.title = 'Showing SFW only. Click to include NSFW';
+        btn.innerHTML = '<i class="fa-solid fa-shield-halved"></i> <span data-cl-i18n-text="ui.sfw-only">SFW Only</span>';
+        btn.title = clLocaleText("ui.showing-sfw-only-click-to-include-4510c1e0");
     }
 }
 
@@ -938,8 +957,8 @@ function updateFiltersButtonState() {
     const count = [saucepanFilterHideOwned, saucepanFilterHidePossible, saucepanShowLocked].filter(Boolean).length;
     btn.classList.toggle('has-filters', count > 0);
     btn.innerHTML = count > 0
-        ? `<i class="fa-solid fa-sliders"></i> Features (${count})`
-        : '<i class="fa-solid fa-sliders"></i> <span>Features</span>';
+        ? `<i class="fa-solid fa-sliders"></i> ${clLocaleMarkup("ui.features-a644e97c", [(count)])}`
+        : '<i class="fa-solid fa-sliders"></i> <span data-cl-i18n-text="ui.features">Features</span>';
 }
 
 // ========================================
@@ -949,8 +968,8 @@ function updateFiltersButtonState() {
 function renderLockedDefBanner() {
     return buildProviderNotice({
         kind: 'locked',
-        title: 'Locked Definition',
-        message: "This Saucepan companion's definition is not publicly available. Native extraction cannot retrieve the character body, so importing would produce an incomplete card.",
+        title: clLocaleText("ui.locked-definition-d8566613"),
+        message: clLocaleText("ui.this-saucepan-companion-s-definition-is-ff2df18a"),
     });
 }
 
@@ -963,33 +982,33 @@ function setImportButtonState(state, hit) {
         case 'loading':
             btn.disabled = true;
             btn.classList.add('secondary');
-            btn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> Loading...';
+            btn.innerHTML = ("<i class=\"fa-solid fa-circle-notch fa-spin\"></i>" + " " + clLocaleMarkup("ui.loading", []) + "");
             break;
         case 'auth':
             btn.disabled = false;
             btn.classList.add('primary');
             btn.dataset.authNeeded = '1';
-            btn.innerHTML = '<i class="fa-solid fa-key"></i> Configure Token';
+            btn.innerHTML = ("<i class=\"fa-solid fa-key\"></i>" + " " + clLocaleMarkup("ui.configure-token", []) + "");
             break;
         case 'unavailable':
             btn.disabled = true;
             btn.classList.add('secondary');
-            btn.innerHTML = '<i class="fa-solid fa-ban"></i> Unavailable';
+            btn.innerHTML = ("<i class=\"fa-solid fa-ban\"></i>" + " " + clLocaleMarkup("ui.unavailable", []) + "");
             break;
         case 'inLibrary':
             btn.disabled = false;
             btn.classList.add('secondary');
-            btn.innerHTML = '<i class="fa-solid fa-check"></i> In Library';
+            btn.innerHTML = ("<i class=\"fa-solid fa-check\"></i>" + " " + clLocaleMarkup("ui.in-library-c6672811", []) + "");
             break;
         case 'import': {
             btn.disabled = false;
             const possible = view.isCharPossibleMatch(hit?.name || '', getCreatorName(hit));
             if (possible) {
                 btn.classList.add('warning');
-                btn.innerHTML = '<i class="fa-solid fa-download"></i> Import (Possible Match)';
+                btn.innerHTML = ("<i class=\"fa-solid fa-download\"></i>" + " " + clLocaleMarkup("ui.import-possible-match-6c8c9a87", []) + "");
             } else {
                 btn.classList.add('primary');
-                btn.innerHTML = '<i class="fa-solid fa-download"></i> Import';
+                btn.innerHTML = ("<i class=\"fa-solid fa-download\"></i>" + " " + clLocaleMarkup("ui.import", []) + "");
             }
             break;
         }
@@ -1011,6 +1030,11 @@ function updateSaucepanTagline(blurb, charName) {
     }
 }
 
+function smartCard(hit) {
+    const fields = publicCardFields(hit._v2Card?.data, { name:hit.name, creator:getCreatorName(hit) });
+    return onlineCard('saucepan', getCharId(hit), fields, { avatarUrl:getAvatar(hit) });
+}
+
 function openPreviewModal(hit) {
     saucepanSelectedChar = hit;
 
@@ -1021,6 +1045,7 @@ function openPreviewModal(hit) {
 
     const modal = document.getElementById('saucepanCharModal');
     if (!modal) return;
+    attachLocalComparison(modal, 'saucepanImportBtn', () => smartCard(hit));
     CoreAPI.resetBrowseSectionCollapseState(modal);
 
     const charId = getCharId(hit);
@@ -1050,7 +1075,7 @@ function openPreviewModal(hit) {
     const openBtn = document.getElementById('saucepanOpenInBrowserBtn');
     if (openBtn) {
         openBtn.href = saucepanCompanionUrl(charId);
-        openBtn.title = 'Open on Saucepan';
+        openBtn.title = clLocaleText("ui.open-on-saucepan");
     }
 
     // Stats
@@ -1061,7 +1086,7 @@ function openPreviewModal(hit) {
     if (chatsEl) chatsEl.textContent = formatNumber(getChatCount(hit));
     if (favsEl) favsEl.textContent = formatNumber(getFavCount(hit));
     if (tokensEl) tokensEl.textContent = formatNumber(getTotalTokens(hit));
-    if (dateEl) dateEl.textContent = getCreatedDate(hit) || 'Unknown';
+    if (dateEl) dateEl.textContent = getCreatedDate(hit) || clLocaleText("ui.unknown");
 
     // Tags
     const tagsEl = document.getElementById('saucepanCharTags');
@@ -1162,9 +1187,9 @@ function renderTokenCTA({ locked = false } = {}) {
             kind: 'info',
             layout: 'cta',
             icon: 'fa-solid fa-key',
-            message: "A Saucepan token is required to load this character's full definition.",
-            hint: 'Log in or paste a Bearer token in the Saucepan account settings to enable native extraction.',
-            actions: [{ key: 'auth', label: 'Configure Token', icon: 'fa-solid fa-right-to-bracket' }],
+            message: clLocaleText("ui.a-saucepan-token-is-required-to-95999bd6"),
+            hint: clLocaleText("ui.log-in-or-paste-a-bearer-1cd89260"),
+            actions: [{ key: 'auth', get label() { return clLocaleLabel("ui.configure-token"); }, icon: 'fa-solid fa-right-to-bracket' }],
         });
         el.querySelector('[data-notice-action="auth"]')?.addEventListener('click', () => openSaucepanAuthUI());
     }
@@ -1189,24 +1214,24 @@ function renderExtractionUnavailable({ locked = false } = {}) {
             ? buildProviderNotice({
                 kind: 'locked',
                 layout: 'cta',
-                message: "This companion's definition is locked by its creator.",
-                hint: 'Native extraction cannot retrieve the character body. You can still import an incomplete card: portrait, greetings, tags, and the public blurb, with no definition.',
-                actions: [{ key: 'partial', label: 'Import anyway', icon: 'fa-solid fa-download', variant: 'secondary' }],
+                message: clLocaleText("ui.this-companion-s-definition-is-locked-47edeb17"),
+                hint: clLocaleText("ui.native-extraction-cannot-retrieve-the-character-ffd97ebf"),
+                actions: [{ key: 'partial', get label() { return clLocaleLabel("ui.import-anyway-c6e83d62"); }, icon: 'fa-solid fa-download', variant: 'secondary' }],
             })
             : buildProviderNotice({
                 kind: 'warning',
                 layout: 'cta',
-                message: "Could not load this character's definition.",
+                message: clLocaleText("ui.could-not-load-this-character-s-d726467e"),
             });
         el.querySelector('[data-notice-action="partial"]')?.addEventListener('click', async () => {
             if (!saucepanSelectedChar) return;
             const btn = el.querySelector('[data-notice-action="partial"]');
-            if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Importing...'; }
+            if (btn) { btn.disabled = true; btn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.importing-89a91ff8", []) + ""); }
             try {
                 await importSaucepanCharacter(saucepanSelectedChar, { allowPartial: true });
             } finally {
                 const again = el.querySelector('[data-notice-action="partial"]');
-                if (again) { again.disabled = false; again.innerHTML = '<i class="fa-solid fa-download"></i> Import anyway'; }
+                if (again) { again.disabled = false; again.innerHTML = ("<i class=\"fa-solid fa-download\"></i>" + " " + clLocaleMarkup("ui.import-anyway-c6e83d62", []) + ""); }
             }
         });
     }
@@ -1437,65 +1462,23 @@ async function importSaucepanCharacter(hit, opts = {}) {
     const importBtn = document.getElementById('saucepanImportBtn');
     if (importBtn) {
         importBtn.disabled = true;
-        importBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Checking...';
+        importBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.checking", []) + "");
     }
-
-    let inheritedGalleryId = null;
 
     try {
         if (saucepanDetailFetchPromise) {
             try { await saucepanDetailFetchPromise; } catch { /* ignore */ }
         }
 
-        // Prefer the natively-extracted V2 for a richer duplicate check.
-        const v2 = hit._v2Card?.data || null;
-        const charName = v2?.name || hit.name || '';
-        const charCreator = v2?.creator || getCreatorName(hit) || '';
+        if (!await reviewOnlineImport(smartCard(hit))) return;
 
-        const duplicateMatches = await checkCharacterForDuplicatesAsync({
-            name: charName,
-            creator: charCreator,
-            fullPath: String(charId),
-            description: v2?.description || '',
-            first_mes: v2?.first_mes || '',
-            scenario: v2?.scenario || '',
-        });
-
-        if (duplicateMatches && duplicateMatches.length > 0) {
-            if (importBtn) importBtn.innerHTML = '<i class="fa-solid fa-exclamation-triangle"></i> Duplicate found...';
-
-            const avatarUrl = resolveSaucepanImageUrl(hit.avatar || '') || '/img/ai4.png';
-            const result = await showPreImportDuplicateWarning({
-                name: charName,
-                creator: charCreator,
-                fullPath: String(charId),
-                avatarUrl,
-            }, duplicateMatches);
-
-            if (result.choice === 'skip') {
-                showToast('Import cancelled', 'info');
-                setImportButtonState(failState, hit);
-                return;
-            }
-
-            if (result.choice === 'replace') {
-                const toReplace = duplicateMatches[0].char;
-                inheritedGalleryId = getCharacterGalleryId(toReplace);
-                if (importBtn) importBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Replacing...';
-                const deleteSuccess = await deleteCharacter(toReplace, false);
-                if (!deleteSuccess) {
-                    console.warn('[SaucepanBrowse] Could not delete existing character, proceeding anyway');
-                }
-            }
-        }
-
-        if (importBtn) importBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Importing...';
+        if (importBtn) importBtn.innerHTML = ("<i class=\"fa-solid fa-spinner fa-spin\"></i>" + " " + clLocaleMarkup("ui.importing-89a91ff8", []) + "");
 
         const provider = CoreAPI.getProvider('saucepan');
         if (!provider?.importCharacter) throw new Error('Saucepan provider not available');
 
         // The provider re-runs native extraction and downloads the avatar.
-        const result = await provider.importCharacter(charId, hit, { inheritedGalleryId, allowPartial: !!opts.allowPartial });
+        const result = await provider.importCharacter(charId, hit, { allowPartial: !!opts.allowPartial });
         if (!result.success) throw new Error(result.error || 'Import failed');
 
         const mediaUrls = result.embeddedMediaUrls || [];
@@ -1538,7 +1521,7 @@ async function importSaucepanCharacter(hit, opts = {}) {
         });
     } catch (err) {
         console.error('[SaucepanBrowse] Import failed:', err);
-        showToast(`Import failed: ${err.message}`, 'error');
+        showToast(clLocaleText("ui.import-failed-6b6cfa63", { p0: (err.message) }), 'error');
         setImportButtonState(failState, hit);
     }
 }
@@ -1561,7 +1544,7 @@ function markCardAsImported(charId) {
     if (badgesEl) {
         badgesEl.querySelector('.possible-library')?.remove();
         if (!badgesEl.querySelector('.in-library')) {
-            badgesEl.insertAdjacentHTML('afterbegin', '<span class="browse-feature-badge in-library" title="In Your Library"><i class="fa-solid fa-check"></i></span>');
+            badgesEl.insertAdjacentHTML('afterbegin', '<span data-cl-i18n-title="ui.in-your-library" class="browse-feature-badge in-library" title="In Your Library"><i class="fa-solid fa-check"></i></span>');
         }
     }
 }
@@ -1585,7 +1568,7 @@ function openSaucepanAuthUI() {
         group?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         document.getElementById('settingsSaucepanHandle')?.focus?.();
     });
-    if (!opened) showToast('Open Settings to configure your Saucepan account.', 'info');
+    if (!opened) showToast(clLocaleText("ui.open-settings-to-configure-your-saucepan-9c174975"), 'info');
 }
 
 // ========================================
@@ -1986,9 +1969,9 @@ class SaucepanBrowseView extends BrowseView {
     getSettingsConfig() {
         return {
             browseSortOptions: [
-                { value: 'saucepan_new', label: 'New' },
-                { value: 'saucepan_trending', label: 'Trending' },
-                { value: 'saucepan_popular', label: 'Popular' },
+                { value: 'saucepan_new', get label() { return clLocaleLabel("ui.new-05466283"); } },
+                { value: 'saucepan_trending', get label() { return clLocaleLabel("ui.trending-ddfe68ad"); } },
+                { value: 'saucepan_popular', get label() { return clLocaleLabel("ui.popular-2a7deddb"); } },
             ],
             followingSortOptions: [],
             viewModes: [],
@@ -2024,20 +2007,20 @@ class SaucepanBrowseView extends BrowseView {
         return `
             <!-- Sort -->
             <div class="browse-sort-container">
-                <select id="saucepanSortSelect" class="glass-select" title="Sort order">
+                <select data-cl-i18n-title="ui.sort-order-799585ae" id="saucepanSortSelect" class="glass-select" title="Sort order">
                     ${buildSortOptionsHtml(saucepanSortMode)}
                 </select>
             </div>
 
             <!-- Tags -->
             <div class="browse-tags-dropdown-container" style="position: relative;">
-                <button id="saucepanTagsBtn" class="glass-btn" title="Tag filters">
-                    <i class="fa-solid fa-tags"></i> <span id="saucepanTagsBtnLabel">Tags</span>
+                <button data-cl-i18n-title="ui.tag-filters-1b5ae2db" id="saucepanTagsBtn" class="glass-btn" title="Tag filters">
+                    <i class="fa-solid fa-tags"></i> <span data-cl-i18n-text="ui.tags" id="saucepanTagsBtnLabel">Tags</span>
                 </button>
                 <div id="saucepanTagsDropdown" class="dropdown-menu browse-tags-dropdown hidden">
                     <div class="browse-tags-search-row">
-                        <input type="search" id="saucepanTagsSearchInput" placeholder="Search tags..." autocomplete="one-time-code">
-                        <button id="saucepanTagsClearBtn" class="glass-btn icon-only" title="Clear all tag filters">
+                        <input data-cl-i18n-placeholder="ui.search-tags-cfb5bae7" type="search" id="saucepanTagsSearchInput" placeholder="Search tags..." autocomplete="one-time-code">
+                        <button data-cl-i18n-title="ui.clear-all-tag-filters" id="saucepanTagsClearBtn" class="glass-btn icon-only" title="Clear all tag filters">
                             <i class="fa-solid fa-rotate-left"></i>
                         </button>
                     </div>
@@ -2047,13 +2030,13 @@ class SaucepanBrowseView extends BrowseView {
 
             <!-- Fandoms -->
             <div class="browse-tags-dropdown-container" style="position: relative;">
-                <button id="saucepanFandomsBtn" class="glass-btn" title="Fandom (franchise) filters">
-                    <i class="fa-solid fa-masks-theater"></i> <span id="saucepanFandomsBtnLabel">Fandoms</span>
+                <button data-cl-i18n-title="ui.fandom-franchise-filters-e401202c" id="saucepanFandomsBtn" class="glass-btn" title="Fandom (franchise) filters">
+                    <i class="fa-solid fa-masks-theater"></i> <span data-cl-i18n-text="ui.fandoms-4a51ab98" id="saucepanFandomsBtnLabel">Fandoms</span>
                 </button>
                 <div id="saucepanFandomsDropdown" class="dropdown-menu browse-tags-dropdown hidden">
                     <div class="browse-tags-search-row">
-                        <input type="search" id="saucepanFandomsSearchInput" placeholder="Search fandoms..." autocomplete="one-time-code">
-                        <button id="saucepanFandomsClearBtn" class="glass-btn icon-only" title="Clear all fandom filters">
+                        <input data-cl-i18n-placeholder="ui.search-fandoms-5e7ab6c4" type="search" id="saucepanFandomsSearchInput" placeholder="Search fandoms..." autocomplete="one-time-code">
+                        <button data-cl-i18n-title="ui.clear-all-fandom-filters-f9d5c3ee" id="saucepanFandomsClearBtn" class="glass-btn icon-only" title="Clear all fandom filters">
                             <i class="fa-solid fa-rotate-left"></i>
                         </button>
                     </div>
@@ -2063,26 +2046,26 @@ class SaucepanBrowseView extends BrowseView {
 
             <!-- Filters -->
             <div class="browse-more-filters" style="position: relative;">
-                <button id="saucepanFiltersBtn" class="glass-btn" title="Filter by character features">
-                    <i class="fa-solid fa-sliders"></i> <span>Features</span>
+                <button data-cl-i18n-title="ui.filter-by-character-features-053d043c" id="saucepanFiltersBtn" class="glass-btn" title="Filter by character features">
+                    <i class="fa-solid fa-sliders"></i> <span data-cl-i18n-text="ui.features">Features</span>
                 </button>
                 <div id="saucepanFiltersDropdown" class="dropdown-menu browse-features-dropdown hidden" style="width: 260px;">
-                    <div class="dropdown-section-title">Library:</div>
-                    <label class="filter-checkbox"><input type="checkbox" id="saucepanFilterHideOwned"> <i class="fa-solid fa-check"></i> Hide Owned Characters</label>
-                    <label class="filter-checkbox"><input type="checkbox" id="saucepanFilterHidePossible"> <i class="fa-solid fa-check" style="color: #f0a500;"></i> Hide Possible Matches</label>
-                    <div class="dropdown-section-title">Content:</div>
-                    <label class="filter-checkbox" title="Exclude gore, noncon, self-harm and other extreme-content tags (Saucepan's default content-warning list)"><input type="checkbox" id="saucepanHideExtreme"> <i class="fa-solid fa-triangle-exclamation" style="color: var(--cl-error-bright);"></i> Hide Extreme Content</label>
-                    <label class="filter-checkbox" title="Also list characters whose definition is locked by the creator; these can only be imported as incomplete cards"><input type="checkbox" id="saucepanShowLocked"> <i class="fa-solid fa-lock"></i> Show Locked Definitions</label>
+                    <div data-cl-i18n-text="ui.library-a357c0f3" class="dropdown-section-title">Library:</div>
+                    <label data-cl-i18n-text="ui.hide-owned-characters-116f50ea" class="filter-checkbox"><input type="checkbox" id="saucepanFilterHideOwned"> <i class="fa-solid fa-check"></i> Hide Owned Characters</label>
+                    <label data-cl-i18n-text="ui.hide-possible-matches-0a3e7870" class="filter-checkbox"><input type="checkbox" id="saucepanFilterHidePossible"> <i class="fa-solid fa-check" style="color: #f0a500;"></i> Hide Possible Matches</label>
+                    <div data-cl-i18n-text="ui.content-a9e0777d" class="dropdown-section-title">Content:</div>
+                    <label data-cl-i18n-title="ui.exclude-gore-noncon-self-harm-and-d3580135" data-cl-i18n-text="ui.hide-extreme-content-abd5db72" class="filter-checkbox" title="Exclude gore, noncon, self-harm and other extreme-content tags (Saucepan's default content-warning list)"><input type="checkbox" id="saucepanHideExtreme"> <i class="fa-solid fa-triangle-exclamation" style="color: var(--cl-error-bright);"></i> Hide Extreme Content</label>
+                    <label data-cl-i18n-title="ui.also-list-characters-whose-definition-is-bf8b7a80" data-cl-i18n-text="ui.show-locked-definitions-ba868250" class="filter-checkbox" title="Also list characters whose definition is locked by the creator; these can only be imported as incomplete cards"><input type="checkbox" id="saucepanShowLocked"> <i class="fa-solid fa-lock"></i> Show Locked Definitions</label>
                 </div>
             </div>
 
             <!-- NSFW toggle -->
-            <button id="saucepanNsfwToggle" class="glass-btn nsfw-toggle" title="Toggle NSFW content">
-                <i class="fa-solid fa-shield-halved"></i> <span>SFW Only</span>
+            <button data-cl-i18n-title="ui.toggle-nsfw-content-37b1c187" id="saucepanNsfwToggle" class="glass-btn nsfw-toggle" title="Toggle NSFW content">
+                <i class="fa-solid fa-shield-halved"></i> <span data-cl-i18n-text="ui.sfw-only">SFW Only</span>
             </button>
 
             <!-- Refresh -->
-            <button id="saucepanRefreshBtn" class="glass-btn icon-only" title="Refresh">
+            <button data-cl-i18n-title="ui.refresh" id="saucepanRefreshBtn" class="glass-btn icon-only" title="Refresh">
                 <i class="fa-solid fa-sync"></i>
             </button>
         `;
@@ -2096,8 +2079,8 @@ class SaucepanBrowseView extends BrowseView {
                 <div class="browse-search-bar">
                     <div class="browse-search-input-wrapper">
                         <i class="fa-solid fa-search"></i>
-                        <input type="search" id="saucepanSearchInput" placeholder="Search Saucepan or paste a companion URL..." autocomplete="one-time-code">
-                        <button id="saucepanClearSearchBtn" class="browse-search-clear hidden" title="Clear search">
+                        <input data-cl-i18n-placeholder="ui.search-saucepan-or-paste-a-companion-cdcf9144" type="search" id="saucepanSearchInput" placeholder="Search Saucepan or paste a companion URL..." autocomplete="one-time-code">
+                        <button data-cl-i18n-title="ui.clear-search" id="saucepanClearSearchBtn" class="browse-search-clear hidden" title="Clear search">
                             <i class="fa-solid fa-xmark"></i>
                         </button>
                         <button id="saucepanSearchBtn" class="browse-search-submit">
@@ -2107,8 +2090,8 @@ class SaucepanBrowseView extends BrowseView {
                     <div class="browse-creator-search">
                         <div class="browse-creator-search-wrapper">
                             <i class="fa-solid fa-user"></i>
-                            <input type="search" id="saucepanCreatorSearchInput" placeholder="Creator handle or URL..." autocomplete="one-time-code">
-                            <button id="saucepanCreatorSearchBtn" class="browse-search-submit" title="Browse a creator">
+                            <input data-cl-i18n-placeholder="ui.creator-handle-or-url-11bf2e37" type="search" id="saucepanCreatorSearchInput" placeholder="Creator handle or URL..." autocomplete="one-time-code">
+                            <button data-cl-i18n-title="ui.browse-a-creator-2f1a4a83" id="saucepanCreatorSearchBtn" class="browse-search-submit" title="Browse a creator">
                                 <i class="fa-solid fa-arrow-right"></i>
                             </button>
                         </div>
@@ -2119,13 +2102,16 @@ class SaucepanBrowseView extends BrowseView {
                 <div id="saucepanCreatorBanner" class="browse-author-banner hidden">
                     <div class="browse-author-banner-content">
                         <i class="fa-solid fa-bowl-food"></i>
-                        <span>Browsing characters by <strong id="saucepanCreatorBannerName">Creator</strong></span>
+                        <span data-cl-i18n-text="ui.browsing-characters-by-47f9e743">Browsing characters by <strong data-cl-i18n-text="ui.creator" id="saucepanCreatorBannerName">Creator</strong></span>
                     </div>
                     <div class="browse-author-banner-actions">
-                        <select id="saucepanCreatorSortSelect" class="glass-select" title="Sort creator's characters">
+                        <select data-cl-i18n-title="ui.sort-creator-s-characters" id="saucepanCreatorSortSelect" class="glass-select" title="Sort creator's characters">
                             ${CREATOR_SORT_OPTIONS.map(o => `<option value="${o.value}">${o.label}</option>`).join('')}
                         </select>
-                        <button id="saucepanClearCreatorBtn" class="glass-btn icon-only" title="Clear creator filter">
+                        <button id="saucepanFollowCreatorBtn" type="button" class="glass-btn hidden" aria-pressed="false">
+                            <i class="fa-regular fa-heart" aria-hidden="true"></i> <span data-cl-i18n-text="ui.follow">Follow</span>
+                        </button>
+                        <button data-cl-i18n-title="ui.clear-creator-filter" id="saucepanClearCreatorBtn" class="glass-btn icon-only" title="Clear creator filter">
                             <i class="fa-solid fa-times"></i>
                         </button>
                     </div>
@@ -2136,7 +2122,7 @@ class SaucepanBrowseView extends BrowseView {
 
                 <!-- Load More -->
                 <div class="browse-load-more" id="saucepanLoadMore" style="display: none;">
-                    <button id="saucepanLoadMoreBtn" class="glass-btn">
+                    <button data-cl-i18n-text="ui.load-more" id="saucepanLoadMoreBtn" class="glass-btn">
                         <i class="fa-solid fa-plus"></i> Load More
                     </button>
                 </div>
@@ -2154,17 +2140,17 @@ class SaucepanBrowseView extends BrowseView {
                 <div class="browse-char-header-info">
                     <img id="saucepanCharAvatar" src="/img/ai4.png" alt="" class="browse-char-avatar">
                     <div>
-                        <h2 id="saucepanCharName">Character Name</h2>
-                        <p class="browse-char-meta">
-                            by <a id="saucepanCharCreator" href="#" class="creator-link browse-meta-identity" title="Click to browse this creator's characters">Creator</a>
+                        <h2 data-cl-i18n-text="ui.character-name" id="saucepanCharName">Character Name</h2>
+                        <p data-cl-i18n-text="ui.by-0d5228c8" class="browse-char-meta">
+                            by <a data-cl-i18n-title="ui.click-to-browse-this-creator-s-characters" data-cl-i18n-text="ui.creator" id="saucepanCharCreator" href="#" class="creator-link browse-meta-identity" title="Click to browse this creator's characters">Creator</a>
                         </p>
                     </div>
                 </div>
                 <div class="modal-controls">
-                    <a id="saucepanOpenInBrowserBtn" href="#" target="_blank" class="action-btn secondary" title="Open on Saucepan">
+                    <a data-cl-i18n-title="ui.open-on-saucepan" data-cl-i18n-text="ui.open" id="saucepanOpenInBrowserBtn" href="#" target="_blank" class="action-btn secondary" title="Open on Saucepan">
                         <i class="fa-solid fa-external-link"></i> Open
                     </a>
-                    <button id="saucepanImportBtn" class="action-btn primary" title="Import to SillyTavern">
+                    <button data-cl-i18n-title="ui.import-to-sillytavern-9c56a5a8" data-cl-i18n-text="ui.import" id="saucepanImportBtn" class="action-btn primary" title="Import to SillyTavern">
                         <i class="fa-solid fa-download"></i> Import
                     </button>
                     <button class="close-btn" id="saucepanCharClose">&times;</button>
@@ -2177,25 +2163,25 @@ class SaucepanBrowseView extends BrowseView {
                 </div>
                 <div class="browse-char-meta-grid">
                     <div class="browse-char-stats">
-                        <div class="browse-stat">
+                        <div data-cl-i18n-text="ui.chats-7827098c" class="browse-stat">
                             <i class="fa-solid fa-comments"></i>
                             <span id="saucepanCharChats">0</span> chats
                         </div>
-                        <div class="browse-stat">
+                        <div data-cl-i18n-text="ui.favorites-63c8785b" class="browse-stat">
                             <i class="fa-solid fa-heart"></i>
                             <span id="saucepanCharFavorites">0</span> favorites
                         </div>
-                        <div class="browse-stat">
+                        <div data-cl-i18n-text="ui.tokens-77a66397" class="browse-stat">
                             <i class="fa-solid fa-text-width"></i>
                             <span id="saucepanCharTokens">0</span> tokens
                         </div>
-                        <div class="browse-stat" id="saucepanCharGreetingsStat" style="display: none;">
+                        <div data-cl-i18n-text="ui.greetings-a3661db7" class="browse-stat" id="saucepanCharGreetingsStat" style="display: none;">
                             <i class="fa-solid fa-comment-dots"></i>
                             <span id="saucepanCharGreetingsCount">0</span> greetings
                         </div>
                         <div class="browse-stat">
                             <i class="fa-solid fa-calendar"></i>
-                            <span id="saucepanCharDate">Unknown</span>
+                            <span data-cl-i18n-text="ui.unknown" id="saucepanCharDate">Unknown</span>
                         </div>
                     </div>
                     <div class="browse-char-tags" id="saucepanCharTags"></div>
@@ -2203,7 +2189,7 @@ class SaucepanBrowseView extends BrowseView {
 
                 <!-- Creator's Notes -->
                 <div class="browse-char-section" id="saucepanCharCreatorNotesSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="saucepanCharCreatorNotes" data-label="Creator's Notes" data-icon="fa-solid fa-feather-pointed" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="ui.creator-s-notes" class="browse-section-title" data-section="saucepanCharCreatorNotes" data-label="Creator's Notes" data-icon="fa-solid fa-feather-pointed" title="Click to expand">
                         <i class="fa-solid fa-feather-pointed"></i> Creator's Notes
                     </h3>
                     <div id="saucepanCharCreatorNotes" class="scrolling-text"></div>
@@ -2211,12 +2197,12 @@ class SaucepanBrowseView extends BrowseView {
 
                 <!-- Definition loading indicator -->
                 <div id="saucepanCharDefinitionLoading" class="browse-char-section" style="display: none;">
-                    <div style="color: var(--text-secondary, #888); padding: 8px 0;"><i class="fa-solid fa-spinner fa-spin"></i> Loading character definition...</div>
+                    <div data-cl-i18n-text="ui.loading-character-definition" style="color: var(--text-secondary, #888); padding: 8px 0;"><i class="fa-solid fa-spinner fa-spin"></i> Loading character definition...</div>
                 </div>
 
                 <!-- Description (character body) -->
                 <div class="browse-char-section" id="saucepanCharDescriptionSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="saucepanCharDescription" data-label="Description" data-icon="fa-solid fa-scroll" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="smart.field.description" class="browse-section-title" data-section="saucepanCharDescription" data-label="Description" data-icon="fa-solid fa-scroll" title="Click to expand">
                         <i class="fa-solid fa-scroll"></i> Description
                     </h3>
                     <div id="saucepanCharDescription" class="scrolling-text"></div>
@@ -2224,7 +2210,7 @@ class SaucepanBrowseView extends BrowseView {
 
                 <!-- Scenario -->
                 <div class="browse-char-section" id="saucepanCharScenarioSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="saucepanCharScenario" data-label="Scenario" data-icon="fa-solid fa-theater-masks" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="smart.field.scenario" class="browse-section-title" data-section="saucepanCharScenario" data-label="Scenario" data-icon="fa-solid fa-theater-masks" title="Click to expand">
                         <i class="fa-solid fa-theater-masks"></i> Scenario
                     </h3>
                     <div id="saucepanCharScenario" class="scrolling-text"></div>
@@ -2232,16 +2218,16 @@ class SaucepanBrowseView extends BrowseView {
 
                 <!-- Example Messages -->
                 <div class="browse-char-section browse-section-collapsed" id="saucepanCharMesExampleSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="saucepanCharMesExample" data-label="Example Messages" data-icon="fa-solid fa-comments" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="ui.example-messages" class="browse-section-title" data-section="saucepanCharMesExample" data-label="Example Messages" data-icon="fa-solid fa-comments" title="Click to expand">
                         <i class="fa-solid fa-comments"></i> Example Messages
-                        <span class="browse-section-inline-toggle" title="Toggle inline"><i class="fa-solid fa-chevron-down"></i></span>
+                        <span data-cl-i18n-title="ui.toggle-inline" class="browse-section-inline-toggle" title="Toggle inline"><i class="fa-solid fa-chevron-down"></i></span>
                     </h3>
                     <div id="saucepanCharMesExample" class="scrolling-text"></div>
                 </div>
 
                 <!-- First Message -->
                 <div class="browse-char-section" id="saucepanCharFirstMsgSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="saucepanCharFirstMsg" data-label="First Message" data-icon="fa-solid fa-message" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="ui.first-message" class="browse-section-title" data-section="saucepanCharFirstMsg" data-label="First Message" data-icon="fa-solid fa-message" title="Click to expand">
                         <i class="fa-solid fa-message"></i> First Message
                     </h3>
                     <div id="saucepanCharFirstMsg" class="scrolling-text first-message-preview"></div>
@@ -2249,7 +2235,7 @@ class SaucepanBrowseView extends BrowseView {
 
                 <!-- Alternate Greetings -->
                 <div class="browse-char-section" id="saucepanCharAltGreetingsSection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="browseAltGreetings" data-label="Alternate Greetings" data-icon="fa-solid fa-comments" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="ui.alternate-greetings" class="browse-section-title" data-section="browseAltGreetings" data-label="Alternate Greetings" data-icon="fa-solid fa-comments" title="Click to expand">
                         <i class="fa-solid fa-comments"></i> Alternate Greetings <span class="browse-section-count" id="saucepanCharAltGreetingsCount"></span>
                     </h3>
                     <div id="saucepanCharAltGreetings" class="browse-alt-greetings-list"></div>
@@ -2257,7 +2243,7 @@ class SaucepanBrowseView extends BrowseView {
 
                 <!-- Gallery (Saucepan portraits) -->
                 <div class="browse-char-section" id="saucepanCharGallerySection" style="display: none;">
-                    <h3 class="browse-section-title" data-section="saucepanCharGalleryGrid" data-label="Gallery" data-icon="fa-solid fa-images" title="Click to expand">
+                    <h3 data-cl-i18n-title="ui.click-to-expand" data-cl-i18n-text="ui.gallery" class="browse-section-title" data-section="saucepanCharGalleryGrid" data-label="Gallery" data-icon="fa-solid fa-images" title="Click to expand">
                         <i class="fa-solid fa-images"></i> Gallery <span class="browse-section-count" id="saucepanCharGalleryLabel"></span>
                     </h3>
                     <div id="saucepanCharGalleryGrid" class="browse-gallery-grid"></div>

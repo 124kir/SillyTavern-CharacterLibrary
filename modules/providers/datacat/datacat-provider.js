@@ -1,3 +1,4 @@
+import { t as clLocaleLabel } from '../../i18n.js';
 // DataCat Provider - implementation for datacat.run character source
 //
 // DataCat aggregates JanitorAI characters with its own REST API layer
@@ -54,13 +55,13 @@ class DatacatProvider extends ProviderBase {
     // deprecation notice instead of the old "experimental, expect rough edges" warning.
     get deprecated() { return true; }
     get disabledByDefault() { return true; }
-    get minClHelperVersion() { return '1.0.0'; }
+    get minClHelperVersion() { return '1.12.6'; }
     get browseView() { return datacatBrowseView; }
 
     get linkStatFields() {
         return {
-            stat1: { icon: 'fa-solid fa-comments', label: 'Chats' },
-            stat2: { icon: 'fa-solid fa-envelope', label: 'Messages' },
+            stat1: { icon: 'fa-solid fa-comments', get label() { return clLocaleLabel("ui.chats"); } },
+            stat2: { icon: 'fa-solid fa-envelope', get label() { return clLocaleLabel("ui.messages"); } },
             stat3: null,
         };
     }
@@ -514,6 +515,7 @@ class DatacatProvider extends ProviderBase {
             }
 
             return await importFromPng({
+                provider: this, signal: options.signal,
                 characterCard, imageBuffer,
                 fileName: `datacat_${slugify(characterName)}.png`,
                 characterName,
@@ -600,12 +602,12 @@ window.datacatJanitoraiGetToken = async () => {
 // Force a refresh (reactive path after an unexpected 401). Returns the new token or ''.
 window.datacatJanitoraiForceRefresh = async () => janitoraiDoRefresh();
 
-// Seed the session from a pasted sb-auth-auth-token cookie (or session JSON / bare JWT).
+// Seed the session from a pasted sb-...-auth-token cookie (or session JSON / bare JWT).
 // Verification stays off Cloudflare-gated hampter: its preflight can 403 on a perfectly
 // good token, and failing after the up-front rotation would strand the fresh pair.
 window.datacatJanitoraiSetSession = async (pasted) => {
     const pair = parseJanitoraiSession(pasted);
-    if (!pair) return { ok: false, error: 'Could not find a session in that value. Copy the whole sb-auth-auth-token cookie.' };
+    if (!pair) return { ok: false, error: 'Could not find a session in that value. Copy the whole sb-...-auth-token cookie.' };
     const { email, expMs } = decodeJanitoraiClaims(pair.access_token);
     let token = pair.access_token;
     // If the pasted access token is already stale but a refresh token came with it, rotate up front.

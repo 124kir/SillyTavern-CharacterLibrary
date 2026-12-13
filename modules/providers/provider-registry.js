@@ -1,12 +1,86 @@
 // Provider Registry - manages external source providers for the Online tab
 
 import { invalidateSharedBaseLookup } from './browse-view.js';
+import { createLibrarySourceIndex } from './library-source-index.js';
 
 /** @type {Map<string, import('./provider-interface.js').ProviderBase>} */
 const providers = new Map();
+const sourceIndex = createLibrarySourceIndex(() => providers.values());
+let sourcesReady = false;
 
 /** @type {string|null} */
 let activeProviderId = null;
+let discovery;
+
+const LOCAL_FOLLOWING_ID = 'local';
+let followingSourceId = LOCAL_FOLLOWING_ID;
+let activeFollowingProvider = null;
+
+function getFollowingSources(catalogs = getViewProviders()) {
+    const native = catalogs.filter(provider => provider.id !== 'datacat' && provider.browseView?.supportsFollowingManager);
+    const sources = native.map(provider => ({ id:provider.id, label:provider.name, provider }));
+    const datacat = providers.get('datacat');
+    if (datacat?.browseView && catalogs.some(provider => provider.id === 'datacat' || provider.id === 'saucepan')) {
+        sources.unshift({ id:LOCAL_FOLLOWING_ID, label:'DataCat / Saucepan', provider:datacat });
+    }
+    return sources;
+}
+
+function getFollowingSource(sources = getFollowingSources()) {
+    return sources.find(source => source.id === followingSourceId) ?? sources[0];
+}
+
+const following = {
+    id:'creator-following',
+    icon:'fa-solid fa-user-group',
+    get name() { return globalThis.clTranslateUi?.('ui.following') ?? 'Following'; },
+    get browseView() { return (activeFollowingProvider ?? getFollowingSource()?.provider)?.browseView; },
+    renderFilterBar() { return getFollowingSource()?.provider.renderFilterBar() ?? ''; },
+    renderView() {
+        const sources = getFollowingSources();
+        const source = getFollowingSource(sources);
+        if (!source) return '';
+        const picker = sources.length > 1 ? `<div class="browse-section">
+            <label for="creatorFollowingSource" data-cl-i18n-text="ui.following-source">Following source</label>
+            <select id="creatorFollowingSource" class="glass-select">${sources.map(entry =>
+                `<option value="${entry.id}"${entry === source ? ' selected' : ''}>${entry.label}</option>`).join('')}</select>
+        </div>` : '';
+        return picker + source.provider.renderView();
+    },
+    async activate(container, options) {
+        const source = getFollowingSource();
+        if (!source) return;
+        const { provider } = source;
+        activeFollowingProvider = provider;
+        const picker = container.querySelector('#creatorFollowingSource');
+        if (picker) picker.onchange = () => {
+            if (activeProviderId !== this.id || picker.value === source.id) return;
+            if (!getFollowingSources().some(item => item.id === picker.value)) return;
+            this.deactivate();
+            followingSourceId = picker.value;
+            const filters = document.getElementById('onlineFilterContent');
+            if (filters) delete filters.dataset.renderedProvider;
+            delete container.dataset.renderedProvider;
+            void activateProvider(this.id, container, filters);
+        };
+        if (source.id === LOCAL_FOLLOWING_ID) {
+            await provider.browseView.activate(container, { ...options, followingOnly:true });
+        } else {
+            const saved = coreAPI?.getSetting?.('providerDefaults')?.[provider.id];
+            const view = provider.id === 'chub' ? 'timeline' : 'following';
+            const sorts = provider.browseView.getSettingsConfig?.()?.followingSortOptions ?? [];
+            const sort = saved?.view === view && sorts.some(option => option.value === saved.sort)
+                ? saved.sort : sorts[0]?.value;
+            await provider.activate(container, { ...options, defaults:{ ...saved, view, sort } });
+        }
+        if (getActiveProvider()?.browseView !== provider.browseView) provider.deactivate();
+    },
+    deactivate() {
+        const provider = activeFollowingProvider;
+        activeFollowingProvider = null;
+        provider?.deactivate();
+    },
+};
 
 /** Bumped per activateProvider call so a switch during an in-activate await can be detected. */
 let _activationGen = 0;
@@ -31,6 +105,7 @@ export function registerProvider(provider) {
         console.warn(`[ProviderRegistry] Provider "${provider.id}" already registered, replacing`);
     }
     providers.set(provider.id, provider);
+    sourcesReady = false;
     coreAPI?.debugLog(`[ProviderRegistry] Registered provider: ${provider.name} (${provider.id})`);
 }
 
@@ -81,6 +156,13 @@ export async function initProviders(api) {
         }
     }
     reconcileNewDisabledByDefault();
+    try {
+        const { DiscoveryView } = await import('./discovery-view.js');
+        discovery = new DiscoveryView(getAllProviders(), api);
+        discovery.invalidateBrowseLookup = invalidateBrowseLookupBase;
+    } catch (error) {
+        console.error('[ProviderRegistry] Discovery initialization failed:', error);
+    }
     initRecoveryBannerDismiss();
 }
 
@@ -133,7 +215,18 @@ export function getViewProviders() {
  * Get the currently active provider (the one visible in the Online tab).
  * @returns {import('./provider-interface.js').ProviderBase|null}
  */
+export function getOnlineViews() {
+    const views = getViewProviders();
+    if (getFollowingSources(views).length) {
+        views.push(following);
+    }
+    if (discovery) views.push(discovery);
+    return views;
+}
+
 export function getActiveProvider() {
+    if (activeProviderId === following.id) return following;
+    if (discovery && activeProviderId === discovery.id) return discovery;
     return activeProviderId ? providers.get(activeProviderId) ?? null : null;
 }
 
@@ -164,7 +257,7 @@ export async function activateProvider(providerId, container, filterContainer) {
         try { prev.deactivate(); } catch (e) { console.error('[ProviderRegistry] deactivate error:', e); }
     }
 
-    const provider = providers.get(providerId);
+    const provider = getOnlineViews().find(view => view.id === providerId);
     if (!provider) {
         console.error(`[ProviderRegistry] Provider "${providerId}" not found`);
         return;
@@ -206,7 +299,7 @@ export async function activateProvider(providerId, container, filterContainer) {
     // re-armed a provider that was already deactivated, so undo it. Skipped when the newer
     // call activated this SAME provider, its activation is the current one.
     if (gen !== _activationGen) {
-        if (activeProviderId !== providerId) {
+        if (activeProviderId !== providerId && (!provider.browseView || getActiveProvider()?.browseView !== provider.browseView)) {
             try { provider.deactivate(); } catch (e) { console.error('[ProviderRegistry] stale-activation deactivate error:', e); }
         }
         return;
@@ -312,14 +405,16 @@ export function getProviderForUrl(url, { accept } = {}) {
  * @returns {string} HTML string (empty if ≤1 view provider)
  */
 export function renderProviderSelector(activeId) {
-    const vps = getViewProviders();
+    const vps = getOnlineViews();
     if (vps.length < 2) return '';
 
     const options = vps.map(p => {
         const selected = p.id === activeId ? ' selected' : '';
-        const iconUrl = p.iconUrl || '';
+        const iconUrl = activeId === discovery?.id ? '' : p.iconUrl || '';
         const status = p.deprecated ? ' data-deprecated="true"' : (p.beta ? ' data-beta="true"' : '');
-        return `<option value="${p.id}"${selected} data-icon-url="${iconUrl}"${status}>${p.name}</option>`;
+        const label = p.id === discovery?.id ? ' data-cl-i18n="ui.universal-discovery"'
+            : p.id === following.id ? ' data-cl-i18n="ui.following"' : '';
+        return `<option value="${p.id}"${selected}${label} data-icon-url="${iconUrl}"${status}>${p.name}</option>`;
     }).join('');
 
     return `<select id="providerSelect" class="glass-select">${options}</select>`;
@@ -361,7 +456,41 @@ export function initProviderSelector(onSwitch) {
 // BROWSE LIBRARY LOOKUP DISPATCHERS
 // ========================================
 
+function ensureSourceIndex() {
+    if (!sourcesReady) {
+        sourceIndex.reset(coreAPI?.getAllCharacters?.() ?? []);
+        sourcesReady = true;
+    }
+}
+
+export function getProviderLibraryIds(provider) {
+    ensureSourceIndex();
+    return sourceIndex.browseIds(provider);
+}
+
+export function probeLibrarySource(providerId, link) {
+    ensureSourceIndex();
+    const provider = providers.get(providerId);
+    return provider ? sourceIndex.probe(provider, link) : { state: 'unknown', matches: [], conflicts: [] };
+}
+
+export function updateLibrarySourceCard(char) {
+    if (sourcesReady) sourceIndex.upsert(char);
+}
+
+export function applyLibrarySourceChanges(changes, chars) {
+    if (!changes || changes.some(change => change.type === 'reset')) { sourcesReady = false; return; }
+    if (!sourcesReady) return;
+    const changed = new Set(changes.map(change => change.avatar));
+    for (const change of changes) {
+        if (change.previousAvatar) sourceIndex.remove(change.previousAvatar);
+        if (change.type === 'removed') sourceIndex.remove(change.avatar);
+    }
+    for (const char of chars) if (changed.has(char.avatar)) sourceIndex.upsert(char);
+}
+
 export function rebuildAllBrowseLookups() {
+    sourcesReady = false;
     invalidateSharedBaseLookup();
     for (const p of providers.values()) {
         p.browseView?.rebuildLocalLibraryLookup();
@@ -369,7 +498,8 @@ export function rebuildAllBrowseLookups() {
 }
 
 /** Mark the shared In-Library base stale without rebuilding (lazy rebuild on next use). */
-export function invalidateBrowseLookupBase() {
+export function invalidateBrowseLookupBase(keepSources = false) {
+    if (!keepSources) sourcesReady = false;
     invalidateSharedBaseLookup();
 }
 
@@ -465,6 +595,7 @@ export default {
     getProvider,
     getAllProviders,
     getViewProviders,
+    getOnlineViews,
     getActiveProvider,
     getActiveProviderId,
     activateProvider,
@@ -477,6 +608,10 @@ export default {
     renderProviderSelector,
     initProviderSelector,
     rebuildAllBrowseLookups,
+    getProviderLibraryIds,
+    probeLibrarySource,
+    updateLibrarySourceCard,
+    applyLibrarySourceChanges,
     invalidateBrowseLookupBase,
     refreshActiveBrowseBadges,
     hideRecoveryBanner,

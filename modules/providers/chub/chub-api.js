@@ -52,7 +52,7 @@ export function getChubHeaders(includeAuth = true) {
 }
 
 export { fetchWithProxy } from '../provider-utils.js';
-import { proxyEncode } from '../provider-utils.js';
+import { proxyEncode, providerStatusCode, readJsonClassified } from '../provider-utils.js';
 
 // ========================================
 // RESPONSE HELPERS
@@ -88,7 +88,8 @@ const CHUB_CACHE_TTL = 10 * 60 * 1000; // 10 minutes
  * @param {string} fullPath - e.g. "creator/slug"
  * @returns {Promise<Object|null>}
  */
-export async function fetchChubMetadata(fullPath) {
+export async function fetchChubMetadata(fullPath, { strict = false, signal } = {}) {
+    signal?.throwIfAborted();
     const cached = chubMetadataCache.get(fullPath);
     if (cached && Date.now() - cached.time < CHUB_CACHE_TTL) {
         debugLog('[Chub] Using cached metadata for:', fullPath);
@@ -101,26 +102,29 @@ export async function fetchChubMetadata(fullPath) {
 
         let response;
         try {
-            response = await fetch(url, { headers: getChubHeaders(true) });
+            response = await fetch(url, { headers: getChubHeaders(true), signal });
         } catch (directError) {
+            signal?.throwIfAborted();
             debugLog('[Chub] Direct fetch failed, trying proxy:', directError.message);
             const proxyUrl = `/proxy/${proxyEncode(url)}`;
-            response = await fetch(proxyUrl, { headers: getChubHeaders(true) });
+            response = await fetch(proxyUrl, { headers: getChubHeaders(true), signal });
         }
 
         if (!response.ok) {
-            if (response.status === 404) {
-                const text = await response.text();
-                if (text.includes('CORS proxy is disabled')) {
-                    console.error('[Chub] CORS blocked and proxy is disabled');
-                    return null;
-                }
-            }
-            return null;
+            const code = providerStatusCode(response.status);
+            const blockedProxy = response.status === 404 && (await response.clone().text()).includes('CORS proxy is disabled');
+            if (blockedProxy) throw Object.assign(new Error('Chub metadata proxy is disabled'), { status:503, code:'transport-unavailable' });
+            if (code === 'not-found') return null;
+            throw Object.assign(new Error('Chub metadata request failed (HTTP ' + response.status + ')'), {
+                status:response.status, code, retryAfter:response.headers.get('retry-after'),
+            });
         }
 
-        const data = await response.json();
-        const result = data.node || null;
+        const data = await readJsonClassified(response);
+        const result = data?.node;
+        if (!result || typeof result !== 'object' || Array.isArray(result)) {
+            throw Object.assign(new Error('Chub metadata response is incomplete'), { code:'invalid-response' });
+        }
 
         if (result) {
             const def = result.definition || {};
@@ -168,6 +172,7 @@ export async function fetchChubMetadata(fullPath) {
 
         return result;
     } catch (error) {
+        if (strict) throw error;
         return null;
     }
 }
