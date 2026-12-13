@@ -90,7 +90,8 @@ export function createDownloadQueue({ now = Date.now, wait = sleep, coordinator 
                 consecutiveLimits = Math.min(consecutiveLimits + 1, 5);
                 const cooldown = retryDelay(error.retryAfter, now())
                     ?? FALLBACK_COOLDOWN_MS * 2 ** (consecutiveLimits - 1);
-                setDeadline(Math.max(nextStart, now() + cooldown));
+                // A slow proxy can consume the initial deadline before the 429 reaches us.
+                setDeadline(Math.max(nextStart, now() + Math.max(MIN_INTERVAL_MS, cooldown)));
                 if (retries++ >= MAX_RETRIES) {
                     const limited = new Error('Botbooru is rate limiting full card downloads. Try again after the cooldown.', { cause: error });
                     limited.status = 429;

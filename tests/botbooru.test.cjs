@@ -41,6 +41,20 @@ test('JSON/PNG queue serializes concurrent work and honors HTTP date and seconds
     assert.deepEqual(waits, [10000, 3000, 7000]);
 });
 
+test('a slow 429 response cannot consume the minimum retry interval', async () => {
+    let time = 0, attempts = 0;
+    const { createDownloadQueue } = await fixture().load(queuePath);
+    const queue = createDownloadQueue({ now: () => time, wait: async delay => { time += delay; } });
+    const retryAt = await queue(async () => {
+        if (++attempts === 1) {
+            time += 2200;
+            throw limiterError('1');
+        }
+        return time;
+    });
+    assert.equal(retryAt, 5200);
+});
+
 test('429 fallback is bounded per request and survives retry exhaustion', async () => {
     const { queue, waits } = await scheduler();
     let attempts = 0;

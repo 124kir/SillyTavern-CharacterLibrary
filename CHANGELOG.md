@@ -2,6 +2,7 @@
 
 ## 7.15.3 — local consolidation, 2026-12-13
 
+- Botbooru waits at least three seconds after a rate-limit response before retrying a card download. Longer provider cooldowns still apply.
 - Pair with cl-helper 1.12.21. Includes Character Studio model selection and context controls, Portrait Studio and the library grid module.
 - Smart Summary supports missing-only batches, model pricing and configurable output limits, including separately reviewed translations.
 - Smart Import improves online candidates. JanitorAI can restrict results to confirmed public definitions on one page at a time.

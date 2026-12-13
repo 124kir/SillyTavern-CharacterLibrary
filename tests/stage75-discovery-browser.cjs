@@ -106,6 +106,7 @@ async function desktop(browser, ctPng) {
     await row(page,'101').getByRole('button',{name:'Queue import'}).click();
     await row(page,'fixture03').getByRole('button',{name:'Queue import'}).click();
     await row(page,'fixture/tavern').getByRole('button',{name:'Queue import'}).click();
+    await page.locator('#discoveryImportQueue li[data-state=queued]').nth(2).waitFor(timeout);
     await page.getByRole('button',{name:'Start queue'}).click();
     await page.locator('#preImportDuplicateModal.visible').waitFor({timeout:30000});
     await page.getByRole('button', { name:'Update existing character' }).waitFor();
